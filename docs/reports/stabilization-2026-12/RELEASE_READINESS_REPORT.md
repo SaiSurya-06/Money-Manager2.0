@@ -9,8 +9,8 @@ is withheld because the mandatory evidence below is not yet available:
 
 | Blocker | Owner | How to clear |
 |---|---|---|
-| Flutter test suite has not executed (blocked locally) | CI | Push branch → `Flutter CI/CD` runs analyze + test + debug/profile APK on `fix/**` |
-| Signed candidate APK not built | CI / owner | `workflow_dispatch` with `build_signed_apk=true` on this branch |
+| ~~Flutter test suite not executed~~ | CI | **Cleared** — run #5: 209/209 PASS, debug APK built |
+| Signed candidate APK not built | CI / owner | merge to `main` (or point the release job at this branch), configure `android-release` secrets, dispatch with `build_signed_apk=true` |
 | In-place upgrade on device not performed | Owner UAT | ANDROID_MANUAL_UAT_CHECKLIST.md |
 | Performance not measured on device | Owner UAT | compare against Build 96 figures |
 
@@ -18,8 +18,9 @@ is withheld because the mandatory evidence below is not yet available:
 | Area | State |
 |---|---|
 | Branch / commits | `fix/financial-correctness-stabilization`: `c36802a` BUG-001, `ec418e7` BUG-002, `ea9917c` BUG-003, `064af62` MM-001, docs commit |
-| Static analysis | 0 issues (`--fatal-infos`) |
-| Compile | debug APK OK |
+| Static analysis | 0 issues (`--fatal-infos`) — CI run #5 |
+| Automated tests | 209 passed, 0 failed — CI run #5 |
+| Compile | debug APK OK locally and in CI (`MoneyManager-debug-5`, 1.1.4 code 125) |
 | Schema | 19 → 20, additive only |
 | Dependencies | none added (uses already-transitive `sqflite_common` API) |
 | Data integrity | guaranteed by construction + tests; device snapshot pending |
@@ -27,10 +28,13 @@ is withheld because the mandatory evidence below is not yet available:
 | Out-of-scope features | none introduced |
 
 ## Candidate to be produced by CI
-- Application ID `com.example.money_manager`, version `1.1.4`, version code = CI run number
-- APK type: debug/profile from push; release-signed only via dispatch
-- Architectures: as configured in `flutter_ci.yml` (unchanged)
-- Download: GitHub Actions artifacts of the run on this branch
+- UAT candidate available now: artifact `MoneyManager-debug-5` on run
+  https://github.com/SaiSurya-06/Money-Manager2.0/actions/runs/48865197626 — package
+  `com.example.money_manager.debug`, version 1.1.4, version code 125, debug-signed, fat APK (all ABIs).
+  Being a `.debug` package it installs **alongside** production and cannot exercise the in-place upgrade.
+- In-place upgrade candidate: `com.example.money_manager` release-signed via `workflow_dispatch`
+  (`build_signed_apk=true`) on `main` with the `android-release` environment secrets configured.
+- Version code = CI run number + 120 (offset keeps codes above the last Build 117).
 
 ## Known limitations
 - Historical categories altered by the old deletion bug are not recoverable automatically.

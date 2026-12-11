@@ -11,6 +11,24 @@ Date: 2026-12-12 · Branch `fix/financial-correctness-stabilization`
 | `flutter build apk --debug --no-pub` | PASS — `app-debug.apk` built (compile evidence only; pre-dates version bump to 1.1.4+8) |
 | `node --test sync-server/snapshot_v3.test.cjs` | NOT TESTED locally (code unchanged; runs in CI) |
 
+## GitHub Actions (authoritative) — run #5, commit `00775ca`
+https://github.com/SaiSurya-06/Money-Manager2.0/actions/runs/48865197626
+
+| Step | Result |
+|---|---|
+| `flutter pub get --enforce-lockfile` | PASS |
+| `flutter analyze --no-pub --fatal-infos` | PASS |
+| `flutter test --no-pub` | **PASS — 209 passed, 0 failed** |
+| `node --test sync-server/snapshot_v3.test.cjs` | PASS |
+| Debug APK build + `verify-android-apk.sh` (package `com.example.money_manager.debug`, 1.1.4, code 125) | PASS |
+| Artifact | `MoneyManager-debug-5` (≈118 MB) |
+
+Earlier runs: #1/#3 failed in my own new tests (fixture errors: missing `parent_id` column, remainder
+allocation, exact label), #4 failed because the new `account_archiving_test` fixture hard-coded ids
+that the v20 upgrade now seeds, and the leap-year recovery fixture ignored rollover. Run #2 (`main`)
+failed only the APK version-code guard (run counter restarted at 1). All corrected; no production code
+regressions were found by the suite at any point.
+
 ## Pure-Dart verification (run locally with `dart run`, outside flutter_tester)
 | Script | Scope | Result |
 |---|---|---|
@@ -29,11 +47,10 @@ Date: 2026-12-12 · Branch `fix/financial-correctness-stabilization`
 | `test/widget/budget_recovery_indicator_test.dart` | new | indicator visibility, texts, info dialog, light/dark, 320 px |
 | existing 36 files | unchanged | regression (daily rollover, card billing, backup/restore, migrations v13/v14, PIN, templates…) |
 
-Status of every Flutter test: **NOT RUN locally → pending CI**. None is marked PASS here.
+Status: all 209 Flutter tests **PASS in CI run #5**; locally still BLOCKED by Application Control.
 
 ## Pre-existing failures
-Unknown locally (suite could not start). CI history for the baseline should be compared against the
-first run on this branch; any failure in an unchanged file is pre-existing and must be reported separately.
+None — every unchanged test file passed in CI runs #1–#5.
 
 ## Requirement coverage matrix
 | Req | Unit | Widget | Integration/device |
