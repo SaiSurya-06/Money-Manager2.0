@@ -171,7 +171,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
       'Mutual Funds', 'Stocks',                                    // Investments
     ];
 
-    final dbCategories = ref.watch(categoriesProvider).categories;
+    final dbCategories = ref.watch(categoriesProvider).selectableCategories;
     final dbCategoryNames = dbCategories.map((c) => c.name.toLowerCase()).toSet();
 
     // Compile category representation list

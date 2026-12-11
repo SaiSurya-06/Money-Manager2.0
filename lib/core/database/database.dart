@@ -4,9 +4,10 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import 'category_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 19;
+  static const schemaVersion = 20;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   Completer<void>? _replacement;
@@ -85,8 +86,25 @@ class AppDatabase {
       version: schemaVersion,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
+      onOpen: _repairProtectedCategories,
     );
     return db;
+  }
+
+  /// Idempotent safety net for restores and imports from older builds: keeps
+  /// the protected categories present and internal transfers category-free.
+  /// Never blocks opening the ledger (for example when it is read-only).
+  Future<void> _repairProtectedCategories(Database db) async {
+    try {
+      await db.transaction((txn) async {
+        final columns = await txn.rawQuery('PRAGMA table_info(category)');
+        if (!columns.any((c) => c['name'] == 'is_system')) return;
+        await CategoryRules.ensureSystemCategories(txn);
+        await CategoryRules.repairTransferCategories(txn);
+      });
+    } catch (e) {
+      assert(() { debugPrint('[DB onOpen category repair] $e'); return true; }());
+    }
   }
 
   Future upgradeDatabase(Database db, int oldVersion, int newVersion) async {
@@ -330,6 +348,26 @@ class AppDatabase {
       }
       await _createMonthlyReportCatalog(db);
     }
+    if (oldVersion < 20 && newVersion >= 20) {
+      await _migrateToV20(db);
+    }
+  }
+
+  /// Additive only: archive/system flags, protected categories and the
+  /// confirmed-transfer category correction. No rows are deleted or recreated.
+  Future<void> _migrateToV20(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(category)');
+    final names = columns.map((c) => c['name']).toSet();
+    if (!names.contains('is_archived')) {
+      await db.execute(
+          'ALTER TABLE category ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!names.contains('is_system')) {
+      await db.execute(
+          'ALTER TABLE category ADD COLUMN is_system INTEGER NOT NULL DEFAULT 0');
+    }
+    await CategoryRules.ensureSystemCategories(db);
+    await CategoryRules.repairTransferCategories(db);
   }
 
   Future<void> _createMonthlyReportCatalog(Database db) async {
@@ -789,7 +827,9 @@ class AppDatabase {
         parent_id INTEGER,
         spending_limit REAL,
         spending_limit_minor INTEGER,
-        dark_color TEXT
+        dark_color TEXT,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        is_system INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -1043,6 +1083,7 @@ class AppDatabase {
     for (var cat in categories) {
       await db.insert('category', cat);
     }
+    await CategoryRules.ensureSystemCategories(db);
   }
 
   Future<void> replaceDatabaseFile(Future<void> Function() replace) async {

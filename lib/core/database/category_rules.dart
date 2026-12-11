@@ -1,0 +1,155 @@
+import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
+import 'package:sqflite_common/utils/utils.dart' show firstIntValue;
+
+/// Result of a historical transfer-category audit.
+class TransferRepairReport {
+  /// Transfers whose invalid income/expense category was cleared.
+  final int corrected;
+
+  /// Transfers already carrying the protected Transfer category.
+  final int alreadyValid;
+
+  /// Transfers with no verifiable destination. They are never modified.
+  final List<int> ambiguousIds;
+
+  const TransferRepairReport({
+    required this.corrected,
+    required this.alreadyValid,
+    required this.ambiguousIds,
+  });
+
+  static const empty =
+      TransferRepairReport(corrected: 0, alreadyValid: 0, ambiguousIds: []);
+}
+
+/// Shared rules for protected system categories.
+///
+/// * `Transfer` (type `transfer`) is the category-free representation of an
+///   internal account transfer. `transaction_log.category_id` is NOT NULL, so
+///   a hidden system category stands in for "no income/expense category".
+/// * `Uncategorized` exists once per direction (expense and income) and is the
+///   explicit target when a user chooses to move transactions out of a
+///   deleted category.
+///
+/// Every operation here only touches `category_id`; amounts, dates, notes,
+/// account ids and balances are never modified.
+class CategoryRules {
+  CategoryRules._();
+
+  static const transferName = 'Transfer';
+  static const uncategorizedName = 'Uncategorized';
+  static const transferType = 'transfer';
+
+  static const _confirmedTransfer = "type = 'transfer' AND "
+      '(transfer_to_account_id IS NOT NULL OR '
+      "note LIKE '%Transfer to target account ID:%')";
+
+  static Future<bool> _hasSystemColumns(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(category)');
+    final names = columns.map((c) => c['name']).toSet();
+    return names.contains('is_system') && names.contains('is_archived');
+  }
+
+  static Future<int> _ensure(
+    DatabaseExecutor db, {
+    required String name,
+    required String type,
+    required String icon,
+    required String color,
+  }) async {
+    final rows = await db.query(
+      'category',
+      columns: ['id'],
+      where: 'is_system = 1 AND name = ? AND type = ?',
+      whereArgs: [name, type],
+      orderBy: 'id ASC',
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return rows.single['id'] as int;
+    return db.insert('category', {
+      'name': name,
+      'icon': icon,
+      'color': color,
+      'is_default': 1,
+      'is_system': 1,
+      'is_archived': 0,
+      'type': type,
+    });
+  }
+
+  /// Returns the id of the protected Transfer category, creating it once.
+  static Future<int> ensureTransferCategory(DatabaseExecutor db) => _ensure(
+        db,
+        name: transferName,
+        type: transferType,
+        icon: 'transfer',
+        color: '757575',
+      );
+
+  /// Like [ensureTransferCategory] but returns null on ledgers that predate
+  /// the protected-category columns instead of failing.
+  static Future<int?> transferCategoryIdIfSupported(DatabaseExecutor db) async {
+    if (!await _hasSystemColumns(db)) return null;
+    return ensureTransferCategory(db);
+  }
+
+  /// Returns the id of the protected Uncategorized category for [type]
+  /// (`expense` or `income`), creating it once.
+  static Future<int> ensureUncategorized(
+      DatabaseExecutor db, String type) async {
+    if (type != 'expense' && type != 'income') {
+      throw ArgumentError.value(type, 'type', 'Must be expense or income.');
+    }
+    return _ensure(
+      db,
+      name: uncategorizedName,
+      type: type,
+      icon: 'category',
+      color: '9E9E9E',
+    );
+  }
+
+  /// Creates every protected category. Safe to call repeatedly.
+  static Future<void> ensureSystemCategories(DatabaseExecutor db) async {
+    await ensureTransferCategory(db);
+    await ensureUncategorized(db, 'expense');
+    await ensureUncategorized(db, 'income');
+  }
+
+  /// Audits and repairs historical transfers.
+  ///
+  /// Only rows that are verifiably internal transfers (type `transfer` with a
+  /// recorded destination account, or the legacy destination note) are
+  /// changed. Rows without either are reported as ambiguous and left alone.
+  /// Idempotent: a second run reports zero corrections.
+  static Future<TransferRepairReport> repairTransferCategories(
+      DatabaseExecutor db) async {
+    if (!await _hasSystemColumns(db)) return TransferRepairReport.empty;
+    final transferId = await ensureTransferCategory(db);
+
+    final corrected = await db.rawUpdate(
+      'UPDATE transaction_log SET category_id = ?, subcategory_id = NULL '
+      'WHERE $_confirmedTransfer AND '
+      '(category_id != ? OR subcategory_id IS NOT NULL)',
+      [transferId, transferId],
+    );
+    final valid = firstIntValue(await db.rawQuery(
+          'SELECT COUNT(*) FROM transaction_log '
+          'WHERE $_confirmedTransfer AND category_id = ?',
+          [transferId],
+        )) ??
+        0;
+    final ambiguous = await db.rawQuery(
+      'SELECT id FROM transaction_log '
+      "WHERE type = 'transfer' AND transfer_to_account_id IS NULL AND "
+      "(note IS NULL OR note NOT LIKE '%Transfer to target account ID:%') "
+      'AND category_id != ?',
+      [transferId],
+    );
+    return TransferRepairReport(
+      corrected: corrected,
+      alreadyValid: valid,
+      ambiguousIds: [for (final row in ambiguous) row['id'] as int],
+    );
+  }
+}

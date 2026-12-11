@@ -75,7 +75,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
 
   void _setupInitialRows() {
     final accounts = ref.read(accountsProvider).activeAccounts;
-    final categories = ref.read(categoriesProvider).categories;
+    final categories = ref.read(categoriesProvider).selectableCategories;
 
     if (categories.isEmpty || (widget.mode == BulkMode.add && accounts.isEmpty)) return;
 
@@ -228,7 +228,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     final accountState = ref.watch(accountsProvider);
     final accounts = accountState.accounts;
     final activeAccounts = accountState.activeAccounts;
-    final categories = ref.watch(categoriesProvider).categories;
+    final categories = ref.watch(categoriesProvider).selectableCategories;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final bg = isDark ? const Color(0xFF0F0F11) : const Color(0xFFF3F4F6);
@@ -475,7 +475,9 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                         contentPadding: EdgeInsets.zero,
                       ),
                       style: TextStyle(color: textColor, fontSize: 13),
-                      items: categories.map((cat) {
+                      items: ref.read(categoriesProvider).categories
+                          .where((c) => c.id == row.categoryId || categories.any((s) => s.id == c.id))
+                          .map((cat) {
                         return DropdownMenuItem<int>(
                           value: cat.id,
                           child: Text(cat.name, overflow: TextOverflow.ellipsis),

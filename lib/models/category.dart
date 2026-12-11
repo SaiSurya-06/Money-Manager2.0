@@ -17,6 +17,8 @@ class Category with _$Category {
     @JsonKey(name: 'parent_id') int? parentId,
     @JsonKey(name: 'spending_limit') double? spendingLimit,
     @JsonKey(name: 'dark_color') String? darkColor,
+    @JsonKey(name: 'is_archived') @Default(false) bool isArchived,
+    @JsonKey(name: 'is_system') @Default(false) bool isSystem,
   }) = _Category;
 
   factory Category.fromJson(Map<String, dynamic> json) => _$CategoryFromJson(json);
@@ -24,12 +26,16 @@ class Category with _$Category {
   Map<String, dynamic> toMap() {
     final map = toJson();
     map['is_default'] = isDefault ? 1 : 0;
+    map['is_archived'] = isArchived ? 1 : 0;
+    map['is_system'] = isSystem ? 1 : 0;
     return map;
   }
 
   factory Category.fromMap(Map<String, dynamic> map) {
     final adjustedMap = Map<String, dynamic>.from(map);
     adjustedMap['is_default'] = (map['is_default'] as int) == 1;
+    adjustedMap['is_archived'] = map['is_archived'] == 1 || map['is_archived'] == true;
+    adjustedMap['is_system'] = map['is_system'] == 1 || map['is_system'] == true;
     return Category.fromJson(adjustedMap);
   }
 }

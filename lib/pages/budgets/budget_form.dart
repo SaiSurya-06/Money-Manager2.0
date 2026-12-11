@@ -69,7 +69,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
       final db = await AppDatabase.instance.database;
       final list = await db.query('category');
       setState(() {
-        _categories = list.where((cat) => cat['name'] != 'Total Budget' && cat['type'] != 'income' && cat['type'] != 'person').toList();
+        _categories = list.where((cat) => cat['name'] != 'Total Budget' && cat['is_archived'] != 1 && cat['is_system'] != 1 && cat['type'] != 'income' && cat['type'] != 'person').toList();
         _isLoadingCategories = false;
         if (_selectedCategoryId == null && _categories.isNotEmpty) {
           _selectedCategoryId = _categories.first['id'] as int;

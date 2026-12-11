@@ -4,10 +4,18 @@ import '../../../models/category.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../core/utils/category_icon_helper.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import 'category_delete_dialog.dart';
 import 'category_form.dart';
 
-class CategoriesPage extends ConsumerWidget {
+class CategoriesPage extends ConsumerStatefulWidget {
   const CategoriesPage({super.key});
+
+  @override
+  ConsumerState<CategoriesPage> createState() => _CategoriesPageState();
+}
+
+class _CategoriesPageState extends ConsumerState<CategoriesPage> {
+  bool _showArchived = false;
 
   void _openCategoryForm(BuildContext context, [Category? category]) {
     showModalBottomSheet(
@@ -19,13 +27,28 @@ class CategoriesPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final categoriesState = ref.watch(categoriesProvider);
+    final visible = categoriesState.categories
+        .where((c) =>
+            c.type != 'transfer' &&
+            !(c.isSystem && c.name == 'Uncategorized') &&
+            (_showArchived || !c.isArchived))
+        .toList();
+    final hasArchived = categoriesState.categories.any((c) => c.isArchived);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Manage Categories'),
+        actions: [
+          if (hasArchived || _showArchived)
+            IconButton(
+              tooltip: _showArchived ? 'Hide archived categories' : 'Show archived categories',
+              icon: Icon(_showArchived ? Icons.inventory_2 : Icons.inventory_2_outlined),
+              onPressed: () => setState(() => _showArchived = !_showArchived),
+            ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _openCategoryForm(context),
@@ -36,14 +59,14 @@ class CategoriesPage extends ConsumerWidget {
       body: categoriesState.isLoading
           ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
           : () {
-              final expenseCategories = categoriesState.categories.where((c) => c.type == 'expense' && c.parentId == null).toList();
-              final incomeCategories = categoriesState.categories.where((c) => c.type == 'income' && c.parentId == null).toList();
-              final bothCategories = categoriesState.categories.where((c) => c.type == 'both' && c.parentId == null).toList();
-              final personCategories = categoriesState.categories.where((c) => c.type == 'person' && c.parentId == null).toList();
+              final expenseCategories = visible.where((c) => c.type == 'expense' && c.parentId == null).toList();
+              final incomeCategories = visible.where((c) => c.type == 'income' && c.parentId == null).toList();
+              final bothCategories = visible.where((c) => c.type == 'both' && c.parentId == null).toList();
+              final personCategories = visible.where((c) => c.type == 'person' && c.parentId == null).toList();
 
               // Get sub-categories maps
               final Map<int, List<Category>> subCategories = {};
-              for (var c in categoriesState.categories) {
+              for (var c in visible) {
                 if (c.parentId != null) {
                   subCategories.putIfAbsent(c.parentId!, () => []).add(c);
                 }
@@ -119,40 +142,27 @@ class CategoriesPage extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 10.0),
       child: Dismissible(
         key: Key('category_${category.id}'),
-        direction: DismissDirection.endToStart,
+        direction: (category.isSystem || category.isArchived)
+            ? DismissDirection.none
+            : DismissDirection.endToStart,
+        // The tile only disappears once the (explicit, confirmed) operation
+        // succeeds and the list reloads; cancelling leaves everything as is.
         confirmDismiss: (direction) async {
-          return await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Delete Category'),
-              content: Text('Are you sure you want to delete "${category.name}"? Transactions linked to this category will become uncategorized.'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
-          );
-        },
-        onDismissed: (direction) async {
-          final success = await ref.read(categoriesProvider.notifier).deleteCategory(category.id!);
-          if (success && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Category "${category.name}" deleted.'),
-                backgroundColor: const Color(0xFF1E1E2E),
-              ),
-            );
+          final message = await confirmAndDeleteCategory(context, ref, category);
+          if (!context.mounted) return false;
+          final messenger = ScaffoldMessenger.of(context);
+          if (message != null) {
+            messenger.showSnackBar(SnackBar(
+              content: Text(message),
+              backgroundColor: const Color(0xFF1E1E2E),
+            ));
+          } else {
+            final error = ref.read(categoriesProvider).errorMessage;
+            if (error != null) {
+              messenger.showSnackBar(SnackBar(content: Text(error)));
+            }
           }
+          return false;
         },
         background: Container(
           alignment: Alignment.centerRight,
@@ -204,7 +214,7 @@ class CategoriesPage extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            category.type == 'both' ? 'EXPENSE & INCOME' : category.type.toUpperCase(),
+                            '${category.type == 'both' ? 'EXPENSE & INCOME' : category.type.toUpperCase()}${category.isArchived ? ' • ARCHIVED' : ''}',
                             style: const TextStyle(
                               color: Colors.grey,
                               fontSize: 9,
@@ -217,7 +227,13 @@ class CategoriesPage extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const Icon(Icons.edit_outlined, color: Colors.grey, size: 18),
+                if (category.isArchived)
+                  TextButton(
+                    onPressed: () => ref.read(categoriesProvider.notifier).restoreCategory(category.id!),
+                    child: const Text('Restore'),
+                  )
+                else
+                  const Icon(Icons.edit_outlined, color: Colors.grey, size: 18),
               ],
             ),
           ),

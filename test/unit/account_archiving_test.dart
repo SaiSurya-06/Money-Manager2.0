@@ -100,19 +100,19 @@ void main() {
     await db.close();
   });
 
-  test('category deletion reassigns references without deleting ledger rows', () async {
+  test('category deletion never reassigns to the first category and rolls back on failure', () async {
     await db.execute('PRAGMA foreign_keys = ON');
-    await db.execute('ALTER TABLE category ADD COLUMN parent_id INTEGER');
     await db.execute('''
       CREATE TABLE budget (
-        id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL
-        REFERENCES category(id) ON DELETE CASCADE
+        id INTEGER PRIMARY KEY, month TEXT NOT NULL DEFAULT '2026-01',
+        category_id INTEGER NOT NULL REFERENCES category(id) ON DELETE CASCADE
       )
     ''');
-    await db.execute('CREATE TABLE transaction_template (id INTEGER PRIMARY KEY, category_id INTEGER)');
+    await db.execute('CREATE TABLE transaction_template (id INTEGER PRIMARY KEY, category_id INTEGER, type TEXT)');
     for (final (id, name, parent) in [(1, 'Other', null), (2, 'Dining', null), (3, 'Cafe', 2)]) {
       await db.insert('category', {
         'id': id, 'name': name, 'icon': 'wallet', 'color': '000000', 'parent_id': parent,
+        'type': 'expense',
       });
     }
     final date = DateTime(2026, 1, 1);
@@ -125,19 +125,32 @@ void main() {
       type: 'expense', date: date, isPrivate: false, createdAt: date,
     ));
     await db.insert('budget', {'category_id': 2});
-    await db.insert('transaction_template', {'category_id': 2});
+    await db.insert('transaction_template', {'category_id': 2, 'type': 'expense'});
+
+    // Default action archives: nothing moves, nothing is deleted.
+    expect(await CategoryDao().deleteCategory(2), 1);
+    expect((await transactionDao.getTransaction(id))!.categoryId, 2);
+    expect((await CategoryDao().getCategory(2))!.isArchived, isTrue);
+    expect((await db.query('budget')).single['category_id'], 2);
+    expect(await CategoryDao().restoreCategory(2), 1);
+
     await db.execute('''
       CREATE TRIGGER reject_category_delete BEFORE DELETE ON category
       WHEN OLD.id = 2 BEGIN
         SELECT RAISE(ABORT, 'simulated deletion failure');
       END
     ''');
-    await expectLater(CategoryDao().deleteCategory(2), throwsA(isA<DatabaseException>()));
+    await expectLater(
+      CategoryDao().deleteCategory(2, action: CategoryDeleteAction.moveToCategory, targetId: 1),
+      throwsA(isA<DatabaseException>()),
+    );
     expect((await transactionDao.getTransaction(id))!.categoryId, 2);
     expect((await db.query('budget')).single['category_id'], 2);
     expect((await db.query('transaction_template')).single['category_id'], 2);
     await db.execute('DROP TRIGGER reject_category_delete');
-    expect(await CategoryDao().deleteCategory(2), 1);
+
+    expect(await CategoryDao().deleteCategory(2,
+        action: CategoryDeleteAction.moveToCategory, targetId: 1), 1);
     expect((await transactionDao.getTransaction(id))!.categoryId, 1);
     expect((await accountDao.getAccount(account))!.balance, 75);
     expect((await db.query('budget')).single['category_id'], 1);

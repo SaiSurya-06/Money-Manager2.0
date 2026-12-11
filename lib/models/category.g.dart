@@ -17,6 +17,8 @@ _$CategoryImpl _$$CategoryImplFromJson(Map<String, dynamic> json) =>
       parentId: (json['parent_id'] as num?)?.toInt(),
       spendingLimit: (json['spending_limit'] as num?)?.toDouble(),
       darkColor: json['dark_color'] as String?,
+      isArchived: json['is_archived'] as bool? ?? false,
+      isSystem: json['is_system'] as bool? ?? false,
     );
 
 Map<String, dynamic> _$$CategoryImplToJson(_$CategoryImpl instance) =>
@@ -30,4 +32,6 @@ Map<String, dynamic> _$$CategoryImplToJson(_$CategoryImpl instance) =>
       'parent_id': instance.parentId,
       'spending_limit': instance.spendingLimit,
       'dark_color': instance.darkColor,
+      'is_archived': instance.isArchived,
+      'is_system': instance.isSystem,
     };

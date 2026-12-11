@@ -223,7 +223,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final title = text.trim();
     if (title.isEmpty) return;
 
-    final categories = ref.read(categoriesProvider).categories;
+    final categories = ref.read(categoriesProvider).selectableCategories;
     final transactions = ref.read(transactionsProvider).transactions;
     final filteredCategories = categories.where((cat) {
       if (_selectedType == 'income') {
@@ -414,7 +414,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       }
     }
 
-    final categoryId = _selectedType == 'transfer' ? 8 : _selectedCategoryId!;
+    // Transfers are category-free: the DAO substitutes the protected Transfer
+    // category, so this placeholder is never persisted.
+    final categoryId = _selectedType == 'transfer' ? 0 : _selectedCategoryId!;
     final transferToAccountId = _selectedType == 'transfer'
         ? _selectedTargetAccountId
         : (isCreditCardPayment ? _selectedCreditCardAccountId : null);
@@ -533,7 +535,15 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final categoriesState = ref.watch(categoriesProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final allCategories = categoriesState.categories;
+    // Archived/protected categories are hidden from new entries, but the
+    // category already saved on the transaction being edited must stay
+    // selectable so saving never silently reclassifies it.
+    final allCategories = categoriesState.categories
+        .where((c) =>
+            c.type != 'transfer' &&
+            (c.id == _selectedCategoryId ||
+                (!c.isArchived && !(c.isSystem && c.name == 'Uncategorized'))))
+        .toList();
     final isLoadingCategories = categoriesState.isLoading;
 
     final filteredCategories = allCategories.where((cat) {
@@ -1536,7 +1546,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             // Re-evaluate defaults on type change
             final categoriesState = ref.read(categoriesProvider);
             if (!categoriesState.isLoading) {
-              final filtered = categoriesState.categories.where((cat) {
+              final filtered = categoriesState.selectableCategories.where((cat) {
                 if (cat.parentId != null) return false;
                 if (_selectedType == 'income') {
                   return cat.type == 'income' || cat.type == 'both' || cat.type == 'person';

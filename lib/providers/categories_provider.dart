@@ -14,6 +14,14 @@ class CategoriesState {
     this.errorMessage,
   });
 
+  /// Categories offered when recording something new. Archived categories and
+  /// protected system categories (Transfer, Uncategorized) stay out of the
+  /// way but remain in [categories] so history keeps resolving their names.
+  List<Category> get selectableCategories => categories
+      .where((c) => !c.isArchived && c.type != 'transfer' &&
+          !(c.isSystem && c.name == 'Uncategorized'))
+      .toList();
+
   CategoriesState copyWith({
     List<Category>? categories,
     bool? isLoading,
@@ -67,22 +75,44 @@ class CategoriesNotifier extends StateNotifier<CategoriesState> {
     }
   }
 
-  Future<bool> deleteCategory(int id) async {
+  Future<CategoryUsage> getUsage(int id) => _categoryDao.getUsage(id);
+
+  /// Removes [id] using an explicit [action]; never picks a category on the
+  /// user's behalf. Returns false (and sets [CategoriesState.errorMessage])
+  /// when the operation fails; the database is left untouched in that case.
+  Future<bool> deleteCategory(
+    int id, {
+    CategoryDeleteAction action = CategoryDeleteAction.archive,
+    int? targetId,
+  }) async {
     try {
-      final rowsDeleted = await _categoryDao.deleteCategory(id);
-      if (rowsDeleted > 0) {
+      final rows = await _categoryDao.deleteCategory(id, action: action, targetId: targetId);
+      if (rows > 0) {
         await loadCategories();
-        // Refresh transaction list since category mapping has changed
         _ref.read(transactionsProvider.notifier).loadTransactions();
         return true;
       }
       state = state.copyWith(errorMessage: 'Failed to delete category.');
       return false;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete category: $e');
+      state = state.copyWith(errorMessage: _friendly(e));
       return false;
     }
   }
+
+  Future<bool> restoreCategory(int id) async {
+    try {
+      await _categoryDao.restoreCategory(id);
+      await loadCategories();
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: _friendly(e));
+      return false;
+    }
+  }
+
+  String _friendly(Object e) =>
+      e is StateError ? e.message : (e is ArgumentError ? '${e.message}' : 'Category change failed: $e');
 }
 
 final categoriesProvider = StateNotifierProvider<CategoriesNotifier, CategoriesState>((ref) {

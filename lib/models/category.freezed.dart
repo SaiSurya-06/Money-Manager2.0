@@ -33,6 +33,10 @@ mixin _$Category {
   double? get spendingLimit => throw _privateConstructorUsedError;
   @JsonKey(name: 'dark_color')
   String? get darkColor => throw _privateConstructorUsedError;
+  @JsonKey(name: 'is_archived')
+  bool get isArchived => throw _privateConstructorUsedError;
+  @JsonKey(name: 'is_system')
+  bool get isSystem => throw _privateConstructorUsedError;
 
   /// Serializes this Category to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -58,7 +62,9 @@ abstract class $CategoryCopyWith<$Res> {
       String type,
       @JsonKey(name: 'parent_id') int? parentId,
       @JsonKey(name: 'spending_limit') double? spendingLimit,
-      @JsonKey(name: 'dark_color') String? darkColor});
+      @JsonKey(name: 'dark_color') String? darkColor,
+      @JsonKey(name: 'is_archived') bool isArchived,
+      @JsonKey(name: 'is_system') bool isSystem});
 }
 
 /// @nodoc
@@ -85,6 +91,8 @@ class _$CategoryCopyWithImpl<$Res, $Val extends Category>
     Object? parentId = freezed,
     Object? spendingLimit = freezed,
     Object? darkColor = freezed,
+    Object? isArchived = null,
+    Object? isSystem = null,
   }) {
     return _then(_value.copyWith(
       id: freezed == id
@@ -123,6 +131,14 @@ class _$CategoryCopyWithImpl<$Res, $Val extends Category>
           ? _value.darkColor
           : darkColor // ignore: cast_nullable_to_non_nullable
               as String?,
+      isArchived: null == isArchived
+          ? _value.isArchived
+          : isArchived // ignore: cast_nullable_to_non_nullable
+              as bool,
+      isSystem: null == isSystem
+          ? _value.isSystem
+          : isSystem // ignore: cast_nullable_to_non_nullable
+              as bool,
     ) as $Val);
   }
 }
@@ -144,7 +160,9 @@ abstract class _$$CategoryImplCopyWith<$Res>
       String type,
       @JsonKey(name: 'parent_id') int? parentId,
       @JsonKey(name: 'spending_limit') double? spendingLimit,
-      @JsonKey(name: 'dark_color') String? darkColor});
+      @JsonKey(name: 'dark_color') String? darkColor,
+      @JsonKey(name: 'is_archived') bool isArchived,
+      @JsonKey(name: 'is_system') bool isSystem});
 }
 
 /// @nodoc
@@ -169,6 +187,8 @@ class __$$CategoryImplCopyWithImpl<$Res>
     Object? parentId = freezed,
     Object? spendingLimit = freezed,
     Object? darkColor = freezed,
+    Object? isArchived = null,
+    Object? isSystem = null,
   }) {
     return _then(_$CategoryImpl(
       id: freezed == id
@@ -207,6 +227,14 @@ class __$$CategoryImplCopyWithImpl<$Res>
           ? _value.darkColor
           : darkColor // ignore: cast_nullable_to_non_nullable
               as String?,
+      isArchived: null == isArchived
+          ? _value.isArchived
+          : isArchived // ignore: cast_nullable_to_non_nullable
+              as bool,
+      isSystem: null == isSystem
+          ? _value.isSystem
+          : isSystem // ignore: cast_nullable_to_non_nullable
+              as bool,
     ));
   }
 }
@@ -223,7 +251,9 @@ class _$CategoryImpl extends _Category {
       this.type = 'both',
       @JsonKey(name: 'parent_id') this.parentId,
       @JsonKey(name: 'spending_limit') this.spendingLimit,
-      @JsonKey(name: 'dark_color') this.darkColor})
+      @JsonKey(name: 'dark_color') this.darkColor,
+      @JsonKey(name: 'is_archived') this.isArchived = false,
+      @JsonKey(name: 'is_system') this.isSystem = false})
       : super._();
 
   factory _$CategoryImpl.fromJson(Map<String, dynamic> json) =>
@@ -252,10 +282,16 @@ class _$CategoryImpl extends _Category {
   @override
   @JsonKey(name: 'dark_color')
   final String? darkColor;
+  @override
+  @JsonKey(name: 'is_archived')
+  final bool isArchived;
+  @override
+  @JsonKey(name: 'is_system')
+  final bool isSystem;
 
   @override
   String toString() {
-    return 'Category(id: $id, name: $name, icon: $icon, color: $color, isDefault: $isDefault, type: $type, parentId: $parentId, spendingLimit: $spendingLimit, darkColor: $darkColor)';
+    return 'Category(id: $id, name: $name, icon: $icon, color: $color, isDefault: $isDefault, type: $type, parentId: $parentId, spendingLimit: $spendingLimit, darkColor: $darkColor, isArchived: $isArchived, isSystem: $isSystem)';
   }
 
   @override
@@ -275,13 +311,17 @@ class _$CategoryImpl extends _Category {
             (identical(other.spendingLimit, spendingLimit) ||
                 other.spendingLimit == spendingLimit) &&
             (identical(other.darkColor, darkColor) ||
-                other.darkColor == darkColor));
+                other.darkColor == darkColor) &&
+            (identical(other.isArchived, isArchived) ||
+                other.isArchived == isArchived) &&
+            (identical(other.isSystem, isSystem) ||
+                other.isSystem == isSystem));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
   int get hashCode => Object.hash(runtimeType, id, name, icon, color, isDefault,
-      type, parentId, spendingLimit, darkColor);
+      type, parentId, spendingLimit, darkColor, isArchived, isSystem);
 
   /// Create a copy of Category
   /// with the given fields replaced by the non-null parameter values.
@@ -309,7 +349,9 @@ abstract class _Category extends Category {
       final String type,
       @JsonKey(name: 'parent_id') final int? parentId,
       @JsonKey(name: 'spending_limit') final double? spendingLimit,
-      @JsonKey(name: 'dark_color') final String? darkColor}) = _$CategoryImpl;
+      @JsonKey(name: 'dark_color') final String? darkColor,
+      @JsonKey(name: 'is_archived') final bool isArchived,
+      @JsonKey(name: 'is_system') final bool isSystem}) = _$CategoryImpl;
   const _Category._() : super._();
 
   factory _Category.fromJson(Map<String, dynamic> json) =
@@ -337,6 +379,12 @@ abstract class _Category extends Category {
   @override
   @JsonKey(name: 'dark_color')
   String? get darkColor;
+  @override
+  @JsonKey(name: 'is_archived')
+  bool get isArchived;
+  @override
+  @JsonKey(name: 'is_system')
+  bool get isSystem;
 
   /// Create a copy of Category
   /// with the given fields replaced by the non-null parameter values.
