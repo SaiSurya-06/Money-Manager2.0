@@ -1,4 +1,10 @@
-# Money Manager 1.1.2 — Build 96
+# Money Manager 1.1.4 — stabilization candidate (supersedes 1.1.2 Build 96 notes below)
+
+## Financial correctness (1.1.4 candidate)
+
+- Deleting a category never reassigns transactions automatically; choose Archive, Uncategorized or a specific category.
+- Money Map calendar amounts read ₹1.3K, ₹1.5L and ₹1Cr correctly, and an overspent balance shows the days needed to recover.
+- Account transfers are shown as Transfer with no spending category; older transfers are corrected on first launch without changing any amount or balance.
 
 ## Credit cards and Money Map
 

@@ -5,6 +5,15 @@ The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ---
 
+## 1.1.4 — financial correctness stabilization (candidate)
+
+- **Fixed**: deleting a category no longer silently moves its transactions to the first category. Deleting an in-use category now asks to archive it (default), move records to a protected Uncategorized category, or move them to a compatible category; archived categories can be restored.
+- **Fixed**: Money Map calendar showed `1.3T` for ₹1,300; amounts now use Indian compact units (₹1.3K, ₹1.5L, ₹1Cr) and expose the full amount to accessibility.
+- **Fixed**: internal account transfers no longer carry an income or expense category. Existing confirmed transfers are corrected once on upgrade or restore; balances, amounts and dates are unchanged.
+- **Added**: Money Map shows how many days of allowance are needed to recover an overspent balance, and when it cannot recover within the month.
+- **Schema**: version 20 (additive `category.is_archived`, `category.is_system`).
+- Reports: `docs/reports/stabilization-2026-12/`.
+
 ## Build 96 production candidate
 
 - Verified Build 63-compatible production signing and the owner’s native Android upgrade, including 8/8 checks and zero-paise net worth reconciliation.
