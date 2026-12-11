@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/analytics/budget_recovery.dart';
 import '../../../core/analytics/daily_budget_calculator.dart';
 import '../../../core/utils/currency_formatter.dart';
+import 'budget_recovery_indicator.dart';
 import 'financial_info.dart';
 
 class MoneyMapOverview extends StatelessWidget {
@@ -47,6 +49,9 @@ class MoneyMapOverview extends StatelessWidget {
             : 'Month-end balance';
     final displayAmount = futureMonth ? summary.totalBudgetMinor : headline;
     final exceeded = summary.remainingMinor < 0;
+    final recovery = today != null && overspent
+        ? BudgetRecoveryProjection.project(summary)
+        : null;
     final progress = hasBudget
         ? (summary.totalSpentMinor / summary.totalBudgetMinor).clamp(0.0, 1.0)
         : null;
@@ -115,6 +120,10 @@ class MoneyMapOverview extends StatelessWidget {
             ),
           ),
         ),
+        if (recovery != null) ...[
+          const SizedBox(height: 12),
+          BudgetRecoveryIndicator(projection: recovery, currency: currency),
+        ],
         const SizedBox(height: 24),
         Text('Monthly overview', style: theme.textTheme.titleLarge),
         const SizedBox(height: 10),
