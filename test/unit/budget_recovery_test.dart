@@ -68,15 +68,16 @@ void main() {
     });
 
     test('leap year February uses 29 allocations', () {
-      // 2028-02: 29 days, 29,000 budget -> 1,000/day
+      // 2028-02: 29 days, 29,000 budget -> 1,000/day. Days 1-26 roll their
+      // unspent allowance forward, so 27,000 is available on day 27.
       final r = project(
           year: 2028, month: 2, budgetMinor: 2900000,
-          txs: [expense(DateTime(2028, 2, 27), 3500)], today: 27)!;
+          txs: [expense(DateTime(2028, 2, 27), 29500)], today: 27)!;
       // -2,500 after day 27; day 28 -> -1,500; day 29 -> -500 => not this month
       expect(r.recoversThisMonth, isFalse);
       final r2 = project(
           year: 2028, month: 2, budgetMinor: 2900000,
-          txs: [expense(DateTime(2028, 2, 27), 2500)], today: 27)!;
+          txs: [expense(DateTime(2028, 2, 27), 28500)], today: 27)!;
       expect(r2.daysToRecover, 2);
       expect(r2.recoveryDate, DateTime(2028, 2, 29));
     });

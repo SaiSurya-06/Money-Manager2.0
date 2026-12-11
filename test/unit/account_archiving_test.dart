@@ -110,53 +110,57 @@ void main() {
       )
     ''');
     await db.execute('CREATE TABLE transaction_template (id INTEGER PRIMARY KEY, category_id INTEGER, type TEXT)');
-    for (final (id, name, parent) in [(1, 'Other', null), (2, 'Dining', null), (3, 'Cafe', 2)]) {
-      await db.insert('category', {
-        'id': id, 'name': name, 'icon': 'wallet', 'color': '000000', 'parent_id': parent,
-        'type': 'expense',
-      });
-    }
+    // The v20 upgrade already seeded the protected categories, so let SQLite
+    // assign ids instead of hard-coding 1-3.
+    Future<int> addCategory(String name, int? parent) => db.insert('category', {
+      'name': name, 'icon': 'wallet', 'color': '000000', 'parent_id': parent,
+      'type': 'expense',
+    });
+    final other = await addCategory('Other', null);
+    final dining = await addCategory('Dining', null);
+    final cafe = await addCategory('Cafe', dining);
     final date = DateTime(2026, 1, 1);
     final account = await accountDao.insertAccount(Account(
       name: 'Checking', type: 'Bank', balance: 100, icon: 'wallet',
       color: '000000', isShared: false, createdAt: date,
     ));
     final id = await transactionDao.insertTransaction(Transaction(
-      accountId: account, categoryId: 2, title: 'Lunch', amount: 25,
+      accountId: account, categoryId: dining, title: 'Lunch', amount: 25,
       type: 'expense', date: date, isPrivate: false, createdAt: date,
     ));
-    await db.insert('budget', {'category_id': 2});
-    await db.insert('transaction_template', {'category_id': 2, 'type': 'expense'});
+    await db.insert('budget', {'category_id': dining});
+    await db.insert('transaction_template', {'category_id': dining, 'type': 'expense'});
 
     // Default action archives: nothing moves, nothing is deleted.
-    expect(await CategoryDao().deleteCategory(2), 1);
-    expect((await transactionDao.getTransaction(id))!.categoryId, 2);
-    expect((await CategoryDao().getCategory(2))!.isArchived, isTrue);
-    expect((await db.query('budget')).single['category_id'], 2);
-    expect(await CategoryDao().restoreCategory(2), 1);
+    expect(await CategoryDao().deleteCategory(dining), 1);
+    expect((await transactionDao.getTransaction(id))!.categoryId, dining);
+    expect((await CategoryDao().getCategory(dining))!.isArchived, isTrue);
+    expect((await db.query('budget')).single['category_id'], dining);
+    expect(await CategoryDao().restoreCategory(dining), 1);
 
     await db.execute('''
       CREATE TRIGGER reject_category_delete BEFORE DELETE ON category
-      WHEN OLD.id = 2 BEGIN
+      WHEN OLD.id = $dining BEGIN
         SELECT RAISE(ABORT, 'simulated deletion failure');
       END
     ''');
     await expectLater(
-      CategoryDao().deleteCategory(2, action: CategoryDeleteAction.moveToCategory, targetId: 1),
+      CategoryDao().deleteCategory(dining,
+          action: CategoryDeleteAction.moveToCategory, targetId: other),
       throwsA(isA<DatabaseException>()),
     );
-    expect((await transactionDao.getTransaction(id))!.categoryId, 2);
-    expect((await db.query('budget')).single['category_id'], 2);
-    expect((await db.query('transaction_template')).single['category_id'], 2);
+    expect((await transactionDao.getTransaction(id))!.categoryId, dining);
+    expect((await db.query('budget')).single['category_id'], dining);
+    expect((await db.query('transaction_template')).single['category_id'], dining);
     await db.execute('DROP TRIGGER reject_category_delete');
 
-    expect(await CategoryDao().deleteCategory(2,
-        action: CategoryDeleteAction.moveToCategory, targetId: 1), 1);
-    expect((await transactionDao.getTransaction(id))!.categoryId, 1);
+    expect(await CategoryDao().deleteCategory(dining,
+        action: CategoryDeleteAction.moveToCategory, targetId: other), 1);
+    expect((await transactionDao.getTransaction(id))!.categoryId, other);
     expect((await accountDao.getAccount(account))!.balance, 75);
-    expect((await db.query('budget')).single['category_id'], 1);
-    expect((await db.query('transaction_template')).single['category_id'], 1);
-    expect((await CategoryDao().getCategory(3))!.parentId, isNull);
+    expect((await db.query('budget')).single['category_id'], other);
+    expect((await db.query('transaction_template')).single['category_id'], other);
+    expect((await CategoryDao().getCategory(cafe))!.parentId, isNull);
   });
 
   test('account edits preserve opening balance and count ledger entries once', () async {
