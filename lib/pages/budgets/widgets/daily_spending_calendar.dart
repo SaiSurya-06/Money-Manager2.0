@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/analytics/daily_budget_calculator.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/money.dart';
 import '../../../models/category.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/auth_provider.dart';
@@ -292,11 +293,6 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
   ) {
-    final compactAmount = NumberFormat.compactCurrency(
-      locale: currency == 'INR' ? 'en_IN' : null,
-      symbol: CurrencyFormatter.getSymbol(currency),
-      decimalDigits: 0,
-    );
     final firstDayOfWeek =
         DateTime(_selectedMonthDate.year, _selectedMonthDate.month, 1)
             .weekday; // 1 = Mon, 7 = Sun
@@ -342,8 +338,17 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
             }
             final dayIndex = index - offset;
             final day = summary.days[dayIndex];
-            return _buildDayCell(context, day, currency, isDark, textColor,
-                accountMap, categoryMap, compactAmount.format(day.actualSpent));
+            return _buildDayCell(
+                context,
+                day,
+                currency,
+                isDark,
+                textColor,
+                accountMap,
+                categoryMap,
+                CurrencyFormatter.formatCompactMinorUnits(
+                    Money.fromMajorUnits(day.actualSpent, currency).minorUnits,
+                    currency));
           },
         ),
       ],
@@ -429,14 +434,19 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                 ],
               ),
               if (!day.isFuture) ...[
-                Text(
-                  compactAmount,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.bold,
-                    color: badgeColor,
+                Semantics(
+                  label:
+                      'Spent ${CurrencyFormatter.format(day.actualSpent, currency)}',
+                  excludeSemantics: true,
+                  child: Text(
+                    compactAmount,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                      color: badgeColor,
+                    ),
                   ),
                 ),
               ],
