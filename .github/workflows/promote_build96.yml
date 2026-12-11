@@ -1,0 +1,45 @@
+name: Promote accepted Build 96
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Draft preparation or separately approved publication
+        type: choice
+        options: [draft, publish]
+        required: true
+      approved_apk_sha256:
+        description: Exact APK SHA-256 authorized by the repository owner
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: production-build96-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'SaiSurya-06/MoneyManager-App' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: android-release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify and promote the pinned Build 96 bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          PROMOTION_OPERATION: ${{ inputs.operation }}
+          APPROVED_APK_SHA256: ${{ inputs.approved_apk_sha256 }}
+          PUBLICATION_ENABLED: ${{ vars.ANDROID_RELEASE_PUBLICATION_ENABLED }}
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+          PREVIOUS_VERSION_CODE: ${{ vars.RELEASE_PREVIOUS_VERSION_CODE }}
+        run: python3 scripts/promote_build96.py

@@ -1,0 +1,106 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "com.google.devtools.ksp" version "2.1.20-1.0.32"
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withReader("UTF-8") { reader ->
+        localProperties.load(reader)
+    }
+}
+
+def flutterVersionCode = localProperties.getProperty("flutter.versionCode")
+if (flutterVersionCode == null) {
+    flutterVersionCode = "1"
+}
+
+def flutterVersionName = localProperties.getProperty("flutter.versionName")
+if (flutterVersionName == null) {
+    flutterVersionName = "1.0"
+}
+
+// Load signing credentials from key.properties
+def keyPropertiesFile = rootProject.file("key.properties")
+def keyProperties = new Properties()
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.withReader("UTF-8") { reader -> keyProperties.load(reader) }
+}
+
+def releaseKeystore = System.getenv("RELEASE_KEYSTORE_PATH") ?: keyProperties["storeFile"]
+
+
+android {
+    namespace = "com.example.money_manager"
+    compileSdk = 34
+    ndkVersion = "27.0.12077973"
+
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/INDEX.LIST'
+            excludes += '/META-INF/DEPENDENCIES'
+            excludes += '/META-INF/LICENSE'
+            excludes += '/META-INF/LICENSE.txt'
+            excludes += '/META-INF/NOTICE'
+            excludes += '/META-INF/NOTICE.txt'
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.example.money_manager"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = flutterVersionCode.toInteger()
+        versionName = flutterVersionName
+        multiDexEnabled = true
+    }
+
+    signingConfigs {
+        release {
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: keyProperties["keyAlias"]
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: keyProperties["keyPassword"]
+            storeFile = releaseKeystore ? file(releaseKeystore) : null
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: keyProperties["storePassword"]
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+        }
+        profile {
+            applicationIdSuffix ".profile"
+            signingConfig = signingConfigs.debug
+        }
+        release {
+            def releaseStore = signingConfigs.release.storeFile
+            if (releaseStore != null && releaseStore.exists()) {
+                signingConfig = signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"
+    implementation("com.google.adk:google-adk-kotlin-core-android:0.1.0")
+    ksp("com.google.adk:google-adk-kotlin-processor:0.1.0")
+}

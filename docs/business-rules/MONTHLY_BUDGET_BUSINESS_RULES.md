@@ -1,0 +1,9 @@
+# Monthly budget business rules
+
+- A calendar month uses its own saved plan and category limits. Opening the next month never carries the previous month's remainder or deficit into its limits or financial accounts.
+- Budget eligibility follows the ledger's eligible expense flag. Every recorded eligible expense dated in the selected month affects its monthly remaining budget, including entries already recorded for a future date. A future day has no finalized rollover or spending status.
+- The monthly configured amount is distributed in integer paise. Divide by calendar days and allocate one extra paisa to each of the earliest days until the remainder is exhausted. ₹11,000 in December gives ₹354.84 on days 1–27 and ₹354.83 on days 28–31.
+- Today's available amount is its base plus signed rollover from the previous day of the same month, less today's eligible spending. Negative results are shown as deficits. The last day's remaining allowance is available in month-end reporting and cannot carry onward.
+- Planned income, unallocated income under the plan, remaining monthly spending budget and available spending today are distinct. Unallocated income subtracts saved category allocations when configured and falls back to the plan splits when there is no category breakdown. Remaining monthly budget is the configured spending budget less the month's eligible expenses.
+- Monthly reports show unused budget, overspending or exact utilization. A budget surplus does not create a transaction or change account balances. An edit or delete marks the affected saved reports outdated.
+- Month selection uses the budgets month as the UI source and updates planning and review through the same action. A switched month loads independently, with earlier requests unable to overwrite the later selection.

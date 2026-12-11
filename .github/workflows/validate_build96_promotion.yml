@@ -1,0 +1,23 @@
+name: Validate Build 96 promotion
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/promote_build96.yml
+      - .github/workflows/validate_build96_promotion.yml
+      - scripts/promote_build96.py
+      - test/release/test_promote_build96.py
+
+permissions:
+  contents: read
+
+jobs:
+  policy-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test the promotion policy without credentials or release writes
+        run: python3 -m unittest discover -s test/release -v
