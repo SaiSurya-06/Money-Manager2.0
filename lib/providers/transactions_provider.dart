@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/database/database.dart';
+import '../core/database/category_rules.dart';
 import '../widgets/common/toast_notification.dart';
 import '../core/database/daos/transaction_dao.dart';
 import '../models/transaction.dart';
@@ -178,6 +179,14 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
   }
 
+  /// Internal transfers never carry an income/expense category; callers pass
+  /// a placeholder and the protected Transfer category is resolved here.
+  Future<int> _resolveCategoryId(String type, int categoryId) async {
+    if (type != 'transfer') return categoryId;
+    final db = await AppDatabase.instance.database;
+    return await CategoryRules.transferCategoryIdIfSupported(db) ?? categoryId;
+  }
+
   Future<bool> addTransaction({
     required int accountId,
     required int categoryId,
@@ -208,6 +217,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
     // ─────────────────────────────────────────────────────────────────────
     try {
+      categoryId = await _resolveCategoryId(type, categoryId);
       final isDuplicate = await checkForDuplicate(accountId, categoryId, title.trim(), amount, type);
       if (isDuplicate) {
         await NotificationService.instance.showDuplicateAlert(title.trim(), amount);
@@ -313,6 +323,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       return null;
     }
     try {
+      categoryId = await _resolveCategoryId(type, categoryId);
       final isDuplicate = await checkForDuplicate(accountId, categoryId, title.trim(), amount, type);
       if (isDuplicate) {
         await NotificationService.instance.showDuplicateAlert(title.trim(), amount);
@@ -459,7 +470,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       final db = await AppDatabase.instance.database;
       await db.transaction((txn) async {
         for (var tx in txs) {
-          if (tx.id != null) {
+          // Internal transfers must never receive an income/expense category.
+          if (tx.id != null && tx.type != 'transfer') {
             await txn.update(
               'transaction_log',
               {'category_id': categoryId},
@@ -470,7 +482,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         }
       });
       for (var tx in txs) {
-        if (tx.id != null) {
+        if (tx.id != null && tx.type != 'transfer') {
           await AppDatabase.queueSyncAction('update', 'transaction_log', tx.id!, tx.copyWith(categoryId: categoryId).toMap());
         }
       }

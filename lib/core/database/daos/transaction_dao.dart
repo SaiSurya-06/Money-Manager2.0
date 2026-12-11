@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../database.dart';
+import '../category_rules.dart';
 import '../../analytics/recurrence_engine.dart';
 import '../../../models/transaction.dart';
 
@@ -21,7 +22,22 @@ class TransactionDao {
     return _insertAndAdjust(txn, tx);
   }
 
-  Future<int> _insertAndAdjust(DatabaseExecutor txn, Transaction tx) async {
+  /// Internal transfers never carry an income/expense category. Every write
+  /// path (form, bulk, import, recurrence, sync) funnels through here, so a
+  /// caller-supplied category can never leak onto a transfer.
+  Future<Transaction> _withTransferCategory(
+      DatabaseExecutor txn, Transaction tx) async {
+    if (tx.type != 'transfer') return tx;
+    final transferId = await CategoryRules.transferCategoryIdIfSupported(txn);
+    if (transferId == null ||
+        (tx.categoryId == transferId && tx.subcategoryId == null)) {
+      return tx;
+    }
+    return tx.copyWith(categoryId: transferId, subcategoryId: null);
+  }
+
+  Future<int> _insertAndAdjust(DatabaseExecutor txn, Transaction original) async {
+    final tx = await _withTransferCategory(txn, original);
     final id = await txn.insert('transaction_log', tx.toMap());
     await _adjustBalances(txn, tx, 1);
     return id;
@@ -97,7 +113,7 @@ class TransactionDao {
             continue;
           }
 
-          final entry = template.copyWith(
+          final entry = (await _withTransferCategory(txn, template)).copyWith(
             id: null,
             date: date,
             note: template.note ?? legacyNote,
@@ -139,7 +155,8 @@ class TransactionDao {
   }
 
   Future<int> _updateInTransaction(
-      DatabaseExecutor txn, Transaction newTx, Transaction oldTx) async {
+      DatabaseExecutor txn, Transaction proposed, Transaction oldTx) async {
+    final newTx = await _withTransferCategory(txn, proposed);
     if (newTx.id == null || newTx.id != oldTx.id) {
       throw ArgumentError('An edit must reference the same saved transaction.');
     }

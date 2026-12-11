@@ -12,6 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:csv/csv.dart';
 import 'package:sqflite/sqflite.dart';
 import '../database/database.dart';
+import '../database/category_rules.dart';
 import '../credit_cards/card_billing.dart';
 import '../database/daos/category_dao.dart';
 import '../utils/app_logger.dart';
@@ -389,6 +390,8 @@ class BackupService {
         }
       }
       await AppDatabase.instance.recalculateAllBalances(txn);
+      await CategoryRules.ensureSystemCategories(txn);
+      await CategoryRules.repairTransferCategories(txn);
     });
   }
 
@@ -589,6 +592,8 @@ class BackupService {
         });
       }
       await AppDatabase.instance.recalculateAllBalances(txn);
+      await CategoryRules.ensureSystemCategories(txn);
+      await CategoryRules.repairTransferCategories(txn);
     });
   }
 
