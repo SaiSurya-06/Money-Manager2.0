@@ -82,12 +82,12 @@ void main() {
     });
 
     test('variable daily allocations (paise remainder) follow the engine exactly', () {
-      // 100,001 paise over 30 days: first day gets 3,334, rest 3,333.
+      // 100,001 paise over 30 days: days 1-11 get 3,334, the rest 3,333.
       final r = project(budgetMinor: 100001,
           txs: [expense(DateTime(2026, 6, 1), 40)], today: 1)!;
       expect(r.overspentMinor, 4000 - 3334);
       expect(r.daysToRecover, 1);
-      expect(r.balanceOnRecoveryMinor, 3333 - (4000 - 3334));
+      expect(r.balanceOnRecoveryMinor, 3334 - (4000 - 3334));
     });
 
     test('monthly independence: a May deficit is not projected from June', () {

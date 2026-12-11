@@ -50,7 +50,7 @@ void main() {
       await pump(tester, summary(spentDay1: 180000), dark: dark); // -1,300
       expect(find.text('Budget recovery in 3 days'), findsOneWidget);
       expect(find.textContaining('Overspent by'), findsOneWidget);
-      expect(find.textContaining('₹1,300'), findsOneWidget);
+      expect(find.text('Overspent by ₹1,300.00'), findsOneWidget);
       expect(find.textContaining('Available on 4 Jun'), findsOneWidget);
       expect(find.text('Assumes no additional spending.'), findsOneWidget);
 

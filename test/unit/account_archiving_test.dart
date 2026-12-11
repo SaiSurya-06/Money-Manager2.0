@@ -102,6 +102,7 @@ void main() {
 
   test('category deletion never reassigns to the first category and rolls back on failure', () async {
     await db.execute('PRAGMA foreign_keys = ON');
+    await db.execute('ALTER TABLE category ADD COLUMN parent_id INTEGER');
     await db.execute('''
       CREATE TABLE budget (
         id INTEGER PRIMARY KEY, month TEXT NOT NULL DEFAULT '2026-01',

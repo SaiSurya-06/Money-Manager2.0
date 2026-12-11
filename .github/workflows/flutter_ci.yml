@@ -31,6 +31,10 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.27.4'
   ANDROID_BUILD_TOOLS: '34.0.0'
+  # This repository's run counter restarted at 1 when the project moved to
+  # Money-Manager2.0. Build 117 was the last candidate from the previous
+  # repository, so every version code here is offset to stay monotonic.
+  VERSION_CODE_OFFSET: '120'
 
 jobs:
   ci:
@@ -48,7 +52,7 @@ jobs:
           channel: stable
           cache: true
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-        if: github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
         with:
           packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;27.0.12077973
       - name: Install SQLite test dependencies
@@ -60,19 +64,22 @@ jobs:
       - run: flutter test --no-pub
       - run: node --test sync-server/snapshot_v3.test.cjs
       - name: 🐘 Set up Gradle cache
-        if: github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
         uses: gradle/actions/setup-gradle@v4
       - name: Build and verify Debug and Profile APK metadata
-        if: github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
         run: |
           version="$(awk '/^version:/ {split($2, fields, "+"); print fields[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$GITHUB_RUN_NUMBER" =~ ^[0-9]{1,9}$ ]] && (( GITHUB_RUN_NUMBER > 7 ))
+          [[ "$GITHUB_RUN_NUMBER" =~ ^[0-9]{1,9}$ ]]
+          build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
+          (( build_number > 117 ))
+          echo "Android version code: $build_number"
           build_variant() {
             flutter build apk "--$1" --no-pub --android-skip-build-dependency-validation \
-              --build-name="$version" --build-number="$GITHUB_RUN_NUMBER"
+              --build-name="$version" --build-number="$build_number"
             bash scripts/verify-android-apk.sh "build/app/outputs/flutter-apk/app-$1.apk" \
-              "com.example.money_manager.$1" "$version" "$GITHUB_RUN_NUMBER"
+              "com.example.money_manager.$1" "$version" "$build_number"
           }
           if [[ "$GITHUB_REF_NAME" == 'feature/post-release-enhancements' ]]; then
             [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
@@ -90,14 +97,14 @@ jobs:
             cmp "$RUNNER_TEMP/debug-cert" "$RUNNER_TEMP/profile-cert"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch && github.ref_name != 'feature/post-release-enhancements'
+        if: github.event_name != 'pull_request' && github.ref_name != 'main' && github.ref_name != 'feature/post-release-enhancements'
         with:
           name: MoneyManager-debug-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-debug.apk*
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch && (github.ref_name == 'fix/production-stabilization' || github.ref_name == 'feature/credit-card-billing-cycle' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feature/post-release-enhancements'))
+        if: github.event_name != 'pull_request' && github.ref_name != 'main' && (github.ref_name == 'fix/production-stabilization' || github.ref_name == 'feature/credit-card-billing-cycle' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feature/post-release-enhancements'))
         with:
           name: MoneyManager-profile-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-profile.apk*
@@ -174,7 +181,7 @@ jobs:
   release:
     name: Build and verify signed APK
     needs: ci
-    if: github.event_name == 'workflow_dispatch' && (inputs.build_signed_apk || inputs.publish_release) && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.build_signed_apk || inputs.publish_release) && github.ref_name == 'main' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
     environment: android-release
     permissions:
@@ -240,30 +247,31 @@ jobs:
             echo 'Invalid previous production version code'
             exit 1
           }
-          (( GITHUB_RUN_NUMBER > 10#$previous )) || {
+          build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
+          (( build_number > 10#$previous )) || {
             echo 'The candidate must have a higher version code than the distributed APK'
             exit 1
           }
 
           version="$(awk '/^version:/ {split($2, fields, "+"); print fields[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release version'; exit 1; }
-          tag="v${version}-build${GITHUB_RUN_NUMBER}"
-          apk="Money-Manager-${version}-build${GITHUB_RUN_NUMBER}.apk"
-          flutter build apk --release --no-pub --build-name="$version" --build-number="$GITHUB_RUN_NUMBER"
+          tag="v${version}-build${build_number}"
+          apk="Money-Manager-${version}-build${build_number}.apk"
+          flutter build apk --release --no-pub --build-name="$version" --build-number="$build_number"
 
           source="build/app/outputs/flutter-apk/app-release.apk"
           report="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$source")"
           actual="$(awk -F ': ' '/certificate SHA-256 digest:/ {print tolower($2)}' <<< "$report")"
           [[ "$actual" == "$expected" ]] || { echo 'APK signing certificate does not match the approved fingerprint'; exit 1; }
           badging="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$source")"
-          grep -F "package: name='com.example.money_manager' versionCode='$GITHUB_RUN_NUMBER' versionName='$version'" <<< "$badging"
+          grep -F "package: name='com.example.money_manager' versionCode='$build_number' versionName='$version'" <<< "$badging"
 
           grep -Fx "application-label:'Money Manager'" <<< "$badging"
 
           mkdir -p dist
           cp "$source" "dist/$apk"
-          bash scripts/verify-android-apk.sh "dist/$apk" com.example.money_manager "$version" "$GITHUB_RUN_NUMBER"
-          printf 'tag=%s\nfile=%s\nversion=%s\n' "$tag" "$apk" "$version" >> "$GITHUB_OUTPUT"
+          bash scripts/verify-android-apk.sh "dist/$apk" com.example.money_manager "$version" "$build_number"
+          printf 'tag=%s\nfile=%s\nversion=%s\nbuild=%s\n' "$tag" "$apk" "$version" "$build_number" >> "$GITHUB_OUTPUT"
 
       - name: Upload internal signed candidate
         if: '!inputs.publish_release'
@@ -281,7 +289,8 @@ jobs:
           RELEASE_TAG: ${{ steps.apk.outputs.tag }}
           RELEASE_APK: ${{ steps.apk.outputs.file }}
           RELEASE_VERSION: ${{ steps.apk.outputs.version }}
+          RELEASE_BUILD: ${{ steps.apk.outputs.build }}
         run: |
           gh release create "$RELEASE_TAG" "dist/$RELEASE_APK" "dist/$RELEASE_APK.sha256" "dist/$RELEASE_APK.metadata.txt" \
-            --target "$GITHUB_SHA" --title "Money Manager $RELEASE_VERSION (Build $GITHUB_RUN_NUMBER)" --notes-file RELEASE_NOTES.md --draft
+            --target "$GITHUB_SHA" --title "Money Manager $RELEASE_VERSION (Build $RELEASE_BUILD)" --notes-file RELEASE_NOTES.md --draft
           gh release edit "$RELEASE_TAG" --draft=false
