@@ -357,6 +357,8 @@ class AppDatabase {
   /// confirmed-transfer category correction. No rows are deleted or recreated.
   Future<void> _migrateToV20(Database db) async {
     final columns = await db.rawQuery('PRAGMA table_info(category)');
+    // Partial ledgers (test fixtures, interrupted restores) may lack the table.
+    if (columns.isEmpty) return;
     final names = columns.map((c) => c['name']).toSet();
     if (!names.contains('is_archived')) {
       await db.execute(

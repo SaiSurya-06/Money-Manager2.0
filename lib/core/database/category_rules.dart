@@ -44,10 +44,19 @@ class CategoryRules {
       '(transfer_to_account_id IS NOT NULL OR '
       "note LIKE '%Transfer to target account ID:%')";
 
+  static Future<Set<Object?>> _columns(DatabaseExecutor db, String table) async =>
+      (await db.rawQuery('PRAGMA table_info($table)')).map((c) => c['name']).toSet();
+
   static Future<bool> _hasSystemColumns(DatabaseExecutor db) async {
-    final columns = await db.rawQuery('PRAGMA table_info(category)');
-    final names = columns.map((c) => c['name']).toSet();
-    return names.contains('is_system') && names.contains('is_archived');
+    final names = await _columns(db, 'category');
+    return names.containsAll(const ['is_system', 'is_archived', 'name', 'type']);
+  }
+
+  static Future<bool> _canRepairTransfers(DatabaseExecutor db) async {
+    final names = await _columns(db, 'transaction_log');
+    return names.containsAll(const [
+      'type', 'category_id', 'subcategory_id', 'transfer_to_account_id', 'note',
+    ]);
   }
 
   static Future<int> _ensure(
@@ -111,6 +120,7 @@ class CategoryRules {
 
   /// Creates every protected category. Safe to call repeatedly.
   static Future<void> ensureSystemCategories(DatabaseExecutor db) async {
+    if (!await _hasSystemColumns(db)) return;
     await ensureTransferCategory(db);
     await ensureUncategorized(db, 'expense');
     await ensureUncategorized(db, 'income');
@@ -124,7 +134,9 @@ class CategoryRules {
   /// Idempotent: a second run reports zero corrections.
   static Future<TransferRepairReport> repairTransferCategories(
       DatabaseExecutor db) async {
-    if (!await _hasSystemColumns(db)) return TransferRepairReport.empty;
+    if (!await _hasSystemColumns(db) || !await _canRepairTransfers(db)) {
+      return TransferRepairReport.empty;
+    }
     final transferId = await ensureTransferCategory(db);
 
     final corrected = await db.rawUpdate(
