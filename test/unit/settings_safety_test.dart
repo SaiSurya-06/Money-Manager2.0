@@ -84,6 +84,7 @@ void main() {
     expect(find.text('Back Up & Wipe'), findsOneWidget);
 
     await tester.tapAt(const Offset(5, 5));
+    await tester.pump(); // starts the dismiss animation
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Back Up & Wipe'), findsNothing);
@@ -98,6 +99,7 @@ void main() {
     expect(find.text('Replace your data?'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Replace your data?'), findsNothing);

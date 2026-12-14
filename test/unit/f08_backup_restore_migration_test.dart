@@ -545,7 +545,6 @@ void main() {
         'amount': 1.0, 'amount_minor': 100,
         'type': 'expense', 'date': '2026-11-30', 'created_at': '2026-11-30',
       });
-      await active.execute('PRAGMA foreign_keys = ON');
       expect(await active.rawQuery('PRAGMA foreign_key_check'), isNotEmpty);
 
       final service = BackupService.instance;
@@ -563,6 +562,7 @@ void main() {
       expect(await active.query('category', where: 'id = ?', whereArgs: [missingCategory]), isEmpty);
 
       await active.update('transaction_log', {'account_id': 999});
+      await active.execute('PRAGMA foreign_keys = ON');
       await expectLater(service.createSqliteSnapshot(File('$tempDir/unresolved.db')),
           throwsA(isA<BackupExportException>()));
       expect((await active.query('transaction_log')).single['account_id'], 999);
