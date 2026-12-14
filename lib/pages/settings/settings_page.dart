@@ -543,7 +543,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          child: Column(
+          // Scrolls so every option stays reachable on small screens.
+          child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -580,7 +581,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               const SizedBox(height: 24),
             ],
-          ),
+          )),
         );
       },
     );

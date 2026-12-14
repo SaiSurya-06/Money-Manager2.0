@@ -134,6 +134,9 @@ void main() {
   });
 
   Future<void> pumpPage(WidgetTester tester, Widget page) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: page)));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();

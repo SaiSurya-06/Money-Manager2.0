@@ -74,6 +74,7 @@ void main() {
     await tester.ensureVisible(find.text(label));
     await tester.pump();
     await tester.tap(find.text(label));
+    await tester.pump(); // starts the route animation
     await tester.pump(const Duration(seconds: 1));
   }
 

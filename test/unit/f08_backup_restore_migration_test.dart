@@ -538,11 +538,14 @@ void main() {
         'created_at': '2026-11-30', 'initial_balance_minor': 500,
         'balance_minor': 400,
       });
+      // Only builds without enforced references could write this row.
+      await active.execute('PRAGMA foreign_keys = OFF');
       await active.insert('transaction_log', {
         'account_id': account, 'category_id': missingCategory, 'title': 'Fixture',
         'amount': 1.0, 'amount_minor': 100,
         'type': 'expense', 'date': '2026-11-30', 'created_at': '2026-11-30',
       });
+      await active.execute('PRAGMA foreign_keys = ON');
       expect(await active.rawQuery('PRAGMA foreign_key_check'), isNotEmpty);
 
       final service = BackupService.instance;
