@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -159,15 +160,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } catch (e) {
       if (mounted) ToastNotification.show(context, 'Error deleting data: $e', isError: true);
     }
-    // Drop everything cached in memory, then return to first-run setup.
+    await _resetSession(container, auth);
+  }
+
+  /// Drops everything cached in memory, then returns to first-run setup.
+  Future<void> _resetSession(ProviderContainer container, AuthNotifier auth) async {
+    // Reload before locking, so an erased profile's PIN screen is never shown again.
+    await auth.checkProfile();
+    auth.logout();
     for (final provider in <ProviderOrFamily>[
       accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
       debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
     ]) {
       container.invalidate(provider);
     }
-    auth.logout();
-    await auth.checkProfile();
   }
 
   Future<void> _uninstallAppData() async {
@@ -235,18 +241,35 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _performWipeAndExit() async {
+    // Read before the first await: resetting the session removes this page.
+    final auth = ref.read(authProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    var erased = false;
     try {
       await DataEraser.eraseAll();
+      erased = true;
       if (mounted) {
         ToastNotification.show(context, 'All app data wiped successfully. Exiting app...');
-        Future.delayed(const Duration(milliseconds: 1000), () {
-          SystemNavigator.pop();
-        });
+        if (!isAndroid) {
+          Future.delayed(const Duration(milliseconds: 1000), () {
+            SystemNavigator.pop();
+          });
+        }
       }
     } catch (e) {
       if (mounted) {
         ToastNotification.show(context, 'Error wiping app data: $e', isError: true);
       }
+    }
+    if (!isAndroid) return;
+    // Android can keep the process alive, so the old session must not survive.
+    await _resetSession(container, auth);
+    if (erased) {
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      // SystemNavigator.pop only backgrounds a root activity on Android 12+.
+      await const MethodChannel('com.example.money_manager/activity')
+          .invokeMethod<void>('finishActivity');
     }
   }
 

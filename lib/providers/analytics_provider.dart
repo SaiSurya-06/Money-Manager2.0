@@ -413,17 +413,20 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       // Update Home Screen Widget
       try {
         final profile = _ref.read(authProvider).profile;
-        final currency = profile?.preferredCurrency ?? 'USD';
-        final todaySpendStr = CurrencyFormatter.format(todayExpenses, currency);
-        final todayIncomeStr = CurrencyFormatter.format(todayIncome, currency);
+        // Without a profile, leave the widget as the eraser cleared it.
+        if (profile != null) {
+          final currency = profile.preferredCurrency;
+          final todaySpendStr = CurrencyFormatter.format(todayExpenses, currency);
+          final todayIncomeStr = CurrencyFormatter.format(todayIncome, currency);
 
-        await HomeWidget.saveWidgetData<String>('net_worth', '••••••');
-        await HomeWidget.saveWidgetData<String>('today_spend', todaySpendStr);
-        await HomeWidget.saveWidgetData<String>('today_income', todayIncomeStr);
-        await HomeWidget.updateWidget(
-          name: 'MoneyWidgetProvider',
-          qualifiedAndroidName: AppConstants.widgetProviderClass,
-        );
+          await HomeWidget.saveWidgetData<String>('net_worth', '••••••');
+          await HomeWidget.saveWidgetData<String>('today_spend', todaySpendStr);
+          await HomeWidget.saveWidgetData<String>('today_income', todayIncomeStr);
+          await HomeWidget.updateWidget(
+            name: 'MoneyWidgetProvider',
+            qualifiedAndroidName: AppConstants.widgetProviderClass,
+          );
+        }
       } catch (_) {}
 
       // E. Calculate Category Trends

@@ -1,11 +1,18 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/app.dart';
 import 'package:money_manager/core/database/daos/category_dao.dart';
+import 'package:money_manager/core/database/daos/user_profile_dao.dart';
 import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/models/user_profile.dart';
+import 'package:money_manager/pages/settings/settings_page.dart';
 import 'package:money_manager/providers/auth_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -172,5 +179,71 @@ void main() {
         find.text('Your data was saved by a newer version of Money Manager. Install the latest version.'),
         findsOneWidget);
     expect(File(ledgerPath).readAsBytesSync(), before);
+  });
+
+  testWidgets('a wipe clears the session and closes the app on Android (#41)', (tester) async {
+    tester.view.physicalSize = const Size(1200, 3200);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({});
+    final calls = <String>[];
+    for (final channel in [const MethodChannel('com.example.money_manager/activity'), SystemChannels.platform]) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+    }
+    final container = ProviderContainer();
+    late AuthNotifier auth;
+    await tester.runAsync(() async {
+      await UserProfileDao().insertProfile(
+        UserProfile(
+          name: 'Test', preferredCurrency: 'INR',
+          pinHash: sha256.convert(utf8.encode('1234')).toString(),
+          biometricEnabled: false, themePreference: 'dark',
+          reminderEnabled: false, reminderTime: '20:00',
+        ),
+        saveCredentials: (_) async {},
+      );
+      // Created here so its first profile load runs in real time.
+      auth = container.read(authProvider.notifier);
+      await auth.checkProfile();
+      expect(await auth.verifyPin('1234'), isTrue);
+    });
+
+    // Real file and isolate work only advances inside runAsync.
+    Future<void> settle(bool Function() done) async {
+      for (var i = 0; i < 300 && !done(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pump();
+      await tester.tap(finder);
+      await tester.pump(); // starts the route animation
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const MaterialApp(home: SettingsPage())));
+    await settle(() => find.text('Wipe & Uninstall App Data').evaluate().isNotEmpty);
+    await tap(find.text('Wipe & Uninstall App Data'));
+    await tap(find.text('Wipe Without Backup'));
+    for (final digit in ['1', '2', '3', '4']) {
+      await tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(digit)));
+    }
+    await settle(() => calls.contains('finishActivity'));
+
+    expect(calls, contains('finishActivity'));
+    expect(calls, isNot(contains('SystemNavigator.pop')));
+    expect(auth.state.status, AuthStatus.pinSetupRequired);
+    expect(auth.state.profile, isNull);
+    expect(auth.state.profiles, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
   });
 }
