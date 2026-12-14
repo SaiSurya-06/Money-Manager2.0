@@ -36,7 +36,7 @@ void main() {
   });
 
   Future<void> addProfile() async => UserProfileDao().insertProfile(
-        const UserProfile(
+        UserProfile(
           name: 'Test', preferredCurrency: 'INR', pinHash: 'x',
           biometricEnabled: false, themePreference: 'dark',
           reminderEnabled: false, reminderTime: '20:00',
