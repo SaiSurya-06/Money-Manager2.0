@@ -68,6 +68,9 @@ jobs:
           flutter test --no-pub --reporter expanded 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           # Annotations are readable without downloading the job log.
           echo "::notice title=Flutter tests::$(grep -E '^[0-9]+:[0-9]+ \+' "$RUNNER_TEMP/test.log" | tail -n 1)"
+          if grep -qE '^PERF ' "$RUNNER_TEMP/test.log"; then
+            echo "::notice title=Ledger baseline::$(grep -E '^PERF ' "$RUNNER_TEMP/test.log" | awk '{printf "%s%%0A", $0}')"
+          fi
           grep -A8 -E '\[E\]$' "$RUNNER_TEMP/test.log" | head -n 80 > "$RUNNER_TEMP/failures.txt" || true
           if [[ -s "$RUNNER_TEMP/failures.txt" ]]; then
             echo "::error title=Flutter test failures::$(sed 's/%/%25/g' "$RUNNER_TEMP/failures.txt" | awk '{printf "%s%%0A", $0}')"
