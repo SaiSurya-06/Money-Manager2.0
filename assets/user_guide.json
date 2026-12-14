@@ -1,15 +1,15 @@
 [
   {
     "category": "Security",
-    "title": "👥 Multi-User Profiles",
+    "title": "👥 PIN Profiles",
     "icon": "people_outline",
     "color": "0xFF6C63FF",
     "steps": [
-      "To create a new profile (e.g. Personal vs. Business), click \"Switch User Profile\" in Settings or tap \"Switch / Add Profile\" on the login PIN screen.",
-      "On the profile selector screen, tap \"Add Profile\" to create a separate space with a custom name, base currency, and a secure 4-digit PIN.",
-      "Basis: Each profile operates on its own completely isolated SQLite database instance, local preferences, and encryption keys. Switching profiles closes the current database session and re-initializes the app state for the new user."
+      "To add a profile, open Settings, tap \"Add PIN Profile\" and enter your current PIN.",
+      "A profile is an extra PIN with its own name and preferences. All profiles open the same accounts, transactions, budgets and chat history.",
+      "Do not use profiles to keep personal and business money apart."
     ],
-    "summary": "Separate personal and business databases with custom PINs.",
+    "summary": "Extra PINs on one shared set of data.",
     "route": "/settings"
   },
   {
@@ -127,8 +127,7 @@
     "icon": "settings_brightness",
     "color": "0xFF607D8B",
     "steps": [
-      "PIN management: Change your secure login PIN anytime under Settings. The app will prompt verification of the old PIN before registering the new one.",
-      "Isolated profiles: Switch databases on the fly. Active user sessions are securely shut down and new db configurations are instantiated.",
+      "Profiles: Switch between PIN profiles from Settings. They all share the same data.",
       "Theme configuration: Set dark/light modes or enable automatic theme adaptation based on system/battery-saver settings.",
       "Reminders & Alerts: Configure daily transaction logging reminders and credit card limit alerts via system push notifications."
     ],

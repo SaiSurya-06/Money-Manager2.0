@@ -107,7 +107,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       fontFamily: 'Inter',
                     ),
                   ),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'All profiles open the same accounts and transactions.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 32),
                   Wrap(
                     spacing: 24,
                     runSpacing: 24,
@@ -152,39 +157,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           ),
                         );
                       }),
-                      // Create Profile Button
-                      InkWell(
-                        onTap: () => ref.read(authProvider.notifier).startCreateProfile(),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          width: 100,
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            children: [
-                              CircleAvatar(
-                                radius: 36,
-                                backgroundColor: isDark ? const Color(0xFF161625) : const Color(0xFFEBEBEF),
-                                child: Icon(
-                                  Icons.add,
-                                  size: 32,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Add Profile',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                  fontFamily: 'Inter',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ],
@@ -434,7 +406,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               TextButton(
                 onPressed: () => ref.read(authProvider.notifier).showSelector(),
                 child: const Text(
-                  'Switch / Add Profile',
+                  'Switch Profile',
                   style: TextStyle(
                     color: Color(0xFFE53935),
                     fontWeight: FontWeight.bold,

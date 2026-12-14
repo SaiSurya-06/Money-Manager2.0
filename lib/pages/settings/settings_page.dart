@@ -138,6 +138,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
+  void _addProfile() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _PinVerificationDialog(
+        message: 'Enter your current 4-digit PIN to add a profile.',
+        verify: (pin) => ref.read(authProvider.notifier).startCreateProfile(pin),
+        errorMessage: () => ref.read(authProvider).errorMessage,
+        onVerified: () => Navigator.pop(context),
+      ),
+    );
+  }
+
   Future<void> _deleteDatabase() async {
     try {
       final dbPath = await getApplicationDocumentsDirectory();
@@ -1171,6 +1184,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 label: const Text('Switch User Profile'),
               ),
               const SizedBox(height: 16),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 54)),
+                onPressed: _addProfile,
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Add PIN Profile'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Profiles are extra PINs. All of them open the same accounts and transactions.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
             ],
 
              // App Logout Button
@@ -1369,8 +1395,10 @@ class _PinVerificationDialog extends StatefulWidget {
   final Future<bool> Function(String) verify;
   final String? Function() errorMessage;
   final VoidCallback onVerified;
+  final String message;
 
   const _PinVerificationDialog({
+    this.message = 'Enter your 4-digit profile PIN to confirm database deletion.',
     required this.verify,
     required this.errorMessage,
     required this.onVerified,
@@ -1447,10 +1475,10 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
             ],
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Enter your 4-digit profile PIN to confirm database deletion.',
+          Text(
+            widget.message,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 24),
           

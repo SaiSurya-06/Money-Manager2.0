@@ -39,7 +39,6 @@ class SummaryCards extends ConsumerStatefulWidget {
 }
 
 class _SummaryCardsState extends ConsumerState<SummaryCards> {
-  static bool _sessionUnlocked = false;
   bool _isNetWorthVisible = false;
 
   Future<void> _toggleNetWorthVisibility() async {
@@ -50,7 +49,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
       return;
     }
 
-    if (_sessionUnlocked) {
+    if (ref.read(authProvider).netWorthRevealed) {
       setState(() {
         _isNetWorthVisible = true;
       });
@@ -74,7 +73,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
         barrierDismissible: false,
         builder: (context) => PinVerificationDialog(
           onVerify: (pin) async {
-            return await authNotifier.verifyPin(pin);
+            return await authNotifier.verifyPin(pin, authenticateSession: false);
           },
         ),
       );
@@ -82,7 +81,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     }
 
     if (authenticated) {
-      _sessionUnlocked = true;
+      authNotifier.revealNetWorth();
+      if (!mounted) return;
       setState(() {
         _isNetWorthVisible = true;
       });

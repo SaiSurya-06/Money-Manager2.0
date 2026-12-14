@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/toast_notification.dart';
@@ -42,8 +43,15 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
           _pinController.text,
         );
 
-    if (success && mounted) {
+    if (!mounted) return;
+    if (success) {
       ToastNotification.show(context, 'Profile set up successfully!');
+    } else {
+      ToastNotification.show(
+        context,
+        ref.read(authProvider).errorMessage ?? 'Could not create the profile.',
+        isError: true,
+      );
     }
   }
 
@@ -99,7 +107,9 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Set up your secure offline profile to begin tracking your finances on-device.',
+                    authState.profiles.isEmpty
+                        ? 'Set up your secure offline profile to begin tracking your finances on-device.'
+                        : 'This adds another PIN. All profiles share the same accounts and transactions.',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 48),
@@ -171,6 +181,8 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                   TextFormField(
                     controller: _pinController,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    enableSuggestions: false,
                     obscureText: true,
                     maxLength: 4,
                     decoration: const InputDecoration(
@@ -181,6 +193,9 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                     validator: (value) {
                       if (value == null || value.length != 4 || int.tryParse(value) == null) {
                         return 'Please enter a valid 4-digit PIN';
+                      }
+                      if (AuthNotifier.isWeakPin(value)) {
+                        return 'Too easy to guess. Avoid repeats and sequences.';
                       }
                       return null;
                     },
@@ -198,6 +213,8 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                   TextFormField(
                     controller: _confirmPinController,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    enableSuggestions: false,
                     obscureText: true,
                     maxLength: 4,
                     decoration: const InputDecoration(

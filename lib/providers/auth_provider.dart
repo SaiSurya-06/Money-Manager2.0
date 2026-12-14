@@ -50,6 +50,7 @@ class AuthState {
   final bool isBiometricAvailable;
   final int wrongAttempts;
   final DateTime? lockedUntil;
+  final bool netWorthRevealed;
 
   AuthState({
     required this.status,
@@ -59,6 +60,7 @@ class AuthState {
     this.isBiometricAvailable = false,
     this.wrongAttempts = 0,
     this.lockedUntil,
+    this.netWorthRevealed = false,
   });
 
   AuthState copyWith({
@@ -69,6 +71,7 @@ class AuthState {
     bool? isBiometricAvailable,
     int? wrongAttempts,
     DateTime? lockedUntil,
+    bool? netWorthRevealed,
     bool clearLockedUntil = false,
     bool clearProfile = false,
     bool clearErrorMessage = false,
@@ -81,6 +84,7 @@ class AuthState {
       isBiometricAvailable: isBiometricAvailable ?? this.isBiometricAvailable,
       wrongAttempts: wrongAttempts ?? this.wrongAttempts,
       lockedUntil: clearLockedUntil ? null : (lockedUntil ?? this.lockedUntil),
+      netWorthRevealed: netWorthRevealed ?? this.netWorthRevealed,
     );
   }
 }
@@ -93,6 +97,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void>? _profileCheck;
   bool _verifyingPin = false;
   bool _settingUpPin = false;
+  DateTime? _backgroundedAt;
+
+  /// Grace period so file pickers, share sheets and quick app switches do not lock.
+  static const lockAfter = Duration(seconds: 60);
+
+  /// Rejects non-digit, repeated, sequential and paired PINs at setup only.
+  static bool isWeakPin(String pin) {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) return true;
+    final d = pin.codeUnits;
+    final steps = {d[1] - d[0], d[2] - d[1], d[3] - d[2]};
+    if (steps.length == 1 && steps.first.abs() <= 1) return true;
+    return pin.substring(0, 2) == pin.substring(2);
+  }
 
   AuthNotifier() : super(AuthState(status: AuthStatus.undetermined)) {
     checkProfile();
@@ -187,6 +204,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(
       profile: profile,
       status: AuthStatus.unauthenticated,
+      netWorthRevealed: false,
       wrongAttempts: 0,
       clearLockedUntil: true,
     );
@@ -198,17 +216,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
       profile: null,
       clearProfile: true,
       status: AuthStatus.unauthenticated,
+      netWorthRevealed: false,
       wrongAttempts: 0,
       clearLockedUntil: true,
     );
   }
 
-  void startCreateProfile() {
+  /// Adding a PIN needs an open session and the current PIN again.
+  Future<bool> startCreateProfile(String currentPin) async {
+    if (state.status != AuthStatus.authenticated) return false;
+    if (!await verifyPin(currentPin, authenticateSession: false)) return false;
     state = state.copyWith(
       status: AuthStatus.pinSetupRequired,
-      profile: null,
       clearProfile: true,
+      netWorthRevealed: false,
     );
+    return true;
+  }
+
+  void revealNetWorth() {
+    if (state.status == AuthStatus.authenticated) {
+      state = state.copyWith(netWorthRevealed: true);
+    }
+  }
+
+  void appBackgrounded({DateTime? now}) => _backgroundedAt ??= now ?? DateTime.now();
+
+  void appResumed({DateTime? now}) {
+    final since = _backgroundedAt;
+    _backgroundedAt = null;
+    if (since == null || state.status != AuthStatus.authenticated) return;
+    final away = (now ?? DateTime.now()).difference(since);
+    // A negative gap means the clock moved back, so lock.
+    if (away.isNegative || away >= lockAfter) logout();
   }
 
   String _generateSalt() {
@@ -218,7 +258,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<bool> setupPin(String name, String currency, String pin) async {
-    if (_settingUpPin) return false;
+    if (_settingUpPin || state.status != AuthStatus.pinSetupRequired) return false;
+    if (isWeakPin(pin)) {
+      state = state.copyWith(errorMessage: 'Choose a less predictable 4-digit PIN.');
+      return false;
+    }
     _settingUpPin = true;
     try {
       final salt = _generateSalt();
@@ -249,6 +293,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         profile: createdProfile,
         profiles: profiles,
         status: AuthStatus.authenticated,
+        netWorthRevealed: false,
         wrongAttempts: 0,
         clearLockedUntil: true,
         clearErrorMessage: true,
@@ -390,6 +435,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (profile == null || !profile.biometricEnabled) return false;
 
     try {
+      final throttle = await _readThrottle(profile.id!);
+      if (throttle.until != null) {
+        state = state.copyWith(
+          wrongAttempts: throttle.attempts,
+          lockedUntil: throttle.until,
+          errorMessage: 'Too many failed attempts. Try again later.',
+        );
+        return false;
+      }
+
       final authenticated = await _localAuth.authenticate(
         localizedReason: 'Authenticate to access your Money Manager',
         options: const AuthenticationOptions(
@@ -428,11 +483,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   void logout() {
-    if (state.profile != null) {
-      state = state.copyWith(status: AuthStatus.unauthenticated);
-    } else {
-      state = state.copyWith(status: AuthStatus.pinSetupRequired);
-    }
+    // Only a device with no profiles may reach PIN setup from here.
+    state = state.copyWith(
+      status: state.profiles.isEmpty && state.profile == null
+          ? AuthStatus.pinSetupRequired
+          : AuthStatus.unauthenticated,
+      netWorthRevealed: false,
+    );
   }
 }
 

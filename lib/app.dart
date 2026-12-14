@@ -45,13 +45,15 @@ class MoneyManagerApp extends ConsumerStatefulWidget {
   ConsumerState<MoneyManagerApp> createState() => _MoneyManagerAppState();
 }
 
-class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp> {
+class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
+    with WidgetsBindingObserver {
   late final _RouterNotifier _routerNotifier;
   late final GoRouter _router;
   bool _reportCatchUpStarted = false;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _routerNotifier = _RouterNotifier();
     _router = GoRouter(
       navigatorKey: _rootNavigatorKey,
@@ -203,7 +205,18 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final auth = ref.read(authProvider.notifier);
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      auth.appBackgrounded();
+    } else if (state == AppLifecycleState.resumed) {
+      auth.appResumed();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     _routerNotifier.dispose();
     super.dispose();
