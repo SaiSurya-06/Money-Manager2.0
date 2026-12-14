@@ -192,6 +192,14 @@ class CategoryDao {
 
     await txn.update('transaction_log', {'subcategory_id': null},
         where: 'subcategory_id = ?', whereArgs: [source.id]);
+    // Unconfirmed legacy transfers can still point here and would block removal.
+    final left = await txn.query('transaction_log',
+        where: 'category_id = ?', whereArgs: [source.id], limit: 1);
+    if (left.isNotEmpty) {
+      await txn.update('transaction_log',
+          {'category_id': await CategoryRules.ensureUncategorized(txn, 'expense')},
+          where: 'category_id = ?', whereArgs: [source.id]);
+    }
   }
 
   /// Makes an archived category selectable for new entries again.

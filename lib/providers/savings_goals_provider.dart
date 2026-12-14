@@ -1,3 +1,4 @@
+import '../core/database/category_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/database.dart';
 import '../core/utils/money.dart';
@@ -120,7 +121,7 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': fromAccountId,
-          'category_id': 8, // Category 'Other'
+          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'expense'), // Category 'Other'
           'title': 'Savings: ${goal.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,
@@ -169,7 +170,7 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': toAccountId,
-          'category_id': 8, // Category 'Other'
+          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'income'), // Category 'Other'
           'title': 'Withdrawal: ${goal.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,

@@ -1,3 +1,4 @@
+import '../core/database/category_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/database.dart';
 import '../core/utils/money.dart';
@@ -122,7 +123,7 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': accountId,
-          'category_id': 8, // Category 'Other'
+          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'expense'), // Category 'Other'
           'title': 'Debt Payment: ${debt.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,

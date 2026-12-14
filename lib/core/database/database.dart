@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'category_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 20;
+  static const schemaVersion = 21;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   Completer<void>? _replacement;
@@ -85,8 +85,13 @@ class AppDatabase {
       path,
       version: schemaVersion,
       onCreate: _createDB,
-      onUpgrade: _upgradeDB,
-      onOpen: _repairProtectedCategories,
+      onUpgrade: upgradeDatabase,
+      onDowngrade: (db, from, to) async => throw NewerDatabaseException(from),
+      onOpen: (db) async {
+        await _repairProtectedCategories(db);
+        // Off during upgrades so tables can be rebuilt; on for every write after.
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
     );
     return db;
   }
@@ -108,214 +113,185 @@ class AppDatabase {
   }
 
   Future upgradeDatabase(Database db, int oldVersion, int newVersion) async {
-    await _upgradeDB(db, oldVersion, newVersion);
+    try {
+      await _upgradeDB(db, oldVersion, newVersion);
+    } catch (e, stack) {
+      // debugPrint also reaches release logs. sqflite rolls the upgrade back.
+      debugPrint('[DB upgrade] v$oldVersion to v$newVersion failed: $e\n$stack');
+      rethrow;
+    }
+  }
+
+  Future<bool> _hasTable(DatabaseExecutor db, String table) async =>
+      (await db.rawQuery('PRAGMA table_info($table)')).isNotEmpty;
+
+  /// Adds a column only when the table lacks it, so a rerun is safe.
+  Future<bool> _addColumn(
+      DatabaseExecutor db, String table, String column, String definition) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.isEmpty || columns.any((c) => c['name'] == column)) return false;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    return true;
   }
 
   Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
-    // Each migration step is isolated: a failure is logged and the next step
-    // is attempted, preventing a single bad migration from blocking all others.
-    // sqflite wraps upgrades in a transaction automatically; individual
-    // failures here will cause the overall upgrade transaction to roll back.
+    // Every statement is guarded by an existence check; a real failure stops the upgrade.
     if (oldVersion < 2) {
-      try {
-        await db.execute("ALTER TABLE category ADD COLUMN type TEXT NOT NULL DEFAULT 'both'");
+      if (await _addColumn(db, 'category', 'type', "TEXT NOT NULL DEFAULT 'both'")) {
         await db.execute("UPDATE category SET type = 'income' WHERE name = 'Salary'");
         await db.execute("UPDATE category SET type = 'expense' WHERE name IN ('Food', 'Rent', 'Transport', 'Entertainment', 'Health', 'Utilities')");
-      } catch (e) {
-        // Column may already exist (e.g. re-install on same device).
-        assert(() { debugPrint('[DB migration v2] $e'); return true; }());
       }
     }
     if (oldVersion < 3) {
-      try {
-        await db.execute("ALTER TABLE partner_snapshot ADD COLUMN partner_key TEXT NOT NULL DEFAULT ''");
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v3] $e'); return true; }());
-      }
+      await _addColumn(db, 'partner_snapshot', 'partner_key', "TEXT NOT NULL DEFAULT ''");
     }
-    if (oldVersion < 4) {
-      try {
-        final List<Map<String, dynamic>> existing = await db.query(
-          'category',
-          where: 'name = ?',
-          whereArgs: ['Credit Card Payment'],
-        );
-        if (existing.isEmpty) {
-          await db.insert('category', {
-            'name': 'Credit Card Payment',
-            'icon': 'credit_card',
-            'color': 'E53935',
-            'is_default': 1,
-            'type': 'expense'
-          });
-        }
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v4] $e'); return true; }());
+    if (oldVersion < 4 && await _hasTable(db, 'category')) {
+      final existing = await db.query(
+        'category',
+        where: 'name = ?',
+        whereArgs: ['Credit Card Payment'],
+      );
+      if (existing.isEmpty) {
+        await db.insert('category', {
+          'name': 'Credit Card Payment',
+          'icon': 'credit_card',
+          'color': 'E53935',
+          'is_default': 1,
+          'type': 'expense'
+        });
       }
     }
     if (oldVersion < 5) {
-      try {
-        await db.execute('''
-          CREATE TABLE savings_goal (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            target_amount REAL NOT NULL,
-            current_amount REAL NOT NULL DEFAULT 0.0,
-            target_date TEXT,
-            color TEXT NOT NULL,
-            icon TEXT NOT NULL,
-            created_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE debt_loan (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            type TEXT NOT NULL,
-            balance REAL NOT NULL,
-            original_amount REAL NOT NULL,
-            interest_rate REAL NOT NULL,
-            monthly_payment REAL NOT NULL,
-            start_date TEXT NOT NULL,
-            created_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE filter_preset (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            filters_json TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v5] $e'); return true; }());
-      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS savings_goal (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          target_amount REAL NOT NULL,
+          current_amount REAL NOT NULL DEFAULT 0.0,
+          target_date TEXT,
+          color TEXT NOT NULL,
+          icon TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS debt_loan (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL,
+          balance REAL NOT NULL,
+          original_amount REAL NOT NULL,
+          interest_rate REAL NOT NULL,
+          monthly_payment REAL NOT NULL,
+          start_date TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS filter_preset (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          filters_json TEXT NOT NULL
+        )
+      ''');
     }
     if (oldVersion < 6) {
-      try {
-        await db.execute("ALTER TABLE transaction_log ADD COLUMN tags TEXT NOT NULL DEFAULT ''");
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v6] $e'); return true; }());
-      }
+      await _addColumn(db, 'transaction_log', 'tags', "TEXT NOT NULL DEFAULT ''");
     }
     if (oldVersion < 7) {
-      try {
-        await db.execute("ALTER TABLE category ADD COLUMN parent_id INTEGER");
-        await db.execute("ALTER TABLE category ADD COLUMN spending_limit REAL");
-        await db.execute("ALTER TABLE category ADD COLUMN dark_color TEXT");
-        await db.execute("ALTER TABLE budget ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'monthly'");
-        await db.execute("ALTER TABLE budget ADD COLUMN group_name TEXT");
-        await db.execute("ALTER TABLE transaction_log ADD COLUMN parent_id INTEGER");
-        await db.execute("ALTER TABLE account ADD COLUMN limit_amount REAL");
-        await db.execute('''
-          CREATE TABLE transaction_template (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            amount REAL NOT NULL,
-            type TEXT NOT NULL,
-            category_id INTEGER NOT NULL,
-            account_id INTEGER NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE health_score_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            date TEXT NOT NULL,
-            score REAL NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE sync_queue (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            action TEXT NOT NULL,
-            table_name TEXT NOT NULL,
-            record_id INTEGER NOT NULL,
-            record_data TEXT NOT NULL,
-            created_at TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v7] $e'); return true; }());
-      }
+      await _addColumn(db, 'category', 'parent_id', 'INTEGER');
+      await _addColumn(db, 'category', 'spending_limit', 'REAL');
+      await _addColumn(db, 'category', 'dark_color', 'TEXT');
+      await _addColumn(db, 'budget', 'recurrence', "TEXT NOT NULL DEFAULT 'monthly'");
+      await _addColumn(db, 'budget', 'group_name', 'TEXT');
+      await _addColumn(db, 'transaction_log', 'parent_id', 'INTEGER');
+      await _addColumn(db, 'account', 'limit_amount', 'REAL');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS transaction_template (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          amount REAL NOT NULL,
+          type TEXT NOT NULL,
+          category_id INTEGER NOT NULL,
+          account_id INTEGER NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS health_score_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          date TEXT NOT NULL,
+          score REAL NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS sync_queue (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          action TEXT NOT NULL,
+          table_name TEXT NOT NULL,
+          record_id INTEGER NOT NULL,
+          record_data TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
     }
-    if (oldVersion < 8) {
-      try {
-        await db.execute("ALTER TABLE transaction_log ADD COLUMN transfer_to_account_id INTEGER");
-        await _migrateNotesToColumn(db);
-        await recalculateAllBalances(db);
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v8] $e'); return true; }());
-      }
+    if (oldVersion < 8 && await _hasTable(db, 'transaction_log')) {
+      await _addColumn(db, 'transaction_log', 'transfer_to_account_id', 'INTEGER');
+      await _migrateNotesToColumn(db);
+      await recalculateAllBalances(db);
     }
     if (oldVersion < 9) {
-      try {
-        await db.execute('''
-          CREATE TABLE diagnostic_profile (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_profile_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            current_act INTEGER NOT NULL DEFAULT 0,
-            current_section INTEGER NOT NULL DEFAULT 0,
-            completed INTEGER NOT NULL DEFAULT 0,
-            profile_json TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v9] $e'); return true; }());
-      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS diagnostic_profile (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_profile_id INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          current_act INTEGER NOT NULL DEFAULT 0,
+          current_section INTEGER NOT NULL DEFAULT 0,
+          completed INTEGER NOT NULL DEFAULT 0,
+          profile_json TEXT NOT NULL
+        )
+      ''');
     }
     if (oldVersion < 10) {
-      try {
-        await db.execute("ALTER TABLE transaction_log ADD COLUMN subcategory_id INTEGER");
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v10] $e'); return true; }());
-      }
+      await _addColumn(db, 'transaction_log', 'subcategory_id', 'INTEGER');
     }
     if (oldVersion < 11) {
-      try {
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS intelligence_report_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            month TEXT NOT NULL UNIQUE,
-            report_json TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v11] $e'); return true; }());
-      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS intelligence_report_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          month TEXT NOT NULL UNIQUE,
+          report_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      ''');
     }
     if (oldVersion < 12) {
-      try {
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS weekly_checkins (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            week_end_date TEXT NOT NULL UNIQUE,
-            mood TEXT NOT NULL,
-            reason_tags TEXT,
-            notes TEXT,
-            created_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE IF NOT EXISTS planning_meta (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            month TEXT NOT NULL UNIQUE,
-            estimated_income REAL NOT NULL,
-            strategy TEXT NOT NULL,
-            needs_pct REAL NOT NULL,
-            wants_pct REAL NOT NULL,
-            savings_pct REAL NOT NULL,
-            investments_pct REAL NOT NULL,
-            emergency_pct REAL NOT NULL,
-            is_completed INTEGER NOT NULL DEFAULT 1,
-            updated_at TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v12] $e'); return true; }());
-      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS weekly_checkins (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          week_end_date TEXT NOT NULL UNIQUE,
+          mood TEXT NOT NULL,
+          reason_tags TEXT,
+          notes TEXT,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS planning_meta (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          month TEXT NOT NULL UNIQUE,
+          estimated_income REAL NOT NULL,
+          strategy TEXT NOT NULL,
+          needs_pct REAL NOT NULL,
+          wants_pct REAL NOT NULL,
+          savings_pct REAL NOT NULL,
+          investments_pct REAL NOT NULL,
+          emergency_pct REAL NOT NULL,
+          is_completed INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT NOT NULL
+        )
+      ''');
     }
     if (oldVersion < 13) {
       await _migrateToV13(db);
@@ -323,16 +299,16 @@ class AppDatabase {
     if (oldVersion < 14) {
       await _migrateToV14(db);
     }
-    if (oldVersion < 15 && newVersion >= 15) {
-      await db.execute('ALTER TABLE transaction_log ADD COLUMN recurrence_template_id INTEGER');
-      await db.execute('ALTER TABLE transaction_log ADD COLUMN recurrence_scheduled_date TEXT');
+    if (oldVersion < 15 && newVersion >= 15 && await _hasTable(db, 'transaction_log')) {
+      await _addColumn(db, 'transaction_log', 'recurrence_template_id', 'INTEGER');
+      await _addColumn(db, 'transaction_log', 'recurrence_scheduled_date', 'TEXT');
       await _createRecurrenceIndex(db);
     }
     if (oldVersion < 16 && newVersion >= 16) {
-      await db.execute('ALTER TABLE account ADD COLUMN display_order INTEGER');
+      await _addColumn(db, 'account', 'display_order', 'INTEGER');
     }
     if (oldVersion < 17 && newVersion >= 17) {
-      await db.execute('ALTER TABLE account ADD COLUMN billing_configuration TEXT');
+      await _addColumn(db, 'account', 'billing_configuration', 'TEXT');
     }
     if (oldVersion < 18 && newVersion >= 18) {
       final columns = await db.rawQuery('PRAGMA table_info(account)');
@@ -351,6 +327,116 @@ class AppDatabase {
     if (oldVersion < 20 && newVersion >= 20) {
       await _migrateToV20(db);
     }
+    if (oldVersion < 21 && newVersion >= 21) {
+      await _migrateToV21(db);
+    }
+  }
+
+  /// Repairs dangling references, then replaces the ledger's cascading keys.
+  /// No transaction row is deleted and no amount, date or account id changes.
+  Future<void> _migrateToV21(Database db) async {
+    for (final table in ['account', 'category', 'transaction_log']) {
+      if (!await _hasTable(db, table)) return;
+    }
+    Future<List<Object?>> totals() async => (await db.rawQuery(
+            'SELECT COUNT(*) AS n, TOTAL(amount_minor) AS total FROM transaction_log'))
+        .single
+        .values
+        .toList();
+    final before = await totals();
+
+    final repaired = await repairOrphans(db);
+    if (repaired.isNotEmpty) debugPrint('[DB upgrade v21] repaired references: $repaired');
+    await _rebuildTable(db, 'transaction_log', _ledgerDdl);
+    await _rebuildTable(db, 'transaction_template', _templateDdl);
+
+    if ((await totals()).join(',') != before.join(',')) {
+      throw StateError('Ledger totals changed during the upgrade.');
+    }
+  }
+
+  Future<void> _rebuildTable(Database db, String table, String ddl) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.isEmpty) return;
+    final extras = await db.rawQuery(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+        [table]);
+    final next = '${table}_next';
+    await db.execute(ddl.replaceFirst('CREATE TABLE $table', 'CREATE TABLE $next'));
+    for (final column in columns) {
+      await _addColumn(db, next, column['name'] as String, column['type'] as String);
+    }
+    final names = columns.map((c) => c['name']).join(', ');
+    await db.execute('INSERT INTO $next ($names) SELECT $names FROM $table');
+    await db.execute('DROP TABLE $table');
+    await db.execute('ALTER TABLE $next RENAME TO $table');
+    for (final extra in extras) {
+      await db.execute(extra['sql'] as String);
+    }
+  }
+
+  /// Makes every declared reference valid without deleting ledger rows.
+  /// Returns the number of rows touched per kind.
+  Future<Map<String, int>> repairOrphans(DatabaseExecutor db) async {
+    final counts = <String, int>{};
+    void count(String kind, int rows) {
+      if (rows > 0) counts[kind] = (counts[kind] ?? 0) + rows;
+    }
+
+    const noCategory = 'category_id NOT IN (SELECT id FROM category)';
+    for (final direction in ['income', 'expense']) {
+      final match = direction == 'income' ? "type = 'income'" : "type != 'income'";
+      for (final table in ['transaction_log', 'transaction_template']) {
+        if (!await _hasTable(db, table)) continue;
+        final orphaned = await db.rawQuery(
+            'SELECT 1 FROM $table WHERE $noCategory AND $match LIMIT 1');
+        if (orphaned.isEmpty) continue;
+        final target = await CategoryRules.ensureUncategorized(db, direction);
+        count('$table.category', await db.rawUpdate(
+            'UPDATE $table SET category_id = ? WHERE $noCategory AND $match', [target]));
+      }
+    }
+    if ((await db.rawQuery('PRAGMA table_info(transaction_log)'))
+        .any((c) => c['name'] == 'subcategory_id')) {
+      count('transaction_log.subcategory', await db.rawUpdate(
+          'UPDATE transaction_log SET subcategory_id = NULL '
+          'WHERE subcategory_id IS NOT NULL AND subcategory_id NOT IN (SELECT id FROM category)'));
+    }
+
+    // A missing account is recreated, archived, so its rows stay untouched.
+    final missing = await db.rawQuery(
+        'SELECT DISTINCT account_id FROM transaction_log '
+        'WHERE account_id NOT IN (SELECT id FROM account)');
+    if (missing.isNotEmpty) {
+      final ledger = await db.query('transaction_log');
+      final now = DateTime.now().toIso8601String();
+      for (final row in missing) {
+        final id = row['account_id'] as int;
+        final net = getNetTransactionsMinorForAccount(db, id, ledger);
+        await db.insert('account', {
+          'id': id,
+          'name': 'Recovered account $id',
+          'type': 'Bank',
+          'balance': net / 100,
+          'balance_minor': net,
+          'icon': 'account_balance',
+          'color': '757575',
+          'is_archived': 1,
+          'archived_at': now,
+          'created_at': now,
+        });
+      }
+      count('account.recovered', missing.length);
+    }
+
+    if (await _hasTable(db, 'budget')) {
+      count('budget.removed', await db.rawDelete('DELETE FROM budget WHERE $noCategory'));
+    }
+    if (await _hasTable(db, 'transaction_template')) {
+      count('template.removed', await db.rawDelete(
+          'DELETE FROM transaction_template WHERE account_id NOT IN (SELECT id FROM account)'));
+    }
+    return counts;
   }
 
   /// Additive only: archive/system flags, protected categories and the
@@ -385,7 +471,7 @@ class AppDatabase {
 
   Future<void> _createRecurrenceIndex(Database db) async {
     await db.execute(
-      'CREATE UNIQUE INDEX transaction_recurrence_occurrence '
+      'CREATE UNIQUE INDEX IF NOT EXISTS transaction_recurrence_occurrence '
       'ON transaction_log(recurrence_template_id, recurrence_scheduled_date)',
     );
   }
@@ -398,34 +484,28 @@ class AppDatabase {
       final preBudgetCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM budget')) ?? 0;
 
       // 2. Add integer minor unit columns to monetary tables safely
-      final alterStatements = [
-        "ALTER TABLE account ADD COLUMN balance_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE account ADD COLUMN limit_amount_minor INTEGER",
-        "ALTER TABLE account ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE account ADD COLUMN archived_at TEXT",
-        "ALTER TABLE account ADD COLUMN billing_cycle_start_day INTEGER",
-        "ALTER TABLE account ADD COLUMN statement_due_day INTEGER",
-        "ALTER TABLE account ADD COLUMN minimum_due REAL",
-        "ALTER TABLE account ADD COLUMN minimum_due_minor INTEGER",
-        "ALTER TABLE transaction_log ADD COLUMN amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE transaction_log ADD COLUMN is_budget_included INTEGER NOT NULL DEFAULT 1",
-        "ALTER TABLE budget ADD COLUMN limit_amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE savings_goal ADD COLUMN target_amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE savings_goal ADD COLUMN current_amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE debt_loan ADD COLUMN balance_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE debt_loan ADD COLUMN original_amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE debt_loan ADD COLUMN monthly_payment_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE category ADD COLUMN spending_limit_minor INTEGER",
-        "ALTER TABLE transaction_template ADD COLUMN amount_minor INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE planning_meta ADD COLUMN estimated_income_minor INTEGER NOT NULL DEFAULT 0",
-      ];
-
-      for (final sql in alterStatements) {
-        try {
-          await db.execute(sql);
-        } catch (e) {
-          assert(() { debugPrint('[DB migration v13 column add] $e'); return true; }());
-        }
+      for (final (table, column, definition) in const [
+        ('account', 'balance_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('account', 'limit_amount_minor', 'INTEGER'),
+        ('account', 'is_archived', 'INTEGER NOT NULL DEFAULT 0'),
+        ('account', 'archived_at', 'TEXT'),
+        ('account', 'billing_cycle_start_day', 'INTEGER'),
+        ('account', 'statement_due_day', 'INTEGER'),
+        ('account', 'minimum_due', 'REAL'),
+        ('account', 'minimum_due_minor', 'INTEGER'),
+        ('transaction_log', 'amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('transaction_log', 'is_budget_included', 'INTEGER NOT NULL DEFAULT 1'),
+        ('budget', 'limit_amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('savings_goal', 'target_amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('savings_goal', 'current_amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('debt_loan', 'balance_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('debt_loan', 'original_amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('debt_loan', 'monthly_payment_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('category', 'spending_limit_minor', 'INTEGER'),
+        ('transaction_template', 'amount_minor', 'INTEGER NOT NULL DEFAULT 0'),
+        ('planning_meta', 'estimated_income_minor', 'INTEGER NOT NULL DEFAULT 0'),
+      ]) {
+        await _addColumn(db, table, column, definition);
       }
 
       // 3. Migrate existing values into exact integer minor units
@@ -447,52 +527,42 @@ class AppDatabase {
           limit_amount_minor = CAST(ROUND(limit_amount * 100) AS INTEGER)
       ''');
 
-      try {
+      if ((await db.rawQuery('PRAGMA table_info(savings_goal)')).any((c) => c['name'] == 'target_amount')) {
         await db.execute('''
           UPDATE savings_goal SET 
             target_amount_minor = CAST(ROUND(target_amount * 100) AS INTEGER),
             current_amount_minor = CAST(ROUND(current_amount * 100) AS INTEGER)
         ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v13 savings_goal] $e'); return true; }());
       }
 
-      try {
+      if ((await db.rawQuery('PRAGMA table_info(debt_loan)')).any((c) => c['name'] == 'balance')) {
         await db.execute('''
           UPDATE debt_loan SET 
             balance_minor = CAST(ROUND(balance * 100) AS INTEGER),
             original_amount_minor = CAST(ROUND(original_amount * 100) AS INTEGER),
             monthly_payment_minor = CAST(ROUND(monthly_payment * 100) AS INTEGER)
         ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v13 debt_loan] $e'); return true; }());
       }
 
-      try {
+      if ((await db.rawQuery('PRAGMA table_info(category)')).any((c) => c['name'] == 'spending_limit')) {
         await db.execute('''
           UPDATE category SET 
             spending_limit_minor = CASE WHEN spending_limit IS NOT NULL THEN CAST(ROUND(spending_limit * 100) AS INTEGER) ELSE NULL END
         ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v13 category] $e'); return true; }());
       }
 
-      try {
+      if ((await db.rawQuery('PRAGMA table_info(transaction_template)')).any((c) => c['name'] == 'amount')) {
         await db.execute('''
           UPDATE transaction_template SET 
             amount_minor = CAST(ROUND(amount * 100) AS INTEGER)
         ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v13 transaction_template] $e'); return true; }());
       }
 
-      try {
+      if ((await db.rawQuery('PRAGMA table_info(planning_meta)')).any((c) => c['name'] == 'estimated_income')) {
         await db.execute('''
           UPDATE planning_meta SET 
             estimated_income_minor = CAST(ROUND(estimated_income * 100) AS INTEGER)
         ''');
-      } catch (e) {
-        assert(() { debugPrint('[DB migration v13 planning_meta] $e'); return true; }());
       }
 
       // 4. Recalculate account balances using integer minor units, preserving opening balances
@@ -774,6 +844,51 @@ class AppDatabase {
     }
   }
 
+  // No action on delete (not cascade): removing an account or category that the
+  // ledger still references fails. Imports defer the check until commit.
+  static const _ledgerDdl = '''
+      CREATE TABLE transaction_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL,
+        amount_minor INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL,
+        date TEXT NOT NULL,
+        note TEXT,
+        recurrence TEXT NOT NULL DEFAULT 'none',
+        recurrence_end_date TEXT,
+        is_private INTEGER NOT NULL DEFAULT 0,
+        tags TEXT NOT NULL DEFAULT '',
+        parent_id INTEGER,
+        transfer_to_account_id INTEGER,
+        created_at TEXT NOT NULL,
+        subcategory_id INTEGER,
+        is_budget_included INTEGER NOT NULL DEFAULT 1,
+        recurrence_template_id INTEGER,
+        recurrence_scheduled_date TEXT,
+        recurrence_resume_after TEXT,
+        FOREIGN KEY (account_id) REFERENCES account (id),
+        FOREIGN KEY (category_id) REFERENCES category (id),
+        FOREIGN KEY (subcategory_id) REFERENCES category (id) ON DELETE SET NULL
+      )
+  ''';
+
+  static const _templateDdl = '''
+      CREATE TABLE transaction_template (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL,
+        amount_minor INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL,
+        category_id INTEGER NOT NULL,
+        account_id INTEGER NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES account (id) ON DELETE CASCADE,
+        FOREIGN KEY (category_id) REFERENCES category (id)
+      )
+  ''';
+
   Future _createDB(Database db, int version) async {
     // 1. User Profile Table
     await db.execute('''
@@ -836,34 +951,7 @@ class AppDatabase {
     ''');
 
     // 4. Transaction Table
-    await db.execute('''
-      CREATE TABLE transaction_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        account_id INTEGER NOT NULL,
-        category_id INTEGER NOT NULL,
-        title TEXT NOT NULL,
-        amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL,
-        date TEXT NOT NULL,
-        note TEXT,
-        recurrence TEXT NOT NULL DEFAULT 'none',
-        recurrence_end_date TEXT,
-        is_private INTEGER NOT NULL DEFAULT 0,
-        tags TEXT NOT NULL DEFAULT '',
-        parent_id INTEGER,
-        transfer_to_account_id INTEGER,
-        created_at TEXT NOT NULL,
-        subcategory_id INTEGER,
-        is_budget_included INTEGER NOT NULL DEFAULT 1,
-        recurrence_template_id INTEGER,
-        recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT,
-        FOREIGN KEY (account_id) REFERENCES account (id) ON DELETE CASCADE,
-        FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE,
-        FOREIGN KEY (subcategory_id) REFERENCES category (id) ON DELETE SET NULL
-      )
-    ''');
+    await db.execute(_ledgerDdl);
 
     await _createRecurrenceIndex(db);
 
@@ -937,17 +1025,7 @@ class AppDatabase {
     ''');
 
     // 10. transaction_template Table
-    await db.execute('''
-      CREATE TABLE transaction_template (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL,
-        category_id INTEGER NOT NULL,
-        account_id INTEGER NOT NULL
-      )
-    ''');
+    await db.execute(_templateDdl);
 
     // 11. health_score_history Table
     await db.execute('''
@@ -1175,4 +1253,13 @@ class AppDatabase {
       debugPrint('[clearSyncQueue] Error: $e');
     }
   }
+}
+
+/// The stored data is newer than this build. Opening it would lower its version.
+class NewerDatabaseException implements Exception {
+  final int storedVersion;
+  const NewerDatabaseException(this.storedVersion);
+
+  @override
+  String toString() => 'Database version $storedVersion is newer than this app.';
 }

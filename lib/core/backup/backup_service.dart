@@ -311,6 +311,8 @@ class BackupService {
     final db = await AppDatabase.instance.database;
 
     await db.transaction((txn) async {
+      // Older backups can carry dangling references; they are repaired below.
+      await txn.execute('PRAGMA defer_foreign_keys = ON');
       final tables = [
         'user_profile',
         'account',
@@ -388,6 +390,9 @@ class BackupService {
         for (final row in entry.value) {
           await txn.insert(entry.key, row);
         }
+      }
+      if (imported.containsKey('transaction_log')) {
+        await AppDatabase.instance.repairOrphans(txn);
       }
       await AppDatabase.instance.recalculateAllBalances(txn);
       await CategoryRules.ensureSystemCategories(txn);
@@ -541,7 +546,8 @@ class BackupService {
           throw FormatException('Invalid transaction on CSV row ${i + 1}.');
         }
 
-        final categoryId = categoryNameToId[categoryName.toLowerCase()] ?? otherCategoryId;
+        final categoryId = categoryNameToId[categoryName.toLowerCase()] ??
+            await CategoryRules.existingOrUncategorized(txn, otherCategoryId, type);
 
         final accountId = await findOrCreateAccount(accountName);
         final destinationName = row.length > 10 ? row[10].toString().trim() : '';

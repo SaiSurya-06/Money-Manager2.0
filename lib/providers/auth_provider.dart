@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import '../core/database/daos/user_profile_dao.dart';
+import '../core/database/database.dart';
 import '../models/user_profile.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/constants/app_constants.dart';
@@ -198,7 +199,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
     } catch (e, stack) {
       AppLogger.e('Database error checking profile', error: e, stackTrace: stack, tag: 'AuthProvider');
-      if (mounted) state = state.copyWith(errorMessage: 'Could not load your profile.');
+      if (mounted) {
+        state = state.copyWith(
+            errorMessage: e is NewerDatabaseException
+                ? 'Your data was saved by a newer version of Money Manager. Install the latest version.'
+                : 'Could not load your profile.');
+      }
     }
   }
 

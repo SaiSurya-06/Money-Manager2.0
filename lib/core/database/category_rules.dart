@@ -126,6 +126,16 @@ class CategoryRules {
     await ensureUncategorized(db, 'income');
   }
 
+  /// [preferred] while it still exists, else the protected Uncategorized one.
+  static Future<int> existingOrUncategorized(
+      DatabaseExecutor db, int preferred, String type) async {
+    final table = await db.rawQuery('PRAGMA table_info(category)');
+    if (table.isEmpty) return preferred;
+    final found = await db.query('category', where: 'id = ?', whereArgs: [preferred], limit: 1);
+    if (found.isNotEmpty) return preferred;
+    return ensureUncategorized(db, type == 'income' ? 'income' : 'expense');
+  }
+
   /// Audits and repairs historical transfers.
   ///
   /// Only rows that are verifiably internal transfers (type `transfer` with a
