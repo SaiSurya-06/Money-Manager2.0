@@ -587,6 +587,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
               const SizedBox(height: 12),
               _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Re-apply transaction list and update balances.'),
+              TextButton.icon(
+                onPressed: () => _performRestore(context, 'sqlite', 'previous'),
+                icon: const Icon(Icons.undo, size: 16),
+                label: const Text('Undo last restore'),
+              ),
               const SizedBox(height: 24),
             ],
           ),
@@ -646,14 +651,54 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
-  Future<void> _performRestore(BuildContext context, String format, String destination) async {
-    Navigator.pop(context); // Close bottom sheet
+  Future<bool> _confirmRestore(BuildContext sheetContext, String format, String destination) async {
+    final source = switch (destination) {
+      'drive' => 'the Google Drive ${format.toUpperCase()} backup',
+      'previous' => 'the data saved before your last restore',
+      _ => 'the ${format.toUpperCase()} file you choose next',
+    };
+    final replaced = format == 'csv'
+        ? 'All current transactions'
+        : 'All current accounts, transactions, budgets and categories';
+    final confirmed = await showDialog<bool>(
+      context: sheetContext,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace your data?'),
+        content: Text('$replaced will be replaced by $source. '
+            'A copy of the current data is kept so you can undo this.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _performRestore(BuildContext sheetContext, String format, String destination) async {
+    if (destination == 'previous' &&
+        !await (await BackupService.instance.preRestoreFile()).exists()) {
+      if (mounted) ToastNotification.show(context, 'There is no restore to undo yet.', isError: true);
+      return;
+    }
+    if (!sheetContext.mounted ||
+        !await _confirmRestore(sheetContext, format, destination) ||
+        !mounted) {
+      return;
+    }
+    // Everything after this uses the page context, which outlives the sheet.
+    if (sheetContext.mounted) Navigator.pop(sheetContext);
+    final auth = ref.read(authProvider.notifier);
     ToastNotification.show(context, 'Starting restore and validating database...');
 
     try {
       RestoreResult result;
       if (destination == 'local') {
-        result = await BackupService.instance.restoreFromLocalWithResult(format);
+        result = await auth.whilePickerOpen(
+            () => BackupService.instance.restoreFromLocalWithResult(format));
+      } else if (destination == 'previous') {
+        result = await BackupService.instance
+            .restoreFromFile(await BackupService.instance.preRestoreFile());
       } else {
         if (!BackupService.instance.isSignedIn && !BackupService.instance.isSimulatedMode) {
           final signedIn = await BackupService.instance.signIn();
@@ -1017,10 +1062,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     onTap: () async {
                       if (BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode) {
                         await BackupService.instance.signOut();
+                        if (!context.mounted) return;
                         setState(() {});
                         ToastNotification.show(context, 'Signed out of backup services.');
                       } else {
                         final success = await BackupService.instance.signIn();
+                        if (!context.mounted) return;
                         setState(() {});
                         if (success) {
                           ToastNotification.show(

@@ -1,17 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- app_flutter holds the ledger, reports, partner data and restore copies. -->
     <cloud-backup>
-        <exclude domain="root" path="app_flutter/money_manager.db" />
-        <exclude domain="root" path="app_flutter/money_manager.db-wal" />
-        <exclude domain="root" path="app_flutter/money_manager.db-shm" />
-        <exclude domain="root" path="app_flutter/money_manager.db-journal" />
+        <exclude domain="root" path="app_flutter/" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" path="app_flutter/money_manager.db" />
-        <exclude domain="root" path="app_flutter/money_manager.db-wal" />
-        <exclude domain="root" path="app_flutter/money_manager.db-shm" />
-        <exclude domain="root" path="app_flutter/money_manager.db-journal" />
+        <exclude domain="root" path="app_flutter/" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
     </device-transfer>
 </data-extraction-rules>

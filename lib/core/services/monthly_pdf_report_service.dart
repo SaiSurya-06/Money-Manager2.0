@@ -7,6 +7,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
+import '../utils/app_logger.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
@@ -279,6 +281,7 @@ class MonthlyPdfReportService {
     }
 
     final List<MonthlyReportRecord> records;
+    final superseded = <String>{};
     try {
       records = [
         await stage('income_expense', 'Money_Manager_Income_Expense_Report_$monthStr.pdf',
@@ -292,6 +295,7 @@ class MonthlyPdfReportService {
             fallbackSpendingBudgetMinor: plannedSpending)),
       ];
       await db.transaction((txn) async {
+        superseded.addAll(await _generationNames(txn, profileId, month: monthStr));
         final assets = jsonEncode(records.map((record) => record.toMap()).toList());
         final updated = await txn.update(
           'monthly_report_catalog', {'assets_json': assets},
@@ -314,8 +318,44 @@ class MonthlyPdfReportService {
       }
       rethrow;
     }
+    await _deleteSupersededReports(db, profileId, profileDir, superseded);
     if (isAuto) await NotificationService.instance.showMonthlyReportAlert(monthStr);
     return records;
+  }
+
+  Future<Set<String>> _generationNames(DatabaseExecutor db, int profileId,
+      {String? month}) async {
+    final rows = await db.query(
+      'monthly_report_catalog',
+      where: month == null ? 'profile_id = ?' : 'profile_id = ? AND reporting_month = ?',
+      whereArgs: [profileId, if (month != null) month],
+    );
+    return {
+      for (final row in rows)
+        for (final asset in jsonDecode(row['assets_json'] as String) as List)
+          ((asset as Map)['file_path'] as String).split('/').elementAtOrNull(1) ?? '',
+    };
+  }
+
+  /// Removes report folders the catalog no longer points at.
+  Future<void> _deleteSupersededReports(DatabaseExecutor db, int profileId,
+      Directory profileDir, Set<String> superseded) async {
+    try {
+      final current = await _generationNames(db, profileId);
+      await for (final entry in profileDir.list()) {
+        final name = path.basename(entry.path);
+        if (entry is! Directory || !name.startsWith('generation-') || current.contains(name)) {
+          continue;
+        }
+        // A recent unlisted folder may be another month still being written.
+        final age = DateTime.now().difference((await entry.stat()).modified);
+        if (superseded.contains(name) || age > const Duration(days: 1)) {
+          await entry.delete(recursive: true);
+        }
+      }
+    } catch (e) {
+      AppLogger.w('Old report cleanup will retry later', error: e, tag: 'Reports');
+    }
   }
 
   /// Builds Report 1: Monthly Income & Expense Analysis PDF

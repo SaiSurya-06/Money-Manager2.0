@@ -80,6 +80,15 @@ void main() {
     expect(await service.getReportHistory(1), isEmpty);
   });
 
+  test('regeneration removes the superseded report folder (#77)', () async {
+    final first = (await service.generateReportsForMonth(1, '2026-05')).first;
+    final second = (await service.generateReportsForMonth(1, '2026-05', forceRegenerate: true)).first;
+
+    expect(second.filePath, isNot(first.filePath));
+    expect(File('${directory.path}/reports/monthly/${first.filePath}').existsSync(), isFalse);
+    expect(await service.readReport(1, second), isNotEmpty);
+  });
+
   test('v17 migration is additive and catalog key is unique', () async {
     final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     addTearDown(db.close);

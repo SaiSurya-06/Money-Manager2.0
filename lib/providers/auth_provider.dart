@@ -102,6 +102,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Grace period so file pickers, share sheets and quick app switches do not lock.
   static const lockAfter = Duration(seconds: 60);
 
+  static const pickerLockAfter = Duration(minutes: 5);
+  int _openPickers = 0;
+
+  /// Keeps the session longer while a system file picker is in front.
+  Future<T> whilePickerOpen<T>(Future<T> Function() work) async {
+    _openPickers++;
+    try {
+      return await work();
+    } finally {
+      _openPickers--;
+    }
+  }
+
   /// Rejects non-digit, repeated, sequential and paired PINs at setup only.
   static bool isWeakPin(String pin) {
     if (!RegExp(r'^\d{4}$').hasMatch(pin)) return true;
@@ -248,7 +261,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (since == null || state.status != AuthStatus.authenticated) return;
     final away = (now ?? DateTime.now()).difference(since);
     // A negative gap means the clock moved back, so lock.
-    if (away.isNegative || away >= lockAfter) logout();
+    final limit = _openPickers > 0 ? pickerLockAfter : lockAfter;
+    if (away.isNegative || away >= limit) logout();
   }
 
   String _generateSalt() {

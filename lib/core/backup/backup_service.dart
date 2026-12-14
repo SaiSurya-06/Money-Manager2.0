@@ -947,18 +947,34 @@ class BackupService {
     }
   }
 
+  /// The ledger as it was before the last successful restore.
+  Future<File> preRestoreFile() async => File(p.join(
+      (await getApplicationDocumentsDirectory()).path, 'pre_restore_backup.db'));
+
   /// Full 5-step restoration pipeline.
   Future<RestoreResult> restoreFromFile(File backupFile, {String format = 'sqlite'}) async {
     if (format != 'sqlite') {
+      File? pending;
       try {
         final content = await backupFile.readAsString();
-        if (format == 'json') {
-          await importDataFromJson(content);
-        } else if (format == 'csv') {
-          await importDataFromCsv(content);
-        } else {
+        if (format != 'json' && format != 'csv') {
           throw FormatException('Unsupported backup format: $format.');
         }
+        File? keep;
+        final source = await AppDatabase.instance.existingDatabasePath();
+        if (await File(source).exists()) {
+          keep = await preRestoreFile();
+          pending = File('${keep.path}.pending');
+          if (await pending.exists()) await pending.delete();
+          await _copyExistingLedger(pending);
+        }
+        if (format == 'json') {
+          await importDataFromJson(content);
+        } else {
+          await importDataFromCsv(content);
+        }
+        // Replaces the older copy only once the import has succeeded.
+        if (keep != null) await pending!.rename(keep.path);
         return const RestoreResult(
           success: true,
           message: 'Data restored successfully.',
@@ -969,6 +985,8 @@ class BackupService {
           message: 'Restore failed.',
           errorMessage: '$e',
         );
+      } finally {
+        if (pending != null && await pending.exists()) await pending.delete();
       }
     }
 
@@ -1087,6 +1105,13 @@ class BackupService {
         }
       });
 
+      try {
+        await safetyBackupFile.rename((await preRestoreFile()).path);
+      } catch (e) {
+        retainRecoveryCopy = true;
+        AppLogger.w('Previous data stays in the restore folder', error: e, tag: 'BackupService');
+      }
+
       return RestoreResult(
         success: true,
         message: 'Database restored and balances reconciled successfully.',
@@ -1116,10 +1141,7 @@ class BackupService {
 
   Future<RestoreResult> restoreFromLocalWithResult(String format) async {
     try {
-      final pickerResult = await FilePicker.platform.pickFiles(
-        type: FileType.any,
-        withData: true,
-      );
+      final pickerResult = await FilePicker.platform.pickFiles(type: FileType.any);
 
       if (pickerResult == null || pickerResult.files.isEmpty) {
         return const RestoreResult(
@@ -1129,16 +1151,8 @@ class BackupService {
         );
       }
 
-      final file = pickerResult.files.single;
-      final tempDir = await getTemporaryDirectory();
-      final candidatePath = p.join(tempDir.path, 'picked_backup_${file.name}');
-      final candidateFile = File(candidatePath);
-
-      if (file.bytes != null) {
-        await candidateFile.writeAsBytes(file.bytes!);
-      } else if (file.path != null) {
-        await File(file.path!).copy(candidateFile.path);
-      } else {
+      final path = pickerResult.files.single.path;
+      if (path == null) {
         return const RestoreResult(
           success: false,
           message: 'Restore failed',
@@ -1146,13 +1160,20 @@ class BackupService {
         );
       }
 
-      return await restoreFromFile(candidateFile, format: format);
+      return await restoreFromFile(File(path), format: format);
     } catch (e) {
       return RestoreResult(
         success: false,
         message: 'Restore error',
         errorMessage: '$e',
       );
+    } finally {
+      // The picker leaves a copy of the chosen file in the app cache.
+      try {
+        await FilePicker.platform.clearTemporaryFiles();
+      } catch (e) {
+        AppLogger.d('Picker cache not cleared: $e', tag: 'BackupService');
+      }
     }
   }
 
@@ -1187,54 +1208,34 @@ class BackupService {
       });
 
   Future<RestoreResult> restoreFromGoogleDriveWithResult(String format) async {
-    try {
-      final tempDir = await getTemporaryDirectory();
-      
-      if (format == 'sqlite') {
-        final candidateFile = File(p.join(tempDir.path, 'downloaded_drive_backup.db'));
-        final success = await restoreFileFromDrive('money_manager_backup.db', candidateFile);
-        if (!success) {
-          return const RestoreResult(
-            success: false,
-            message: 'Restore failed',
-            errorMessage: 'Could not download backup from Google Drive.',
-          );
-        }
-        return await restoreFromFile(candidateFile, format: 'sqlite');
-      } else if (format == 'json') {
-        final tempFile = File(p.join(tempDir.path, 'money_manager_backup.json'));
-        final success = await restoreFileFromDrive('money_manager_backup.json', tempFile);
-        if (!success) {
-          return const RestoreResult(
-            success: false,
-            message: 'Restore failed',
-            errorMessage: 'Could not download JSON backup from Google Drive.',
-          );
-        }
-        return await restoreFromFile(tempFile, format: 'json');
-      } else if (format == 'csv') {
-        final tempFile = File(p.join(tempDir.path, 'money_manager_backup.csv'));
-        final success = await restoreFileFromDrive('money_manager_backup.csv', tempFile);
-        if (!success) {
-          return const RestoreResult(
-            success: false,
-            message: 'Restore failed',
-            errorMessage: 'Could not download CSV backup from Google Drive.',
-          );
-        }
-        return await restoreFromFile(tempFile, format: 'csv');
-      }
+    if (!const ['sqlite', 'json', 'csv'].contains(format)) {
       return const RestoreResult(
         success: false,
         message: 'Invalid format',
         errorMessage: 'Unsupported backup format.',
       );
+    }
+    File? downloaded;
+    try {
+      final name = 'money_manager_backup.${format == 'sqlite' ? 'db' : format}';
+      final tempDir = await getTemporaryDirectory();
+      downloaded = File(p.join(tempDir.path, 'downloaded_$name'));
+      if (!await restoreFileFromDrive(name, downloaded)) {
+        return const RestoreResult(
+          success: false,
+          message: 'Restore failed',
+          errorMessage: 'Could not download backup from Google Drive.',
+        );
+      }
+      return await restoreFromFile(downloaded, format: format);
     } catch (e) {
       return RestoreResult(
         success: false,
         message: 'Restore error',
         errorMessage: '$e',
       );
+    } finally {
+      if (downloaded != null && await downloaded.exists()) await downloaded.delete();
     }
   }
 
