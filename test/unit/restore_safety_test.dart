@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/backup/backup_service.dart';
@@ -69,6 +70,27 @@ void main() {
     expect(File('${previous.path}.pending').existsSync(), isFalse);
   });
 
+  test('a Drive restore leaves no downloaded copy behind (#77)', () async {
+    await addAccount('Current');
+    final service = BackupService.instance..enableSimulatedMode();
+    addTearDown(service.signOut);
+    await service.createSqliteSnapshot(File('${dir.path}/simulated_money_manager_backup.db'));
+
+    expect((await service.restoreFromGoogleDriveWithResult('sqlite')).success, isTrue);
+    expect(dir.listSync().where((e) => e.path.contains('downloaded_')), isEmpty);
+  });
+
+  test('a file restore clears the picker cache (#77)', () async {
+    await addAccount('Current');
+    final backup = File('${dir.path}/picked.db');
+    await BackupService.instance.createSqliteSnapshot(backup);
+    final picker = _Picker(backup.path);
+    FilePicker.platform = picker;
+
+    expect((await BackupService.instance.restoreFromLocalWithResult('sqlite')).success, isTrue);
+    expect(picker.cleared, isTrue);
+  });
+
   test('Android backup and transfer exclude the app data folder (#78)', () {
     const exclude = '<exclude domain="root" path="app_flutter/" />';
     String read(String name) =>
@@ -77,4 +99,30 @@ void main() {
     expect(exclude.allMatches(read('backup_rules')), hasLength(1));
     expect(exclude.allMatches(read('data_extraction_rules')), hasLength(2));
   });
+}
+
+class _Picker extends FilePicker {
+  _Picker(this.path);
+  final String path;
+  bool cleared = false;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      FilePickerResult([PlatformFile(path: path, name: 'picked.db', size: 1)]);
+
+  @override
+  Future<bool?> clearTemporaryFiles() async => cleared = true;
 }
