@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -111,8 +112,9 @@ class MonthlyPdfReportService {
     }
     final directory = await _getReportsDirectory();
     final root = await directory.resolveSymbolicLinks();
-    final file = File('$root/$relativePath');
-    if (await file.resolveSymbolicLinks() != file.path ||
+    final file = File(path.join(root, relativePath));
+    // Path equality, not string equality: separators differ per platform.
+    if (!path.equals(await file.resolveSymbolicLinks(), file.path) ||
         report.fileSizeBytes <= 0 || await file.length() != report.fileSizeBytes) {
       throw const FormatException('Report file is unavailable.');
     }

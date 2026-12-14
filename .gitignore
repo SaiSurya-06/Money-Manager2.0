@@ -65,3 +65,6 @@ key.properties
 
 # Kotlin daemon session files
 android/.kotlin/
+
+# Golden failure output
+test/failures/

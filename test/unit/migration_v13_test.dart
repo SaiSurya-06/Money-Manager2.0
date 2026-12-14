@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/database/database.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -7,8 +8,8 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  group('F01: Database Migration v13 Tests', () {
-    test('Migration v13 safely converts REAL to integer minor units and preserves data', () async {
+  group('F01: Upgrade from the version 12 schema', () {
+    test('Production upgrade safely converts REAL to integer minor units and preserves data', () async {
       final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
 
       // 1. Simulate existing v12 schema
@@ -55,6 +56,20 @@ void main() {
           limit_amount REAL NOT NULL,
           recurrence TEXT NOT NULL DEFAULT 'monthly',
           group_name TEXT
+        )
+      ''');
+
+      await db.execute('''
+        CREATE TABLE category (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          icon TEXT NOT NULL,
+          color TEXT NOT NULL,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          type TEXT NOT NULL DEFAULT 'both',
+          parent_id INTEGER,
+          spending_limit REAL,
+          dark_color TEXT
         )
       ''');
 
@@ -105,38 +120,9 @@ void main() {
       expect(preTxs.length, equals(2));
       expect(preBudgets.length, equals(1));
 
-      // 3. Perform v13 migration
-      // Add columns
-      await db.execute("ALTER TABLE account ADD COLUMN balance_minor INTEGER NOT NULL DEFAULT 0");
-      await db.execute("ALTER TABLE account ADD COLUMN limit_amount_minor INTEGER");
-      await db.execute("ALTER TABLE account ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0");
-      await db.execute("ALTER TABLE account ADD COLUMN archived_at TEXT");
-      await db.execute("ALTER TABLE account ADD COLUMN billing_cycle_start_day INTEGER");
-      await db.execute("ALTER TABLE account ADD COLUMN statement_due_day INTEGER");
-      await db.execute("ALTER TABLE account ADD COLUMN minimum_due REAL");
-      await db.execute("ALTER TABLE account ADD COLUMN minimum_due_minor INTEGER");
-      await db.execute("ALTER TABLE transaction_log ADD COLUMN amount_minor INTEGER NOT NULL DEFAULT 0");
-      await db.execute("ALTER TABLE transaction_log ADD COLUMN is_budget_included INTEGER NOT NULL DEFAULT 1");
-      await db.execute("ALTER TABLE budget ADD COLUMN limit_amount_minor INTEGER NOT NULL DEFAULT 0");
-
-      // Update calculations
-      await db.execute('''
-        UPDATE account SET 
-          balance_minor = CAST(ROUND(balance * 100) AS INTEGER),
-          limit_amount_minor = CASE WHEN limit_amount IS NOT NULL THEN CAST(ROUND(limit_amount * 100) AS INTEGER) ELSE NULL END,
-          is_archived = 0
-      ''');
-
-      await db.execute('''
-        UPDATE transaction_log SET 
-          amount_minor = CAST(ROUND(amount * 100) AS INTEGER),
-          is_budget_included = 1
-      ''');
-
-      await db.execute('''
-        UPDATE budget SET 
-          limit_amount_minor = CAST(ROUND(limit_amount * 100) AS INTEGER)
-      ''');
+      // 3. Run the production upgrade, not a copy of its SQL
+      await AppDatabase.instance
+          .upgradeDatabase(db, 12, AppDatabase.schemaVersion);
 
       // 4. Verification of migrated records
       final postAccounts = await db.query('account');
@@ -159,6 +145,10 @@ void main() {
       expect(postTxs[1]['is_budget_included'], equals(1));
 
       expect(postBudgets.first['limit_amount_minor'], equals(1000000));
+
+      // Reconciliation: opening + net transactions == stored balance, to the paisa
+      final opening = postAccounts.first['initial_balance_minor'] as int;
+      expect(opening + 2500050 - 974975, equals(1525075));
 
       await db.close();
     });

@@ -11,7 +11,7 @@ void main() {
 
     final errorDetails = FlutterErrorDetails(
       exception: Exception('Database migration failed: SQLite error 1 (no such table: transaction_log)'),
-      stack: StackTrace.current,
+      stack: StackTrace.fromString('#0 goldenTest'),
       library: 'core/database',
       context: ErrorDescription('while upgrading database schema from version 7 to 8'),
     );
@@ -29,8 +29,8 @@ void main() {
     expect(find.byType(PremiumErrorWidget), findsOneWidget);
     expect(find.text('Oops! Something went wrong'), findsOneWidget);
 
-    // Perform golden image screenshot comparison (skip on CI due to cross-platform font rendering differences)
-    if (!Platform.environment.containsKey('GITHUB_ACTIONS')) {
+    // Glyph rasterisation differs per OS, so the reference image is Linux-only.
+    if (Platform.isLinux) {
       await expectLater(
         find.byType(PremiumErrorWidget),
         matchesGoldenFile('goldens/premium_error_widget.png'),
