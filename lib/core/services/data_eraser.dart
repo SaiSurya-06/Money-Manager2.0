@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../backup/backup_service.dart';
 import '../database/database.dart';
 import '../notifications/notification_service.dart';
+import '../constants/app_constants.dart';
 import '../utils/app_logger.dart';
 
 /// The single routine that removes this app's data from the device.
@@ -68,7 +69,7 @@ class DataEraser {
           await HomeWidget.saveWidgetData<String>(key, '••••••');
         }
         await HomeWidget.updateWidget(
-            name: 'MoneyWidgetProvider', androidName: 'MoneyWidgetProvider');
+            qualifiedAndroidName: AppConstants.widgetProviderClass);
       });
     }
     await step('Google Drive sign-out', BackupService.instance.signOut);

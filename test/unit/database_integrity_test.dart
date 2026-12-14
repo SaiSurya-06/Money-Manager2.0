@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/app.dart';
 import 'package:money_manager/core/database/daos/category_dao.dart';
 import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/providers/auth_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -148,5 +151,26 @@ void main() {
     final after = await databaseFactory.openDatabase(ledgerPath);
     addTearDown(after.close);
     expect(await after.getVersion(), AppDatabase.schemaVersion + 5);
+  });
+
+  testWidgets('a newer database shows the update message and is left unchanged (#111)', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    late List<int> before;
+    await tester.runAsync(() async {
+      final newer = await databaseFactory.openDatabase(ledgerPath);
+      await newer.setVersion(AppDatabase.schemaVersion + 1);
+      await newer.close();
+      before = File(ledgerPath).readAsBytesSync();
+      await container.read(authProvider.notifier).checkProfile();
+    });
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const MoneyManagerApp()));
+
+    expect(
+        find.text('Your data was saved by a newer version of Money Manager. Install the latest version.'),
+        findsOneWidget);
+    expect(File(ledgerPath).readAsBytesSync(), before);
   });
 }

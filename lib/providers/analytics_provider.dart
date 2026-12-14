@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:home_widget/home_widget.dart';
+import '../core/constants/app_constants.dart';
 import '../core/database/database.dart';
 import '../core/utils/currency_formatter.dart';
 import '../models/transaction.dart';
@@ -421,7 +422,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         await HomeWidget.saveWidgetData<String>('today_income', todayIncomeStr);
         await HomeWidget.updateWidget(
           name: 'MoneyWidgetProvider',
-          androidName: 'MoneyWidgetProvider',
+          qualifiedAndroidName: AppConstants.widgetProviderClass,
         );
       } catch (_) {}
 

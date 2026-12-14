@@ -64,6 +64,8 @@ class UserProfileDao {
       final db = await _dbProvider.database;
       final maps = await db.query('user_profile', orderBy: 'id ASC');
       return maps.map((m) => UserProfile.fromMap(m)).toList();
+    } on NewerDatabaseException {
+      rethrow; // the lock screen needs the type to ask for an update
     } catch (e) {
       throw Exception('UserProfileDao.getAllProfiles failed: $e');
     }
