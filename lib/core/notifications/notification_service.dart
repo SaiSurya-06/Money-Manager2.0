@@ -378,6 +378,9 @@ class NotificationService {
     }
   }
 
+  /// Removes every scheduled and shown notification, used when erasing data.
+  Future<void> cancelAll() => _localNotificationsPlugin.cancelAll();
+
   Future<void> cancelDailyReminder() async {
     try {
       await _localNotificationsPlugin.cancel(101);

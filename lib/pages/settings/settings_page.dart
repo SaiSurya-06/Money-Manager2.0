@@ -1,6 +1,3 @@
-import 'package:sqflite/sqflite.dart' show deleteDatabase;
-import 'package:path/path.dart' show join;
-import 'package:path_provider/path_provider.dart' show getApplicationDocumentsDirectory;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,8 +14,9 @@ import '../../core/utils/date_helpers.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/backup/backup_service.dart';
+import '../../core/services/data_eraser.dart';
+import '../../providers/partner_sync_provider.dart';
 import '../../core/localization/app_localizations.dart';
-import '../../core/database/database.dart';
 
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -98,7 +96,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         backgroundColor: Theme.of(context).cardColor,
         title: const Text('Delete Database?', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
         content: const Text(
-          'This will permanently delete all profiles, transactions, budgets, savings goals, and debts. '
+          'This will permanently delete all profiles, PINs, transactions, budgets, savings goals, debts, '
+          'reports, partner data and reminders on this device. Backups in your Google Drive are kept. '
           'This action is irreversible.\n\nAre you sure you want to proceed?',
         ),
         actions: [
@@ -152,30 +151,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _deleteDatabase() async {
+    final auth = ref.read(authProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      final dbPath = await getApplicationDocumentsDirectory();
-      final path = join(dbPath.path, 'money_manager.db');
-      
-      // Close database connection
-      await AppDatabase.instance.close();
-      
-      // Delete database file
-      await deleteDatabase(path);
-      
-      if (mounted) {
-        ToastNotification.show(context, 'Database deleted successfully.');
-        ref.read(authProvider.notifier).logout();
-        ref.read(authProvider.notifier).checkProfile();
-      }
+      await DataEraser.eraseAll();
+      if (mounted) ToastNotification.show(context, 'All data deleted.');
     } catch (e) {
-      if (mounted) {
-        ToastNotification.show(context, 'Error deleting database: $e', isError: true);
-      }
+      if (mounted) ToastNotification.show(context, 'Error deleting data: $e', isError: true);
     }
+    // Drop everything cached in memory, then return to first-run setup.
+    for (final provider in <ProviderOrFamily>[
+      accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
+      debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
+    ]) {
+      container.invalidate(provider);
+    }
+    auth.logout();
+    await auth.checkProfile();
   }
 
   Future<void> _uninstallAppData() async {
-    final confirm = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Theme.of(context).cardColor,
@@ -186,19 +182,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () {
-              Navigator.pop(context, true); // Wipe without backup
+              Navigator.pop(context, 'wipe');
             },
             child: const Text('Wipe Without Backup', style: TextStyle(color: Color(0xFFE53935))),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
             onPressed: () async {
-              Navigator.pop(context, null); // Proceed with backup
+              Navigator.pop(context, 'backup');
             },
             child: const Text('Back Up & Wipe'),
           ),
@@ -206,13 +202,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
     );
 
-    if (confirm == false) {
-      return; // Canceled
-    }
+    // Back, tapping outside and Cancel all return null and do nothing.
+    if (choice == null || !mounted) return;
 
     bool backupSuccess = true;
-    if (confirm == null) {
-      // User chose to backup first
+    if (choice == 'backup') {
       backupSuccess = await _backupDatabaseBeforeWipe();
     }
 
@@ -242,15 +236,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _performWipeAndExit() async {
     try {
-      final dbPath = await getApplicationDocumentsDirectory();
-      final path = join(dbPath.path, 'money_manager.db');
-      
-      // Close database connection
-      await AppDatabase.instance.close();
-      
-      // Delete database file
-      await deleteDatabase(path);
-      
+      await DataEraser.eraseAll();
       if (mounted) {
         ToastNotification.show(context, 'All app data wiped successfully. Exiting app...');
         Future.delayed(const Duration(milliseconds: 1000), () {

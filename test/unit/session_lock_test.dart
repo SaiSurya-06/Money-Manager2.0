@@ -148,6 +148,7 @@ void main() {
 
     expect(find.text('Who is using Money Manager?'), findsOneWidget);
     expect(find.text('Add Profile'), findsNothing);
+    expect(find.text('All profiles open the same accounts and transactions.'), findsOneWidget); // #13
   });
 
   testWidgets('PIN setup shows why a trivial PIN is refused (#45)', (tester) async {
