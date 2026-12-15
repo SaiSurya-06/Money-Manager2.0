@@ -79,6 +79,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final label = DateFormat('EEE, MMM d, yyyy').format(now);
+    final rowsOnToday = find.text(label).evaluate().length;
     await tester.tap(find.text(label).first);
     await tester.pumpAndSettle();
 
@@ -104,7 +105,8 @@ void main() {
     expect(find.text(DateFormat('EEE, MMM d, yyyy').format(picked)),
         findsOneWidget,
         reason: 'the row shows the future date that was picked');
-    expect(find.text(label), findsNothing);
+    expect(find.text(label).evaluate().length, rowsOnToday - 1,
+        reason: 'only the edited row moved off today');
   });
 
   testWidgets('a past recurrence end date and an old start date open',

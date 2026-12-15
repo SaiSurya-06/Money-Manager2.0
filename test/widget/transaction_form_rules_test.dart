@@ -118,7 +118,7 @@ void main() {
     await submit(tester, 'Log Transaction');
 
     expect(find.text('Account is archived.'), findsOneWidget);
-    expect(find.text('Log Transaction'), findsOneWidget,
+    expect(find.byType(TransactionForm), findsOneWidget,
         reason: 'the form must stay open so nothing typed is lost');
     expect(find.text('Transaction logged successfully!'), findsNothing);
     await drain(tester);
