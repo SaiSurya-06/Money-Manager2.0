@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/widgets.dart' show BuildContext;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:money_manager/providers/transactions_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
@@ -474,6 +478,49 @@ void main() {
     expect(spending, 521085);
   });
 
+  test('#5 CSV and JSON exports hold the recorded row and leave out the Upcoming occurrence', () async {
+    final n = DateTime.now();
+    final day = DateTime(n.year, n.month, n.day);
+    await dao.insertTransaction(entry('UAT_Rent', 100, 'expense', date: day, recurrence: 'monthly'));
+
+    final folder = await Directory.systemTemp.createTemp('day2_export_');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
+    final container = ProviderContainer();
+    try {
+      final notifier = container.read(transactionsProvider.notifier);
+      await notifier.loadTransactions();
+      final state = container.read(transactionsProvider);
+      final upcoming = state.projectedTransactions.where((t) => (t.id ?? 0) < 0).toList();
+      expect(state.transactions.length, 1, reason: 'one recorded row');
+      expect(upcoming, isNotEmpty, reason: 'the fixture really has Upcoming occurrences');
+
+      await notifier.exportTransactionsToCsv(_Unmounted());
+      await notifier.exportTransactionsToJson(_Unmounted());
+      final csv = await File('${folder.path}/money_manager_transactions.csv').readAsString();
+      final json = jsonDecode(await File('${folder.path}/money_manager_transactions.json').readAsString()) as List;
+
+      String ymd(DateTime d) => d.toIso8601String().substring(0, 10);
+      final dataRows = csv.split(RegExp(r'\r?\n')).where((l) => RegExp(r'^\d{4}-\d\d-\d\d,').hasMatch(l)).toList();
+      expect(dataRows.length, 1, reason: 'CSV: only the recorded row');
+      expect(dataRows.single, startsWith('${ymd(day)},UAT_Rent,-100'));
+      expect(json.length, 1, reason: 'JSON: only the recorded row');
+      expect((json.single as Map)['title'], 'UAT_Rent');
+      expect((json.single as Map)['date'], ymd(day));
+      for (final up in upcoming) {
+        expect(csv.contains(ymd(up.date)), isFalse, reason: 'CSV has no ${ymd(up.date)}');
+        expect(jsonEncode(json).contains(ymd(up.date)), isFalse, reason: 'JSON has no ${ymd(up.date)}');
+      }
+      expect(csv.contains('(Projected)'), isFalse);
+      expect(jsonEncode(json).contains('(Projected)'), isFalse);
+    } finally {
+      container.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      await folder.delete(recursive: true);
+    }
+  });
+
   test('#46 the generated destination text is removed when a note is loaded', () {
     expect(InputRules.userNote('Transfer to target account ID: 3 (Cash). rent share'), 'rent share');
     expect(InputRules.userNote('Credit Card Payment to target account ID: 2 (HDFC (Gold)). x'), 'x');
@@ -511,4 +558,12 @@ void main() {
       expect(working(RecurrenceEngine.adjustForWeekendsAndHolidays(d)), isTrue, reason: '$d');
     }
   });
+}
+
+/// A context that is no longer mounted: the export writes its file, then skips sharing and toasts.
+class _Unmounted implements BuildContext {
+  @override
+  bool get mounted => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
