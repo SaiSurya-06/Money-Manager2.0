@@ -1,4 +1,5 @@
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
+import '../../models/category.dart';
 import 'package:sqflite_common/utils/utils.dart' show firstIntValue;
 
 /// Result of a historical transfer-category audit.
@@ -39,10 +40,15 @@ class CategoryRules {
   static const transferName = 'Transfer';
   static const uncategorizedName = 'Uncategorized';
   static const transferType = 'transfer';
+  static const cardPaymentName = 'Credit Card Payment';
 
   static const _confirmedTransfer = "type = 'transfer' AND "
       '(transfer_to_account_id IS NOT NULL OR '
       "note LIKE '%Transfer to target account ID:%')";
+
+  /// True for the protected card payment category (never decided by name alone).
+  static bool isCardPayment(Category category) =>
+      category.isSystem && category.name == cardPaymentName;
 
   static Future<Set<Object?>> _columns(DatabaseExecutor db, String table) async =>
       (await db.rawQuery('PRAGMA table_info($table)')).map((c) => c['name']).toSet();
@@ -118,9 +124,47 @@ class CategoryRules {
     );
   }
 
+  /// The card payment category is identified by this protected flag, not by a
+  /// name the user can edit (#53). Flags an existing one, else creates it.
+  static Future<int> ensureCardPaymentCategory(DatabaseExecutor db) async {
+    final rows = await db.query('category',
+        columns: ['id', 'is_system', 'is_archived'],
+        where: "LOWER(name) = ? AND type = 'expense'",
+        whereArgs: [cardPaymentName.toLowerCase()],
+        orderBy: 'is_system DESC, id ASC',
+        limit: 1);
+    if (rows.isEmpty) {
+      return _ensure(db,
+          name: cardPaymentName,
+          type: 'expense',
+          icon: 'credit_card',
+          color: 'E53935');
+    }
+    final row = rows.single;
+    if (row['is_system'] != 1 || row['is_archived'] == 1) {
+      await db.update('category', {'is_system': 1, 'is_archived': 0, 'name': cardPaymentName},
+          where: 'id = ?', whereArgs: [row['id']]);
+    }
+    return row['id'] as int;
+  }
+
+  /// The user-facing "Other" category by name (ids differ between installs),
+  /// else the protected Uncategorized one (NEW-002).
+  static Future<int> otherOrUncategorized(DatabaseExecutor db, String type) async {
+    final rows = await db.query('category',
+        columns: ['id'],
+        where: "LOWER(name) = 'other' AND is_archived = 0 AND is_system = 0 AND type IN (?, 'both')",
+        whereArgs: [type == 'income' ? 'income' : 'expense'],
+        orderBy: 'id ASC',
+        limit: 1);
+    if (rows.isNotEmpty) return rows.single['id'] as int;
+    return ensureUncategorized(db, type == 'income' ? 'income' : 'expense');
+  }
+
   /// Creates every protected category. Safe to call repeatedly.
   static Future<void> ensureSystemCategories(DatabaseExecutor db) async {
     if (!await _hasSystemColumns(db)) return;
+    await ensureCardPaymentCategory(db);
     await ensureTransferCategory(db);
     await ensureUncategorized(db, 'expense');
     await ensureUncategorized(db, 'income');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9,7 +10,9 @@ import '../../../providers/categories_provider.dart';
 import '../../../providers/transaction_templates_provider.dart';
 import '../../../widgets/common/toast_notification.dart';
 import '../../../core/utils/ai_categorization_helper.dart';
-import '../../core/database/database.dart';
+import '../../core/database/category_rules.dart';
+import '../../core/finance/input_rules.dart';
+import '../../core/utils/money.dart';
 import '../categories/category_form.dart';
 
 class TransactionForm extends ConsumerStatefulWidget {
@@ -63,8 +66,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   bool _isSplitMode = false;
   List<Map<String, dynamic>> _splits = [];
+  int _splitSeq = 0; // stable key per split row, so removing one keeps the others' text
   bool _saveAsTemplate = false;
   bool _isAutoCategorized = false;
+  bool _categoryChosenByUser = false;
+  Timer? _autoCategorizeTimer;
 
   bool _hasUnsavedChanges() {
     final tx = widget.transaction;
@@ -101,7 +107,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           ? tx.amount.toString()
           : (widget.initialAmount != null ? widget.initialAmount.toString() : ''),
     );
-    _noteController = TextEditingController(text: tx?.note ?? '');
+    _noteController = TextEditingController(text: InputRules.userNote(tx?.note));
     _tagsController = TextEditingController(text: tx?.tags ?? '');
     
     _selectedType = tx?.type ?? widget.initialType ?? 'expense';
@@ -112,10 +118,10 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     _selectedDate = tx?.date ?? widget.initialDate ?? DateTime.now();
 
     if (_selectedType == 'transfer') {
-      _selectedTargetAccountId = tx?.transferToAccountId ?? _parseDestAccountId(tx?.note);
+      _selectedTargetAccountId = tx?.effectiveDestinationAccountId;
     }
     
-    _selectedCreditCardAccountId = tx?.transferToAccountId ?? _parseCreditCardTargetAccountId(tx?.note);
+    _selectedCreditCardAccountId = tx?.effectiveDestinationAccountId;
 
     _selectedCategoryId = tx?.categoryId ?? widget.initialCategoryId;
     _selectedSubcategoryId = tx?.subcategoryId;
@@ -133,6 +139,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       setState(() {
         _isSplitMode = true;
         _splits = splits.map((s) => {
+          'key': _splitSeq++,
           'categoryId': s.categoryId,
           'amount': s.amount,
           'note': s.note ?? '',
@@ -144,6 +151,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   @override
   void dispose() {
+    _autoCategorizeTimer?.cancel();
     _titleController.dispose();
     _amountController.dispose();
     _noteController.dispose();
@@ -199,29 +207,24 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     }
   }
 
-  int? _parseDestAccountId(String? note) {
-    if (note == null) return null;
-    final regExp = RegExp(r'Transfer to target account ID: (\d+)');
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
-  }
-
-  int? _parseCreditCardTargetAccountId(String? note) {
-    if (note == null) return null;
-    final regExp = RegExp(r'Credit Card Payment to target account ID: (\d+)');
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
+  /// One rule for "is this a card payment": the protected category, or an
+  /// existing card payment whose category was not changed (so an old entry
+  /// under a renamed category keeps crediting its card).
+  bool _isCardPayment(Category? category) {
+    if (_selectedType == 'transfer') return false;
+    if (category != null && CategoryRules.isCardPayment(category)) return true;
+    final saved = widget.transaction;
+    return saved != null &&
+        saved.type == 'expense' &&
+        _selectedType == 'expense' &&
+        saved.effectiveDestinationAccountId != null &&
+        saved.categoryId == _selectedCategoryId;
   }
 
   void _autoCategorize(String text) {
     final title = text.trim();
-    if (title.isEmpty) return;
+    // Suggest only while no category was chosen: never when editing or after a manual pick (#50).
+    if (title.isEmpty || widget.transaction != null || _categoryChosenByUser) return;
 
     final categories = ref.read(categoriesProvider).selectableCategories;
     final transactions = ref.read(transactionsProvider).transactions;
@@ -262,8 +265,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: InputRules.dateLimits(_selectedDate).first,
+      lastDate: InputRules.dateLimits(_selectedDate).last,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -287,8 +290,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedRecurrenceEndDate ?? DateTime.now().add(const Duration(days: 30)),
-      firstDate: DateTime.now(),
-      lastDate: DateTime(2030),
+      firstDate: InputRules.dateLimits(_selectedRecurrenceEndDate).first,
+      lastDate: InputRules.dateLimits(_selectedRecurrenceEndDate).last,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -329,7 +332,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       (c) => c.id == _selectedCategoryId,
       orElse: () => const Category(id: -1, name: '', icon: '', color: '', isDefault: false, type: 'both'),
     );
-    final isCreditCardPayment = _selectedType != 'transfer' && selectedCategory.name.toLowerCase() == 'credit card payment';
+    final isCreditCardPayment = _isCardPayment(selectedCategory);
 
     if (_selectedType == 'transfer') {
       if (_selectedTargetAccountId == null) {
@@ -353,8 +356,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return;
       }
       final card = accounts.where((a) => a.id == _selectedCreditCardAccountId).firstOrNull;
-      final oldCardId = widget.transaction?.transferToAccountId ??
-          _parseCreditCardTargetAccountId(widget.transaction?.note);
+      final oldCardId = widget.transaction?.effectiveDestinationAccountId;
       if (card == null || card.type != 'Credit Card' ||
           (card.isArchived && (widget.transaction?.type != 'expense' || card.id != oldCardId))) {
         ToastNotification.show(context, 'Select an eligible active credit card', isError: true);
@@ -372,16 +374,13 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       ToastNotification.show(context, 'Please enter an amount', isError: true);
       return;
     }
-    final amount = double.tryParse(amountText) ?? 0.0;
-    if (amount <= 0.0) {
-      ToastNotification.show(context, 'Amount must be greater than zero', isError: true);
+    final amountError = InputRules.amountError(amountText);
+    if (amountError != null) {
+      ToastNotification.show(context, amountError, isError: true);
       return;
     }
-    final amtParts = amountText.split('.');
-    if (amtParts.length > 1 && amtParts[1].length > 2) {
-      ToastNotification.show(context, 'Amount cannot have more than 2 decimal places', isError: true);
-      return;
-    }
+    final amountMinor = InputRules.minorUnits(amountText)!;
+    final amount = amountMinor / 100.0;
     final tags = _tagsController.text.trim();
     
     // Create correct notes formatting for transfer tracking
@@ -400,14 +399,18 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         ToastNotification.show(context, 'Please add at least one category split', isError: true);
         return;
       }
-      double splitSum = 0.0;
-      for (var s in _splits) {
-        splitSum += s['amount'] as double;
+      if (isCreditCardPayment) {
+        ToastNotification.show(context, 'A credit card payment cannot be split', isError: true);
+        return;
       }
-      if ((splitSum - amount).abs() > 0.01) {
+      var splitMinor = 0;
+      for (var s in _splits) {
+        splitMinor += Money.fromMajorUnits(s['amount'] as double).minorUnits;
+      }
+      if (splitMinor != amountMinor) {
         ToastNotification.show(
           context,
-          'Sum of category splits (${splitSum.toStringAsFixed(2)}) must match the total transaction amount (${amount.toStringAsFixed(2)})',
+          'Sum of category splits (${(splitMinor / 100).toStringAsFixed(2)}) must match the total transaction amount (${amount.toStringAsFixed(2)})',
           isError: true,
         );
         return;
@@ -440,6 +443,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             transferToAccountId: transferToAccountId,
             subcategoryId: _selectedSubcategoryId,
             isBudgetIncluded: _selectedType == 'expense' ? _isBudgetIncluded : true,
+            splits: _isSplitMode && _selectedType != 'transfer' ? _splits : null,
           );
       success = parentId != null;
     } else {
@@ -461,20 +465,25 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         isBudgetIncluded: _selectedType == 'expense' ? _isBudgetIncluded : true,
       );
       
-      // If updating a split transaction, remove its old child rows first
-      final db = await AppDatabase.instance.database;
-      await db.delete('transaction_log', where: 'parent_id = ?', whereArgs: [parentId]);
-
-      success = await ref.read(transactionsProvider.notifier).updateTransaction(updated, widget.transaction!);
+      // Parent and split parts are saved in one database transaction.
+      success = await ref.read(transactionsProvider.notifier).updateTransaction(
+            updated,
+            widget.transaction!,
+            splits: _isSplitMode && _selectedType != 'transfer' ? _splits : <Map<String, dynamic>>[],
+          );
     }
 
-    if (success && parentId != null) {
-      if (_isSplitMode && _selectedType != 'transfer') {
-        await ref.read(transactionsProvider.notifier).splitTransaction(
-              parentTransactionId: parentId,
-              splits: _splits,
-            );
+    if (!success || parentId == null) {
+      if (mounted) {
+        ToastNotification.show(
+          context,
+          ref.read(transactionsProvider).errorMessage ?? 'The transaction could not be saved.',
+          isError: true,
+        );
       }
+      return;
+    }
+    {
 
       // Save as Template if checked
       if (_saveAsTemplate && widget.transaction == null) {
@@ -490,7 +499,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       if (mounted) {
         ToastNotification.show(
           context,
-          widget.transaction == null ? 'Transaction logged successfully!' : 'Transaction logged successfully!',
+          widget.transaction == null ? 'Transaction logged successfully!' : 'Transaction updated successfully!',
         );
         Navigator.pop(context);
       }
@@ -713,7 +722,10 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ),
                 onChanged: (val) {
                   if (_selectedType == 'expense') {
-                    _autoCategorize(val);
+                    _autoCategorizeTimer?.cancel();
+                    _autoCategorizeTimer = Timer(const Duration(milliseconds: 600), () {
+                      if (mounted) _autoCategorize(val);
+                    });
                   }
                 },
                 validator: (val) {
@@ -733,18 +745,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   prefixIcon: Icon(Icons.attach_money),
                 ),
                 validator: (val) {
-                  if (val == null || val.isEmpty) return 'Please enter an amount';
-                  final parsed = double.tryParse(val);
-                  if (parsed == null || parsed <= 0) {
-                    return 'Please enter a valid positive number';
-                  }
-                  if (val.contains('.')) {
-                    final parts = val.split('.');
-                    if (parts.length > 1 && parts[1].length > 2) {
-                      return 'Amount cannot have more than 2 decimal places';
-                    }
-                  }
-                  return null;
+                  return InputRules.amountError(val);
                 },
               ),
 
@@ -884,6 +885,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       _isSplitMode = val;
                       if (val && _splits.isEmpty) {
                         _splits.add({
+                          'key': _splitSeq++,
                           'categoryId': filteredCategories.isNotEmpty ? filteredCategories.first.id : null,
                           'amount': 0.0,
                           'note': '',
@@ -1008,6 +1010,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                 _selectedCategoryId = val;
                                 _selectedSubcategoryId = null; // Reset subcategory when category changes
                                 _isAutoCategorized = false;
+                                _categoryChosenByUser = true;
                               });
                             }
                           },
@@ -1114,6 +1117,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                 setState(() {
                                   _selectedCategoryId = val;
                                   _isAutoCategorized = false;
+                                  _categoryChosenByUser = true;
                                 });
                               }
                             },
@@ -1177,10 +1181,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     (c) => c.id == _selectedCategoryId,
                     orElse: () => const Category(id: -1, name: '', icon: '', color: '', isDefault: false, type: 'both'),
                   );
-                  final isCreditCardPayment = selectedCategory.name.toLowerCase() == 'credit card payment';
+                  final isCreditCardPayment = _isCardPayment(selectedCategory);
                   if (isCreditCardPayment) {
-                    final oldCardId = original?.transferToAccountId ??
-                        _parseCreditCardTargetAccountId(original?.note);
+                    final oldCardId = original?.effectiveDestinationAccountId;
                     final creditCards = accounts.where((a) =>
                         a.type == 'Credit Card' && a.id != _selectedAccountId &&
                         (!a.isArchived || (original?.type == 'expense' &&
@@ -1233,6 +1236,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ...List.generate(_splits.length, (idx) {
                   final split = _splits[idx];
                   return Container(
+                    key: ValueKey(split['key']),
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -1270,16 +1274,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                 initialValue: split['amount'] > 0 ? split['amount'].toString() : '',
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 decoration: const InputDecoration(labelText: 'Amount', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                                validator: (v) {
-                                  if (v == null || v.isEmpty) return 'Required';
-                                  final amt = double.tryParse(v);
-                                  if (amt == null || amt <= 0) return 'Invalid';
-                                  final parts = v.split('.');
-                                  if (parts.length > 1 && parts[1].length > 2) return 'Max 2 decimals';
-                                  return null;
-                                },
+                                validator: (v) => (v == null || v.isEmpty) ? 'Required' : InputRules.amountError(v) == null ? null : 'Invalid',
                                 onChanged: (val) {
-                                  final amt = double.tryParse(val) ?? 0.0;
+                                  final amt = (InputRules.minorUnits(val) ?? 0) / 100.0;
                                   setState(() {
                                     _splits[idx]['amount'] = amt;
                                   });
@@ -1318,6 +1315,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     onPressed: () {
                       setState(() {
                         _splits.add({
+                          'key': _splitSeq++,
                           'categoryId': filteredCategories.isNotEmpty ? filteredCategories.first.id : null,
                           'amount': 0.0,
                           'note': '',
@@ -1330,13 +1328,15 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ),
                 Builder(
                   builder: (context) {
-                    final totalAmount = double.tryParse(_amountController.text) ?? 0.0;
-                    double allocatedSum = 0.0;
+                    final totalMinor = InputRules.minorUnits(_amountController.text) ?? 0;
+                    var allocatedMinor = 0;
                     for (var s in _splits) {
-                      allocatedSum += s['amount'] as double;
+                      allocatedMinor += Money.fromMajorUnits(s['amount'] as double).minorUnits;
                     }
-                    final diff = totalAmount - allocatedSum;
-                    final isMatched = diff.abs() < 0.01;
+                    final totalAmount = totalMinor / 100.0;
+                    final allocatedSum = allocatedMinor / 100.0;
+                    final diff = (totalMinor - allocatedMinor) / 100.0;
+                    final isMatched = totalMinor == allocatedMinor;
                     
                     return Container(
                       padding: const EdgeInsets.all(10),
@@ -1720,6 +1720,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     if (newId != null && context.mounted) {
                       setState(() {
                         _selectedCategoryId = newId;
+                    _categoryChosenByUser = true;
                         _selectedSubcategoryId = null;
                       });
                       Navigator.pop(context);
@@ -1885,6 +1886,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 if (newId != null && context.mounted) {
                   setState(() {
                     _selectedCategoryId = newId;
+                    _categoryChosenByUser = true;
                     _selectedSubcategoryId = null;
                   });
                   Navigator.pop(context);

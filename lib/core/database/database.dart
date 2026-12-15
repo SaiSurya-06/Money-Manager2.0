@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'category_rules.dart';
+import '../finance/ledger_rules.dart';
 
 class AppDatabase {
   static const schemaVersion = 21;
@@ -746,9 +747,8 @@ class AppDatabase {
         final int amountMinor = (tx['amount_minor'] as int?) ??
             ((tx['amount'] as num).toDouble() * 100).round();
         final type = tx['type'] as String;
-        final transferTo = tx['transfer_to_account_id'] as int? ??
-            parseCreditCardTargetAccountId(tx['note'] as String?) ??
-            parseDestAccountId(tx['note'] as String?);
+        final transferTo = LedgerRules.destinationOf(
+            type, tx['transfer_to_account_id'] as int?, tx['note'] as String?);
 
         if (txAccountId == accountId) {
           if (type == 'income') {
@@ -768,25 +768,9 @@ class AppDatabase {
     return netMinor;
   }
 
-  static int? parseDestAccountId(String? note) {
-    if (note == null || note.trim().isEmpty) return null;
-    final regExp = RegExp(r'Transfer to target account ID:\s*(\d+)', caseSensitive: false);
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
-  }
+  static int? parseDestAccountId(String? note) => LedgerRules.parseTransferNote(note);
 
-  static int? parseCreditCardTargetAccountId(String? note) {
-    if (note == null || note.trim().isEmpty) return null;
-    final regExp = RegExp(r'Credit Card [Pp]ayment to (?:target )?account ID:\s*(\d+)', caseSensitive: false);
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
-  }
+  static int? parseCreditCardTargetAccountId(String? note) => LedgerRules.parseCardNote(note);
 
   Future<void> recalculateAllBalances(DatabaseExecutor db) async {
     final accounts = await db.query('account');

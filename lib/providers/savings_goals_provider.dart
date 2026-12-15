@@ -121,7 +121,7 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': fromAccountId,
-          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'expense'), // Category 'Other'
+          'category_id': await CategoryRules.otherOrUncategorized(txn, 'expense'),
           'title': 'Savings: ${goal.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,
@@ -170,7 +170,7 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': toAccountId,
-          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'income'), // Category 'Other'
+          'category_id': await CategoryRules.otherOrUncategorized(txn, 'income'),
           'title': 'Withdrawal: ${goal.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,

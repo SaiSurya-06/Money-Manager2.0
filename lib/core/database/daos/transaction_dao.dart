@@ -3,23 +3,95 @@ import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../database.dart';
 import '../category_rules.dart';
+import '../../finance/ledger_rules.dart';
 import '../../analytics/recurrence_engine.dart';
 import '../../../models/transaction.dart';
+import '../../utils/money.dart';
+
+/// A deleted ledger entry kept exactly as stored (including recurrence link
+/// columns and split parts) so Undo can put it back unchanged.
+class DeletedEntry {
+  final Map<String, Object?> row;
+  final List<Map<String, Object?>> parts;
+  const DeletedEntry(this.row, this.parts);
+}
 
 class TransactionDao {
   final AppDatabase _dbProvider = AppDatabase.instance;
 
-  Future<int> insertTransaction(Transaction tx, {bool restoring = false}) async {
+  /// [splits] (categoryId + amount per part) are saved with the parent in one
+  /// database transaction: all of it or none of it.
+  Future<int> insertTransaction(Transaction tx,
+      {bool restoring = false, List<Map<String, dynamic>>? splits}) async {
     final db = await _dbProvider.database;
     return db.transaction((txn) async {
-      if (!restoring) return insertInTransaction(txn, tx);
-      return _insertAndAdjust(txn, tx);
+      final id = restoring
+          ? await _insertAndAdjust(txn, tx)
+          : await insertInTransaction(txn, tx, requireDestination: true);
+      if (splits != null && splits.isNotEmpty) {
+        await _replaceParts(txn, id, tx, splits);
+      }
+      return id;
     });
   }
 
-  Future<int> insertInTransaction(DatabaseExecutor txn, Transaction tx) async {
+  /// Replaces the parts of [parent]. Parts add up to the parent to the paisa and
+  /// take type, date, account, privacy and budget flag from it.
+  Future<void> _replaceParts(DatabaseExecutor txn, int parentId,
+      Transaction parent, List<Map<String, dynamic>> splits) async {
+    await txn.delete('transaction_log', where: 'parent_id = ?', whereArgs: [parentId]);
+    if (splits.isEmpty) return;
+    var sum = 0;
+    for (final s in splits) {
+      final minor = Money.fromMajorUnits(s['amount'] as double).minorUnits;
+      if (minor <= 0) throw StateError('Every split part must be above zero.');
+      sum += minor;
+    }
+    if (sum != parent.amountMinorUnits) {
+      throw StateError('Split parts must add up to the transaction amount.');
+    }
+    for (final s in splits) {
+      final part = Transaction(
+        accountId: parent.accountId,
+        categoryId: s['categoryId'] as int,
+        title: '${parent.title} (Split)',
+        amount: s['amount'] as double,
+        type: parent.type,
+        date: parent.date,
+        note: s['note'] as String? ?? 'Split from "${parent.title}".',
+        isPrivate: parent.isPrivate,
+        tags: s['tags'] as String? ?? parent.tags,
+        parentId: parentId,
+        createdAt: DateTime.now(),
+        isBudgetIncluded: parent.isBudgetIncluded,
+      );
+      await txn.insert('transaction_log', part.toMap());
+    }
+  }
+
+  /// [requireDestination] is set for entries typed in the app (form, bulk,
+  /// Quick Log); imports keep their old, more lenient behaviour.
+  Future<int> insertInTransaction(DatabaseExecutor txn, Transaction tx,
+      {bool requireDestination = false}) async {
     await _validateAccounts(txn, tx);
+    if (requireDestination) await _requireDestination(txn, tx);
     return _insertAndAdjust(txn, tx);
+  }
+
+  /// A transfer or card payment always moves money between two accounts (#2).
+  Future<void> _requireDestination(DatabaseExecutor txn, Transaction tx) async {
+    if (_balanceDestination(tx) != null) return;
+    if (tx.type == 'transfer') {
+      throw StateError('A transfer needs a destination account.');
+    }
+    if (tx.type == 'expense' &&
+        (await txn.rawQuery('PRAGMA table_info(category)')).any((c) => c['name'] == 'is_system')) {
+      final card = await txn.query('category',
+          columns: ['id'],
+          where: 'id = ? AND is_system = 1 AND name = ?',
+          whereArgs: [tx.categoryId, CategoryRules.cardPaymentName]);
+      if (card.isNotEmpty) throw StateError('A credit card payment needs a card.');
+    }
   }
 
   /// Internal transfers never carry an income/expense category. Every write
@@ -47,7 +119,7 @@ class TransactionDao {
     final db = await _dbProvider.database;
     return db.transaction((txn) async => [
       for (final transaction in transactions)
-        await insertInTransaction(txn, transaction),
+        await insertInTransaction(txn, transaction, requireDestination: true),
     ]);
   }
 
@@ -109,6 +181,7 @@ class TransactionDao {
               (sourceResume != null && scheduledDate.compareTo(sourceResume) <= 0) ||
               (destinationResume != null && scheduledDate.compareTo(destinationResume) <= 0) ||
               postedDates.contains(scheduledDate) ||
+              _postedOnOldHoliday(template.recurrence, date, postedDates) ||
               (legacyThrough != null && scheduledDate.compareTo(legacyThrough) <= 0)) {
             continue;
           }
@@ -134,9 +207,67 @@ class TransactionDao {
     });
   }
 
-  Future<int> updateTransaction(Transaction newTx, Transaction oldTx) async {
+  /// [splits] null keeps the existing parts; an empty list removes them.
+  /// Older builds could post an occurrence on 1 January or 25 December. The
+  /// corrected schedule moves it to a working day; do not post it a second time.
+  bool _postedOnOldHoliday(String recurrence, DateTime date, Set<String> posted) {
+    if (recurrence == 'daily') return false;
+    return posted.any((iso) {
+      final d = DateTime.parse(iso);
+      final holiday = (d.month == 1 && d.day == 1) || (d.month == 12 && d.day == 25);
+      return holiday && d.difference(date).inDays.abs() <= 3;
+    });
+  }
+
+  /// Moves entries to [categoryId] in one database transaction. Only an active
+  /// category that fits every selected entry is accepted, and split rows keep
+  /// the categories chosen in their split (#49).
+  Future<void> bulkChangeCategory(List<Transaction> txs, int categoryId) async {
     final db = await _dbProvider.database;
-    return db.transaction((txn) => _updateInTransaction(txn, newTx, oldTx));
+    await db.transaction((txn) async {
+      final cat = await txn.query('category', where: 'id = ?', whereArgs: [categoryId]);
+      if (cat.isEmpty || cat.single['is_archived'] == 1 || cat.single['type'] == 'transfer') {
+        throw StateError('Choose an active income or expense category.');
+      }
+      final catType = cat.single['type'] as String;
+      final targets = txs.where((tx) => tx.id != null && tx.type != 'transfer').toList();
+      for (final tx in targets) {
+        if (catType != 'both' && catType != 'person' && catType != tx.type) {
+          throw StateError('That category does not fit ${tx.type} entries.');
+        }
+        final split = await txn.query('transaction_log',
+            columns: ['id'],
+            where: 'parent_id = ? OR (id = ? AND parent_id IS NOT NULL)',
+            whereArgs: [tx.id, tx.id],
+            limit: 1);
+        if (split.isNotEmpty) {
+          throw StateError('Split transactions keep the categories chosen in their split.');
+        }
+      }
+      for (final tx in targets) {
+        await txn.update('transaction_log', {'category_id': categoryId},
+            where: 'id = ?', whereArgs: [tx.id]);
+      }
+    });
+  }
+
+  Future<int> updateTransaction(Transaction newTx, Transaction oldTx,
+      {List<Map<String, dynamic>>? splits}) async {
+    final db = await _dbProvider.database;
+    return db.transaction((txn) async {
+      final count = await _updateInTransaction(txn, newTx, oldTx, splits: splits);
+      if (count == 1 && splits != null) {
+        await _replaceParts(txn, newTx.id!, newTx, splits);
+      }
+      return count;
+    });
+  }
+
+  Future<List<Transaction>> getParts(int parentId) async {
+    final db = await _dbProvider.database;
+    final rows = await db.query('transaction_log',
+        where: 'parent_id = ?', whereArgs: [parentId], orderBy: 'id ASC');
+    return rows.map(Transaction.fromMap).toList();
   }
 
   Future<void> updateBatch(
@@ -155,7 +286,8 @@ class TransactionDao {
   }
 
   Future<int> _updateInTransaction(
-      DatabaseExecutor txn, Transaction proposed, Transaction oldTx) async {
+      DatabaseExecutor txn, Transaction proposed, Transaction oldTx,
+      {List<Map<String, dynamic>>? splits}) async {
     final newTx = await _withTransferCategory(txn, proposed);
     if (newTx.id == null || newTx.id != oldTx.id) {
       throw ArgumentError('An edit must reference the same saved transaction.');
@@ -192,6 +324,28 @@ class TransactionDao {
     if (count != 1) throw StateError('The transaction could not be updated.');
     await _adjustBalances(txn, saved, -1);
     await _adjustBalances(txn, newTx, 1);
+    // Existing parts follow their parent; a changed amount needs a new split.
+    if (splits == null) {
+      final hasParts = (await txn.query('transaction_log',
+              columns: ['id'], where: 'parent_id = ?', whereArgs: [newTx.id], limit: 1))
+          .isNotEmpty;
+      if (hasParts) {
+        if (saved.amountMinorUnits != newTx.amountMinorUnits) {
+          throw StateError('Edit the amount of a split transaction from its form.');
+        }
+        await txn.update(
+            'transaction_log',
+            {
+              'type': newTx.type,
+              'date': newTx.toMap()['date'],
+              'account_id': newTx.accountId,
+              'is_private': newTx.isPrivate ? 1 : 0,
+              'is_budget_included': newTx.isBudgetIncluded ? 1 : 0,
+            },
+            where: 'parent_id = ?',
+            whereArgs: [newTx.id]);
+      }
+    }
     await _markMonthlyReportsOutdated(txn, [saved.date, newTx.date]);
     return count;
   }
@@ -204,9 +358,62 @@ class TransactionDao {
     return db.transaction((txn) => _deleteTransaction(txn, id));
   }
 
+  /// Deletes an entry and returns it as stored, for Undo.
+  Future<DeletedEntry?> deleteCapturing(int id) async {
+    final db = await _dbProvider.database;
+    return db.transaction((txn) async {
+      final rows = await txn.query('transaction_log', where: 'id = ?', whereArgs: [id]);
+      if (rows.isEmpty) return null;
+      final parts = await txn.query('transaction_log',
+          where: 'parent_id = ?', whereArgs: [id], orderBy: 'id ASC');
+      await _deleteTransaction(txn, id);
+      return DeletedEntry(Map.of(rows.single), parts.map(Map<String, Object?>.of).toList());
+    });
+  }
+
+  /// Puts a deleted entry back with its original id, recurrence link and
+  /// parts, in one database transaction.
+  Future<int> restoreDeleted(DeletedEntry entry) async {
+    final db = await _dbProvider.database;
+    return db.transaction((txn) async {
+      final id = await txn.insert('transaction_log', entry.row);
+      for (final part in entry.parts) {
+        await txn.insert('transaction_log', part);
+      }
+      await _adjustBalances(txn, Transaction.fromMap(entry.row), 1);
+      await _markMonthlyReportsOutdated(txn, [Transaction.fromMap(entry.row).date]);
+      return id;
+    });
+  }
+
   Future<int> _deleteTransaction(DatabaseExecutor db, int id) async {
     final saved = await _getTransaction(db, id);
     if (saved == null) return 0;
+
+    // A deleted automatic occurrence must stay deleted: the rule skips every
+    // date up to it (all earlier dates are already posted or skipped).
+    final link = (await db.query('transaction_log', where: 'id = ?', whereArgs: [id])).single;
+    var templateId = link['recurrence_template_id'] as int?;
+    if (templateId == null && saved.recurrence == 'none' && saved.note != null &&
+        saved.note!.startsWith('Auto-posted recurring instance of "')) {
+      // Older builds posted without a link; find their rule the way posting does.
+      final rules = await db.query('transaction_log',
+          columns: ['id'],
+          where: "recurrence != 'none' AND parent_id IS NULL AND account_id = ? "
+              'AND category_id = ? AND amount_minor = ? AND type = ? AND title = ?',
+          whereArgs: [saved.accountId, saved.categoryId, saved.amountMinorUnits, saved.type,
+            saved.title],
+          limit: 1);
+      if (rules.isNotEmpty) templateId = rules.single['id'] as int;
+    }
+    if (templateId != null) {
+      final scheduled = (link['recurrence_scheduled_date'] as String?) ??
+          saved.toMap()['date'] as String;
+      await db.rawUpdate(
+          'UPDATE transaction_log SET recurrence_resume_after = ? '
+          'WHERE id = ? AND (recurrence_resume_after IS NULL OR recurrence_resume_after < ?)',
+          [scheduled, templateId, scheduled]);
+    }
 
     await db.delete('transaction_log', where: 'parent_id = ?', whereArgs: [id]);
     final count = await db.delete('transaction_log', where: 'id = ?', whereArgs: [id]);
@@ -239,11 +446,7 @@ class TransactionDao {
       row != null && row['is_archived'] != 1;
 
   int? _balanceDestination(Transaction tx) {
-    if (tx.type != 'expense' && tx.type != 'transfer') return null;
-    return tx.transferToAccountId ??
-        (tx.type == 'expense'
-            ? _parseCreditCardTargetAccountId(tx.note)
-            : _parseDestAccountId(tx.note));
+    return LedgerRules.destinationOf(tx.type, tx.transferToAccountId, tx.note);
   }
 
   Future<void> _validateAccounts(
@@ -359,25 +562,5 @@ class TransactionDao {
         await _deleteTransaction(txn, id);
       }
     });
-  }
-
-  int? _parseDestAccountId(String? note) {
-    if (note == null || note.trim().isEmpty) return null;
-    final regExp = RegExp(r'Transfer to target account ID:\s*(\d+)', caseSensitive: false);
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
-  }
-
-  int? _parseCreditCardTargetAccountId(String? note) {
-    if (note == null || note.trim().isEmpty) return null;
-    final regExp = RegExp(r'Credit Card payment to account ID:\s*(\d+)', caseSensitive: false);
-    final match = regExp.firstMatch(note);
-    if (match != null) {
-      return int.tryParse(match.group(1) ?? '');
-    }
-    return null;
   }
 }

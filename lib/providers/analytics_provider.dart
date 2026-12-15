@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:home_widget/home_widget.dart';
 import '../core/constants/app_constants.dart';
 import '../core/database/database.dart';
+import '../core/finance/ledger_rules.dart';
 import '../core/utils/currency_formatter.dart';
 import '../models/transaction.dart';
 import '../models/savings_goal.dart';
@@ -184,6 +185,14 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         WHERE t.date >= ?
       ''', [sixMonthsAgoStr]);
 
+      // Shared ledger rules: totals use top-level, non-internal rows; category
+      // figures use split parts instead of a parent that has parts.
+      final splitParents = LedgerRules.splitParentIds(txRows.map((r) => r['parent_id'] as int?));
+      bool isInternal(Map<String, dynamic> r) => LedgerRules.isInternal(
+          r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?);
+      bool countsTotal(Map<String, dynamic> r) => r['parent_id'] == null && !isInternal(r);
+      bool countsCategory(Map<String, dynamic> r) => !splitParents.contains(r['id']) && !isInternal(r);
+
       final List<Map<String, dynamic>> allCategories = await db.query('category');
       final Map<int, String> categoryNamesMap = {
         for (var cat in allCategories) cat['id'] as int: cat['name'] as String
@@ -214,7 +223,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         final amount = (row['amount'] as num).toDouble();
         final catName = row['category_name'] as String;
 
-        if (date.startsWith(currentMonth)) {
+        final asTotal = countsTotal(row);
+        final asCategory = countsCategory(row);
+        if (date.startsWith(currentMonth) && asTotal) {
           if (type == 'income') {
             monthlyIncome += amount;
           } else if (type == 'expense') {
@@ -224,11 +235,11 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
         if (date.startsWith(todayStr)) {
           if (type == 'income') {
-            todayIncome += amount;
-            todayIncByCat[catName] = (todayIncByCat[catName] ?? 0.0) + amount;
+            if (asTotal) todayIncome += amount;
+            if (asCategory) todayIncByCat[catName] = (todayIncByCat[catName] ?? 0.0) + amount;
           } else if (type == 'expense') {
-            todayExpenses += amount;
-            todayExpByCat[catName] = (todayExpByCat[catName] ?? 0.0) + amount;
+            if (asTotal) todayExpenses += amount;
+            if (asCategory) todayExpByCat[catName] = (todayExpByCat[catName] ?? 0.0) + amount;
           }
         }
       }
@@ -260,7 +271,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         double exp = 0.0;
         for (var row in txRows) {
           final date = row['date'] as String;
-          if (date.startsWith(targetMonthStr)) {
+          if (date.startsWith(targetMonthStr) && countsTotal(row)) {
             final type = row['type'] as String;
             final amount = (row['amount'] as num).toDouble();
             if (type == 'income') {
@@ -286,7 +297,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       for (var row in txRows) {
         final date = row['date'] as String;
-        if (date.startsWith(currentMonth)) {
+        if (date.startsWith(currentMonth) && countsCategory(row)) {
           final type = row['type'] as String;
           final amount = (row['amount'] as num).toDouble();
           final catId = row['category_id'] as int;
@@ -443,7 +454,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         final type = row['type'] as String;
         final catType = row['category_type'] as String? ?? 'both';
 
-        if (type == 'expense' && catType != 'person') {
+        if (type == 'expense' && catType != 'person' && countsCategory(row)) {
           if (date.isAfter(ninetyDaysAgo)) {
             rollingSpendMap[catId] = (rollingSpendMap[catId] ?? 0.0) + amount;
           }

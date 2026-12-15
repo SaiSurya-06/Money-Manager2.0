@@ -69,12 +69,7 @@ class _AccountTransactionsPageState
       bool matchesAccount = false;
       if (tx.accountId == account.id) {
         matchesAccount = true;
-      } else if (tx.type == 'transfer' &&
-          tx.effectiveDestinationAccountId == account.id) {
-        matchesAccount = true;
-      } else if (tx.note != null &&
-          tx.note!.contains(
-              'Credit Card Payment to target account ID: ${account.id}')) {
+      } else if (tx.effectiveDestinationAccountId == account.id) {
         matchesAccount = true;
       }
 
@@ -91,12 +86,7 @@ class _AccountTransactionsPageState
 
     // Specific payment transactions into this credit card
     final List<Transaction> paymentTxs = allAccountTxs.where((tx) {
-      final isTransferIn = tx.type == 'transfer' &&
-          tx.effectiveDestinationAccountId == account.id;
-      final isCcPaymentIn = tx.note != null &&
-          tx.note!.contains(
-              'Credit Card Payment to target account ID: ${account.id}');
-      return isTransferIn || isCcPaymentIn;
+      return tx.effectiveDestinationAccountId == account.id;
     }).toList();
 
     final displayedTxs =

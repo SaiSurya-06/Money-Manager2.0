@@ -407,8 +407,10 @@ class BackupService {
       ['Date', 'Title', 'Amount', 'Type', 'Category', 'Account', 'Note', 'Recurrence', 'Recurrence End Date', 'Is Private', 'Destination Account', 'Deduct from Budget']
     ];
 
-    final txs = await db.query('transaction_log');
-    
+    // Split parts are left out: the parent row carries the full amount, so a
+    // restore keeps balances and totals (the category split itself is not kept).
+    final txs = await db.query('transaction_log', where: 'parent_id IS NULL');
+
     final accounts = await db.query('account');
     final Map<int, String> accountMap = {
       for (var row in accounts) row['id'] as int: row['name'] as String

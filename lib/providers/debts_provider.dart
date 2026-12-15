@@ -123,7 +123,7 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': accountId,
-          'category_id': await CategoryRules.existingOrUncategorized(txn, 8, 'expense'), // Category 'Other'
+          'category_id': await CategoryRules.otherOrUncategorized(txn, 'expense'),
           'title': 'Debt Payment: ${debt.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,

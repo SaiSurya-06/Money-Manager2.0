@@ -22,6 +22,7 @@ import '../../models/account.dart';
 import '../../models/budget.dart';
 import '../../models/category.dart';
 import '../../models/transaction.dart';
+import '../finance/ledger_rules.dart';
 
 Future<pw.Document> _createReportDocument() async {
   final regular = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
@@ -390,19 +391,33 @@ class MonthlyPdfReportService {
 
     final List<Transaction> expenseTxs = [];
 
+    // Shared ledger rules: totals use top-level, non-internal rows; category
+    // figures use split parts instead of a parent that has parts.
+    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     for (var tx in transactions) {
+      final internal = LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note);
+      final asTotal = tx.parentId == null && !internal;
+      final asCategory = !splitParents.contains(tx.id) && !internal;
       if (tx.type == 'income') {
-        totalIncomeMinor += tx.amountMinorUnits;
-        incomeCount++;
-        incomeByCatMinor[tx.categoryId] = (incomeByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
-        incomeByCatCount[tx.categoryId] = (incomeByCatCount[tx.categoryId] ?? 0) + 1;
-        incomeByAccMinor[tx.accountId] = (incomeByAccMinor[tx.accountId] ?? 0) + tx.amountMinorUnits;
+        if (asTotal) {
+          totalIncomeMinor += tx.amountMinorUnits;
+          incomeCount++;
+          incomeByAccMinor[tx.accountId] = (incomeByAccMinor[tx.accountId] ?? 0) + tx.amountMinorUnits;
+        }
+        if (asCategory) {
+          incomeByCatMinor[tx.categoryId] = (incomeByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
+          incomeByCatCount[tx.categoryId] = (incomeByCatCount[tx.categoryId] ?? 0) + 1;
+        }
       } else if (tx.type == 'expense') {
-        totalExpenseMinor += tx.amountMinorUnits;
-        expenseCount++;
-        expenseByCatMinor[tx.categoryId] = (expenseByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
-        expenseByCatCount[tx.categoryId] = (expenseByCatCount[tx.categoryId] ?? 0) + 1;
-        expenseTxs.add(tx);
+        if (asTotal) {
+          totalExpenseMinor += tx.amountMinorUnits;
+          expenseCount++;
+          expenseTxs.add(tx);
+        }
+        if (asCategory) {
+          expenseByCatMinor[tx.categoryId] = (expenseByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
+          expenseByCatCount[tx.categoryId] = (expenseByCatCount[tx.categoryId] ?? 0) + 1;
+        }
       }
     }
 
@@ -593,7 +608,10 @@ class MonthlyPdfReportService {
     final catMap = {for (var c in categories) c.id: c.name};
 
     // Filter ONLY budget-included expense transactions
+    final budgetParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     final budgetEligibleTxs = transactions.where((tx) => tx.type == 'expense' && tx.isBudgetIncluded &&
+        !LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note) &&
+        !budgetParents.contains(tx.id) &&
         tx.date.year == year && tx.date.month == month).toList();
 
     // Spendings by category (minor units)
@@ -618,7 +636,7 @@ class MonthlyPdfReportService {
       year: year,
       month: month,
       monthlyBudgetMinor: totalPlannedMinor,
-      transactions: budgetEligibleTxs,
+      transactions: transactions, // the calculator applies the shared ledger rules itself
       referenceDate: DateTime(year, month + 1, 0),
     );
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/finance/input_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../providers/debts_provider.dart';
@@ -380,8 +381,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(2018),
-      lastDate: DateTime(2030),
+      firstDate: InputRules.dateLimits(_selectedDate).first,
+      lastDate: InputRules.dateLimits(_selectedDate).last,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(

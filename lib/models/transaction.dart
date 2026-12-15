@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import '../core/utils/money.dart';
+import '../core/finance/ledger_rules.dart';
 
 part 'transaction.freezed.dart';
 part 'transaction.g.dart';
@@ -60,14 +61,6 @@ class Transaction with _$Transaction {
   }
 
   int? get effectiveDestinationAccountId {
-    if (transferToAccountId != null) return transferToAccountId;
-    if (note != null && note!.isNotEmpty) {
-      final regExp = RegExp(r'Transfer to target account ID:\s*(\d+)', caseSensitive: false);
-      final match = regExp.firstMatch(note!);
-      if (match != null) {
-        return int.tryParse(match.group(1) ?? '');
-      }
-    }
-    return null;
+    return LedgerRules.destinationOf(type, transferToAccountId, note);
   }
 }

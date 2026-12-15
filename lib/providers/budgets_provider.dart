@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/database.dart';
+import '../core/finance/ledger_rules.dart';
 import '../core/database/daos/budget_dao.dart';
 import '../core/notifications/notification_service.dart';
 import '../models/budget.dart';
@@ -155,10 +156,10 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
   Future<Map<int, double>> _calculateSpendings(String month) async {
     final db = await AppDatabase.instance.database;
     final List<Map<String, dynamic>> results = await db.rawQuery('''
-      SELECT category_id, SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND strftime('%Y-%m', date) = ?
-      GROUP BY category_id
+      SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND strftime('%Y-%m', r.date) = ?
+      GROUP BY r.category_id
     ''', [month]);
 
     final Map<int, double> spendings = {};
@@ -178,18 +179,18 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
         final startOfWeek = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
         final startOfWeekStr = startOfWeek.toIso8601String().substring(0, 10);
         final result = await db.rawQuery('''
-          SELECT SUM(amount) as total
-          FROM transaction_log
-          WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND category_id = ? AND date >= ?
+          SELECT SUM(r.amount_minor) / 100.0 as total
+          FROM ${LedgerRules.categoryRows} r
+          WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND r.date >= ?
         ''', [budget.categoryId, startOfWeekStr]);
         return (result.first['total'] as num?)?.toDouble() ?? 0.0;
       } else if (budget.recurrence == 'bi-weekly') {
         final startOfBiWeekly = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 14));
         final startOfBiWeeklyStr = startOfBiWeekly.toIso8601String().substring(0, 10);
         final result = await db.rawQuery('''
-          SELECT SUM(amount) as total
-          FROM transaction_log
-          WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND category_id = ? AND date >= ?
+          SELECT SUM(r.amount_minor) / 100.0 as total
+          FROM ${LedgerRules.categoryRows} r
+          WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND r.date >= ?
         ''', [budget.categoryId, startOfBiWeeklyStr]);
         return (result.first['total'] as num?)?.toDouble() ?? 0.0;
       }
@@ -197,9 +198,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     
     // Default/fallback for monthly or historical weekly/bi-weekly (use whole month)
     final result = await db.rawQuery('''
-      SELECT SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND category_id = ? AND strftime('%Y-%m', date) = ?
+      SELECT SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
     ''', [budget.categoryId, selectedMonth]);
     
     double totalMonthSpent = (result.first['total'] as num?)?.toDouble() ?? 0.0;
@@ -215,11 +216,12 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     if (budgets.isEmpty) return {};
     final date = DateTime.parse('$month-01');
     final db = await AppDatabase.instance.database;
-    final rows = await db.query(
-      'transaction_log',
-      where: "type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND strftime('%Y-%m', date) = ?",
-      whereArgs: [month],
-    );
+    final rows = await db.rawQuery('''
+      SELECT r.id, r.account_id, r.category_id, r.title, r.amount_minor, r.type, r.date,
+             r.is_private, r.is_budget_included, r.tags, r.created_at
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND strftime('%Y-%m', r.date) = ?
+    ''', [month]);
 
     final byCategory = <int, List<Transaction>>{
       for (final budget in budgets) budget.categoryId: [],
@@ -257,9 +259,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
   Future<double> _calculateOverallSpent(String month, int totalBudgetCatId) async {
     final db = await AppDatabase.instance.database;
     final result = await db.rawQuery('''
-      SELECT SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND category_id != ? AND strftime('%Y-%m', date) = ?
+      SELECT SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.totalRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id != ? AND strftime('%Y-%m', r.date) = ?
     ''', [totalBudgetCatId, month]);
     return (result.first['total'] as num?)?.toDouble() ?? 0.0;
   }
@@ -271,10 +273,10 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
 
     // Get 3 months average spending per category
     final List<Map<String, dynamic>> results = await db.rawQuery('''
-      SELECT category_id, SUM(amount) as total_sum, COUNT(DISTINCT strftime('%Y-%m', date)) as months_count
-      FROM transaction_log
-      WHERE type = 'expense' AND strftime('%Y-%m', date) < ?
-      GROUP BY category_id
+      SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total_sum, COUNT(DISTINCT strftime('%Y-%m', r.date)) as months_count
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND strftime('%Y-%m', r.date) < ?
+      GROUP BY r.category_id
     ''', [currentMonth]);
 
     final Map<int, double> suggestions = {};
@@ -307,9 +309,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     
     // Calculate total spend in this category *before* adding this transaction
     final List<Map<String, dynamic>> result = await db.rawQuery('''
-      SELECT SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND COALESCE(is_budget_included, 1) = 1 AND category_id = ? AND strftime('%Y-%m', date) = ?
+      SELECT SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
     ''', [categoryId, month]);
 
     final double currentSpend = (result.first['total'] as num?)?.toDouble() ?? 0.0;

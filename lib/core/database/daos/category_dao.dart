@@ -20,6 +20,15 @@ class CategoryDao {
   Future<int> updateCategory(Category category) async {
     try {
       final db = await _dbProvider.database;
+      final saved = await db.query('category', where: 'id = ?', whereArgs: [category.id]);
+      if (saved.isNotEmpty &&
+          saved.single['is_system'] == 1 &&
+          (saved.single['name'] != category.name ||
+              saved.single['type'] != category.type ||
+              category.isArchived ||
+              !category.isSystem)) {
+        throw StateError('Protected categories cannot be renamed, retyped or archived.');
+      }
       return await db.update(
         'category',
         category.toMap(),

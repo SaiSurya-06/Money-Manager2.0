@@ -9,8 +9,45 @@ import '../../providers/categories_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
 import 'package:intl/intl.dart';
+import '../../core/database/category_rules.dart';
+import '../../core/finance/input_rules.dart';
 
 enum BulkMode { add, edit }
+
+/// Turns one bulk row into a transaction. An edit starts from the saved entry
+/// and changes only what the screen edits, so tags, subcategory, budget flag,
+/// recurrence end and a card payment's link survive (#3).
+@visibleForTesting
+Transaction bulkRowTransaction(
+  Transaction? saved, {
+  required int accountId,
+  required int categoryId,
+  required String title,
+  required double amount,
+  required String type,
+  required DateTime date,
+  required String? note,
+  required String recurrence,
+  required bool isPrivate,
+  required int? transferToAccountId,
+}) {
+  if (saved == null) {
+    return Transaction(
+      accountId: accountId, categoryId: categoryId, title: title, amount: amount,
+      type: type, date: date, note: note, recurrence: recurrence, isPrivate: isPrivate,
+      transferToAccountId: type == 'transfer' ? transferToAccountId : null,
+      createdAt: DateTime.now(),
+    );
+  }
+  final keepsCardLink = type == 'expense' && saved.type == 'expense';
+  return saved.copyWith(
+    accountId: accountId, categoryId: categoryId, title: title, amount: amount,
+    type: type, date: date, note: note, recurrence: recurrence, isPrivate: isPrivate,
+    transferToAccountId: type == 'transfer'
+        ? transferToAccountId
+        : (keepsCardLink ? saved.transferToAccountId : null),
+  );
+}
 
 class BulkTransactionScreen extends ConsumerStatefulWidget {
   final BulkMode mode;
@@ -80,7 +117,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     if (categories.isEmpty || (widget.mode == BulkMode.add && accounts.isEmpty)) return;
 
     final defaultAccount = accounts.firstOrNull?.id;
-    final defaultCategory = categories.first.id!;
+    final defaultCategory = categories.firstWhere((c) => !CategoryRules.isCardPayment(c), orElse: () => categories.first).id!;
 
     setState(() {
       if (widget.mode == BulkMode.edit && widget.initialTransactions != null) {
@@ -130,8 +167,8 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: row.date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
+      firstDate: InputRules.dateLimits(row.date).first,
+      lastDate: InputRules.dateLimits(row.date).last,
     );
     if (picked != null) {
       setState(() {
@@ -154,14 +191,27 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
       final row = _rows[i];
       final title = row.titleController.text.trim();
       final amountStr = row.amountController.text.trim();
-      final amount = double.tryParse(amountStr) ?? 0.0;
+      final amountError = InputRules.amountError(amountStr);
+      final amount = (InputRules.minorUnits(amountStr) ?? 0) / 100.0;
 
       if (title.isEmpty) {
         ToastNotification.show(context, 'Row #${i + 1}: Title cannot be empty.', isError: true);
         return;
       }
-      if (amount <= 0) {
-        ToastNotification.show(context, 'Row #${i + 1}: Amount must be greater than zero.', isError: true);
+      if (amountError != null) {
+        ToastNotification.show(context, 'Row #${i + 1}: $amountError.', isError: true);
+        return;
+      }
+      final savedRow = widget.mode == BulkMode.edit
+          ? widget.initialTransactions!.firstWhere((t) => t.id == row.id)
+          : null;
+      final categoryList = ref.read(categoriesProvider).categories;
+      final isCardCategory = row.type == 'expense' &&
+          categoryList.any((c) => c.id == row.categoryId && CategoryRules.isCardPayment(c));
+      if (isCardCategory && savedRow?.effectiveDestinationAccountId == null) {
+        ToastNotification.show(context,
+            'Row #${i + 1}: A credit card payment needs a card. Use the transaction form for it.',
+            isError: true);
         return;
       }
       if (row.type == 'transfer' && row.transferToAccountId == null) {
@@ -173,8 +223,8 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
         return;
       }
 
-      final tx = Transaction(
-        id: row.id,
+      final tx = bulkRowTransaction(
+        savedRow,
         accountId: row.accountId,
         categoryId: row.categoryId,
         title: title,
@@ -184,8 +234,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
         note: row.note.isEmpty ? null : row.note,
         recurrence: row.recurrence,
         isPrivate: row.isPrivate,
-        transferToAccountId: row.type == 'transfer' ? row.transferToAccountId : null,
-        createdAt: DateTime.now(),
+        transferToAccountId: row.transferToAccountId,
       );
 
       validatedList.add(tx);
@@ -228,7 +277,10 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     final accountState = ref.watch(accountsProvider);
     final accounts = accountState.accounts;
     final activeAccounts = accountState.activeAccounts;
-    final categories = ref.watch(categoriesProvider).selectableCategories;
+    // A card payment needs a card, so new bulk rows cannot use that category (#17).
+    final categories = ref.watch(categoriesProvider).selectableCategories
+        .where((c) => widget.mode == BulkMode.edit || !CategoryRules.isCardPayment(c))
+        .toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final bg = isDark ? const Color(0xFF0F0F11) : const Color(0xFFF3F4F6);

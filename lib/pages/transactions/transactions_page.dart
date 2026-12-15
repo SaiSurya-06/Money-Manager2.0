@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../core/database/category_rules.dart';
+import '../../core/finance/ledger_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
@@ -15,7 +17,6 @@ import 'transaction_list_item.dart';
 import 'transaction_form.dart';
 import 'bulk_transaction_screen.dart';
 import '../../widgets/common/toast_notification.dart';
-import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/pdf_report_helper.dart';
@@ -35,10 +36,19 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   final Set<Transaction> _selectedTxs = {};
   bool _isSelectionMode = false;
   Timer? _searchDebounce;
+  // Swiped-away rows leave the tree at once; the reload follows the delete.
+  final Set<int> _dismissedIds = {};
 
 
   void _showBulkEditCategoryDialog(BuildContext context) {
-    final categories = ref.read(categoriesProvider).categories;
+    // Only active categories that fit every selected entry (#49).
+    final selectedTypes = {
+      for (final tx in _selectedTxs) if (tx.type != 'transfer') tx.type
+    };
+    final categories = ref.read(categoriesProvider).categories.where((c) =>
+        !c.isArchived &&
+        c.type != 'transfer' &&
+        (c.type == 'both' || c.type == 'person' || selectedTypes.every((t) => t == c.type))).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
@@ -69,6 +79,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       _isSelectionMode = false;
                       _selectedTxs.clear();
                     });
+                  } else if (!success && mounted) {
+                    ToastNotification.show(context,
+                        ref.read(transactionsProvider).errorMessage ?? 'Category change failed.',
+                        isError: true);
                   }
                   Navigator.pop(context);
                 },
@@ -226,6 +240,19 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                     isWarning: true,
                                   );
                                   _openTransactionFormWithTemplate(context, tmpl, true);
+                                  return;
+                                }
+                                // A transfer or card payment needs its destination, so
+                                // Quick Log opens the pre-filled form instead (#2).
+                                final isCardPayment = ref.read(categoriesProvider).categories.any((c) =>
+                                    c.id == tmpl.categoryId && CategoryRules.isCardPayment(c));
+                                if (tmpl.type == 'transfer' || isCardPayment) {
+                                  ToastNotification.show(
+                                    context,
+                                    'Choose the destination account before saving.',
+                                    isWarning: true,
+                                  );
+                                  _openTransactionFormWithTemplate(context, tmpl, false);
                                   return;
                                 }
                                 final success = await ref.read(transactionsProvider.notifier).addTransaction(
@@ -420,37 +447,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       ),
     );
   }
-  Map<int, Map<String, dynamic>> _categoryMap = {};
-  bool _isLoadingCategories = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCategories();
-  }
+  // Built from categoriesProvider (which build() watches) so new and renamed
+  // categories show immediately (#101).
+  Map<int, Map<String, dynamic>> get _categoryMap => {
+        for (final c in ref.read(categoriesProvider).categories)
+          if (c.id != null) c.id!: {'name': c.name, 'color': c.color, 'icon': c.icon},
+      };
 
   @override
   void dispose() {
     _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
-  }
-
-  Future<void> _loadCategories() async {
-    try {
-      final db = await AppDatabase.instance.database;
-      final list = await db.query('category');
-      final Map<int, Map<String, dynamic>> map = {};
-      for (var cat in list) {
-        map[cat['id'] as int] = cat;
-      }
-      setState(() {
-        _categoryMap = map;
-        _isLoadingCategories = false;
-      });
-    } catch (e) {
-      setState(() => _isLoadingCategories = false);
-    }
   }
 
   Future<void> _exportPdfReport(
@@ -564,24 +572,33 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final currency = authState.profile?.preferredCurrency ?? 'USD';
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final filteredTxs = ref.watch(transactionsProvider.notifier).getFilteredTransactions(includeProjected: true);
+    // Totals, count, selection and export use recorded entries only; projected
+    // recurring entries (negative ids) are listed separately as upcoming (#5).
+    final allRows = ref.watch(transactionsProvider.notifier).getFilteredTransactions(includeProjected: true)
+        .where((tx) => !_dismissedIds.contains(tx.id)).toList();
+    final filteredTxs = allRows.where((tx) => tx.id == null || tx.id! >= 0).toList();
+    final upcomingTxs = allRows.where((tx) => tx.id != null && tx.id! < 0).toList();
 
     double totalIncome = 0.0;
     double totalExpense = 0.0;
     final filterAccId = txState.filterAccountId;
 
     for (var tx in filteredTxs) {
+      if (tx.parentId != null) continue;
+      final destId = tx.effectiveDestinationAccountId;
       if (tx.type == 'income') {
         totalIncome += tx.amount;
+      } else if (LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note)) {
+        // Transfers and card payments only count from an account's point of view.
+        if (filterAccId != null) {
+          if (destId == filterAccId) {
+            totalIncome += tx.amount;
+          } else if (tx.accountId == filterAccId) {
+            totalExpense += tx.amount;
+          }
+        }
       } else if (tx.type == 'expense') {
         totalExpense += tx.amount;
-      } else if (tx.type == 'transfer' && filterAccId != null) {
-        final destId = tx.effectiveDestinationAccountId;
-        if (destId == filterAccId) {
-          totalIncome += tx.amount;
-        } else if (tx.accountId == filterAccId) {
-          totalExpense += tx.amount;
-        }
       }
     }
 
@@ -1023,7 +1040,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
             // Ledger List
             Expanded(
-              child: txState.isLoading || _isLoadingCategories
+              child: txState.isLoading && txState.transactions.isEmpty
                   ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
                   : filteredTxs.isEmpty
                       ? Center(
@@ -1045,9 +1062,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         )
                       : ListView.builder(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          itemCount: filteredTxs.length,
+                          itemCount: filteredTxs.length + (upcomingTxs.isEmpty ? 0 : upcomingTxs.length + 1),
                           itemBuilder: (context, index) {
-                            final tx = filteredTxs[index];
+                            if (index == filteredTxs.length) {
+                              return const Padding(
+                                padding: EdgeInsets.fromLTRB(4, 12, 4, 10),
+                                child: Text('UPCOMING (not counted in totals)',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                              );
+                            }
+                            final tx = index < filteredTxs.length
+                                ? filteredTxs[index]
+                                : upcomingTxs[index - filteredTxs.length - 1];
                             
                             // Look up category metadata
                             final cat = _categoryMap[tx.categoryId] ?? {
@@ -1074,6 +1100,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               filterAccountId: txState.filterAccountId,
                               onTap: () {
                                 if (_isSelectionMode) {
+                                  if (tx.id != null && tx.id! < 0) return; // upcoming rows cannot be selected
                                   setState(() {
                                     if (isSelected) {
                                       _selectedTxs.remove(tx);
@@ -1098,6 +1125,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 }
                               },
                               onLongPress: () {
+                                if (tx.id != null && tx.id! < 0) return;
                                 if (!_isSelectionMode) {
                                   setState(() {
                                     _isSelectionMode = true;
@@ -1106,6 +1134,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 }
                               },
                               confirmDismiss: (direction) async {
+                                if (tx.id != null && tx.id! < 0) return false;
                                 final confirmed = await showDialog<bool>(
                                   context: context,
                                   builder: (context) {
@@ -1134,10 +1163,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 return confirmed == true;
                               },
                               onDismissed: (direction) async {
-                                final success = await ref.read(transactionsProvider.notifier).deleteTransaction(tx);
-                                if (success && context.mounted) {
-                                  ScaffoldMessenger.of(context).clearSnackBars();
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                // Capture before awaiting: the list is rebuilt while the delete reloads (#18).
+                                final messenger = ScaffoldMessenger.of(context);
+                                final notifier = ref.read(transactionsProvider.notifier);
+                                if (tx.id != null) setState(() => _dismissedIds.add(tx.id!));
+                                final success = await notifier.deleteTransaction(tx);
+                                if (tx.id != null && mounted) setState(() => _dismissedIds.remove(tx.id!));
+                                if (success) {
+                                  messenger.clearSnackBars();
+                                  messenger.showSnackBar(
                                     SnackBar(
                                       content: Text('Deleted "${tx.title}"'),
                                       backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
@@ -1152,7 +1186,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                         label: 'Undo',
                                         textColor: const Color(0xFFE53935),
                                         onPressed: () async {
-                                          await ref.read(transactionsProvider.notifier).restoreTransaction(tx);
+                                          await notifier.restoreTransaction(tx);
                                         },
                                       ),
                                     ),
@@ -1163,7 +1197,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 10.0),
-                              child: _isSelectionMode
+                              child: _isSelectionMode && !(tx.id != null && tx.id! < 0)
                                   ? Row(
                                       children: [
                                         Checkbox(

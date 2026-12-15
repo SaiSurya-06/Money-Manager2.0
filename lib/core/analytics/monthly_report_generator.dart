@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import '../database/database.dart';
+import '../finance/ledger_rules.dart';
 import '../../models/transaction.dart';
 import '../../providers/analytics_provider.dart';
 import 'ai_analyst.dart';
@@ -80,10 +81,10 @@ class MonthlyReportGenerator {
 
     // 1. Calculate Income, Expense, and Savings
     final List<Map<String, dynamic>> totalsQuery = await db.rawQuery('''
-      SELECT type, SUM(amount) as total
-      FROM transaction_log
-      WHERE strftime('%Y-%m', date) = ?
-      GROUP BY type
+      SELECT r.type, SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.totalRows} r
+      WHERE r.is_internal = 0 AND strftime('%Y-%m', r.date) = ?
+      GROUP BY r.type
     ''', [monthStr]);
 
     double income = 0.0;
@@ -102,7 +103,7 @@ class MonthlyReportGenerator {
     // 2. Fetch Budgets and Category Spendings for this month
     final List<Map<String, dynamic>> budgetsQuery = await db.rawQuery('''
       SELECT b.limit_amount, c.name, c.id as category_id,
-        (SELECT SUM(amount) FROM transaction_log WHERE type = 'expense' AND category_id = c.id AND strftime('%Y-%m', date) = ?) as spent
+        (SELECT SUM(r.amount_minor) / 100.0 FROM ${LedgerRules.categoryRows} r WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = c.id AND strftime('%Y-%m', r.date) = ?) as spent
       FROM budget b
       INNER JOIN category c ON b.category_id = c.id
       WHERE b.month = ?
@@ -163,10 +164,10 @@ class MonthlyReportGenerator {
       final label = DateFormat('MMM').format(target);
 
       final List<Map<String, dynamic>> rowSum = await db.rawQuery('''
-        SELECT type, SUM(amount) as total
-        FROM transaction_log
-        WHERE strftime('%Y-%m', date) = ?
-        GROUP BY type
+        SELECT r.type, SUM(r.amount_minor) / 100.0 as total
+        FROM ${LedgerRules.totalRows} r
+        WHERE r.is_internal = 0 AND strftime('%Y-%m', r.date) = ?
+        GROUP BY r.type
       ''', [targetStr]);
 
       double inc = 0.0;
@@ -181,10 +182,10 @@ class MonthlyReportGenerator {
       history.add(MonthlyComparison(month: label, income: inc, expense: exp));
     }
     final List<Map<String, dynamic>> monthlyCategoryHistory = await db.rawQuery('''
-      SELECT category_id, strftime('%Y-%m', date) as month, SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND strftime('%Y-%m', date) < ?
-      GROUP BY category_id, month
+      SELECT r.category_id, strftime('%Y-%m', r.date) as month, SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND strftime('%Y-%m', r.date) < ?
+      GROUP BY r.category_id, month
     ''', [monthStr]);
 
     final Map<String, List<double>> categoryMonthlyHistories = {};

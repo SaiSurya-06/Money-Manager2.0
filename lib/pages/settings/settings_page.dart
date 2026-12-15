@@ -441,7 +441,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 12),
               _buildBackupSection(context, 'json', 'JSON Database Export (.json)', 'Human-readable portable format.'),
               const SizedBox(height: 12),
-              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Only the transaction log rows.'),
+              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Transactions only. Not included: account types and opening balances, category splits, budgets. Split purchases are saved as one row.'),
               const SizedBox(height: 24),
             ],
           ),
@@ -596,7 +596,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 12),
               _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
               const SizedBox(height: 12),
-              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Re-apply transaction list and update balances.'),
+              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Missing accounts are created as Bank with zero opening balance. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
               TextButton.icon(
                 onPressed: () => _performRestore(context, 'sqlite', 'previous'),
                 icon: const Icon(Icons.undo, size: 16),

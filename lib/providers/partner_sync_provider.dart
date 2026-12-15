@@ -12,6 +12,7 @@ import '../models/transaction.dart';
 import '../core/utils/share_code_encoder.dart';
 import '../core/utils/encryption_service.dart';
 import '../core/database/database.dart';
+import '../core/finance/ledger_rules.dart';
 import 'accounts_provider.dart';
 import 'transactions_provider.dart';
 import 'categories_provider.dart';
@@ -753,12 +754,13 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     final sortedTxs = List<Transaction>.from(transactions)
       ..sort((a, b) => b.date.compareTo(a.date));
 
+    // Shared ledger rules: a split parent is replaced by its parts (same total,
+    // right categories) and a card payment travels as an internal move.
+    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     final sharedTxs = sortedTxs
         .where((tx) {
-          final destination = tx.transferToAccountId ??
-              AppDatabase.parseCreditCardTargetAccountId(tx.note ?? '') ??
-              AppDatabase.parseDestAccountId(tx.note ?? '');
-          return !tx.isPrivate && sharedAccountIds.contains(tx.accountId) &&
+          final destination = tx.effectiveDestinationAccountId;
+          return !splitParents.contains(tx.id) && !tx.isPrivate && sharedAccountIds.contains(tx.accountId) &&
               (destination == null || sharedAccountIds.contains(destination));
         })
         .toList();
@@ -771,7 +773,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
       return {
         't': tx.title,
         'a': tx.amount,
-        'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' ? 'e' : 'f'),
+        'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' && tx.effectiveDestinationAccountId == null ? 'e' : 'f'),
         'd': tx.date.toIso8601String().substring(0, 10),
         'n': tx.note,
         'r': tx.recurrence == 'none' ? 'n' : (tx.recurrence == 'daily' ? 'd' : (tx.recurrence == 'weekly' ? 'w' : (tx.recurrence == 'monthly' ? 'm' : 'y'))),

@@ -3,27 +3,24 @@ import 'dart:math' as math;
 import '../../models/transaction.dart';
 
 class RecurrenceEngine {
-  /// Adjusts a date to avoid weekends and key holidays (New Year's and Christmas)
+  /// Which way to move a non-working day: Saturday back, Sunday forward,
+  /// 1 January forward, 25 December back. 0 means it is a working day.
+  static int _step(DateTime d) {
+    if (d.weekday == DateTime.saturday) return -1;
+    if (d.weekday == DateTime.sunday) return 1;
+    if (d.month == 1 && d.day == 1) return 1;
+    if (d.month == 12 && d.day == 25) return -1;
+    return 0;
+  }
+
+  /// Adjusts a date to avoid weekends and key holidays (New Year's and
+  /// Christmas), always moving one way until a working day is reached (#100).
   static DateTime adjustForWeekendsAndHolidays(DateTime date) {
-    DateTime adjusted = date;
-    if (adjusted.weekday == DateTime.saturday) {
-      adjusted = _calendarDay(adjusted, -1);
-    } else if (adjusted.weekday == DateTime.sunday) {
-      adjusted = _calendarDay(adjusted, 1);
+    final step = _step(date);
+    var adjusted = date;
+    while (step != 0 && _step(adjusted) != 0) {
+      adjusted = _calendarDay(adjusted, step);
     }
-    
-    if (adjusted.month == 1 && adjusted.day == 1) {
-      adjusted = _calendarDay(adjusted, 1);
-    } else if (adjusted.month == 12 && adjusted.day == 25) {
-      adjusted = _calendarDay(adjusted, -1);
-    }
-    
-    if (adjusted.weekday == DateTime.saturday) {
-      adjusted = _calendarDay(adjusted, -1);
-    } else if (adjusted.weekday == DateTime.sunday) {
-      adjusted = _calendarDay(adjusted, 1);
-    }
-    
     return adjusted;
   }
 

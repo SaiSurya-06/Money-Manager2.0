@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/database/database.dart';
 import '../core/database/category_rules.dart';
+import '../core/finance/ledger_rules.dart';
 import '../widgets/common/toast_notification.dart';
 import '../core/database/daos/transaction_dao.dart';
 import '../models/transaction.dart';
@@ -260,9 +261,9 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
             if (limit != null && limit > 0) {
               final monthStr = date.toIso8601String().substring(0, 7);
               final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
-                SELECT SUM(amount) as total
-                FROM transaction_log
-                WHERE type = 'expense' AND category_id = ? AND strftime('%Y-%m', date) = ?
+                SELECT SUM(r.amount_minor) / 100.0 as total
+                FROM ${LedgerRules.categoryRows} r
+                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
               ''', [categoryId, monthStr]);
               final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
               if (currentSpend >= limit) {
@@ -309,6 +310,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     int? transferToAccountId,
     int? subcategoryId,
     bool isBudgetIncluded = true,
+    List<Map<String, dynamic>>? splits,
   }) async {
     if (title.trim().isEmpty) {
       state = state.copyWith(errorMessage: 'Transaction title cannot be empty.');
@@ -347,7 +349,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         isBudgetIncluded: isBudgetIncluded,
       );
 
-      final id = await _transactionDao.insertTransaction(tx);
+      final id = await _transactionDao.insertTransaction(tx, splits: splits);
       await loadTransactions();
       await AppDatabase.queueSyncAction('insert', 'transaction_log', id, tx.copyWith(id: id).toMap());
 
@@ -366,9 +368,9 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
             if (limit != null && limit > 0) {
               final monthStr = date.toIso8601String().substring(0, 7);
               final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
-                SELECT SUM(amount) as total
-                FROM transaction_log
-                WHERE type = 'expense' AND category_id = ? AND strftime('%Y-%m', date) = ?
+                SELECT SUM(r.amount_minor) / 100.0 as total
+                FROM ${LedgerRules.categoryRows} r
+                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
               ''', [categoryId, monthStr]);
               final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
               if (currentSpend >= limit) {
@@ -467,20 +469,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
   Future<bool> bulkEditCategory(List<Transaction> txs, int categoryId) async {
     try {
-      final db = await AppDatabase.instance.database;
-      await db.transaction((txn) async {
-        for (var tx in txs) {
-          // Internal transfers must never receive an income/expense category.
-          if (tx.id != null && tx.type != 'transfer') {
-            await txn.update(
-              'transaction_log',
-              {'category_id': categoryId},
-              where: 'id = ?',
-              whereArgs: [tx.id],
-            );
-          }
-        }
-      });
+      await _transactionDao.bulkChangeCategory(txs, categoryId);
       for (var tx in txs) {
         if (tx.id != null && tx.type != 'transfer') {
           await AppDatabase.queueSyncAction('update', 'transaction_log', tx.id!, tx.copyWith(categoryId: categoryId).toMap());
@@ -494,58 +483,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
   }
 
-  Future<bool> splitTransaction({
-    required int parentTransactionId,
-    required List<Map<String, dynamic>> splits, // each map has categoryId, amount, note/tags
-  }) async {
-    try {
-      final db = await AppDatabase.instance.database;
-      
-      final parentResult = await db.query(
-        'transaction_log',
-        where: 'id = ?',
-        whereArgs: [parentTransactionId],
-      );
-      if (parentResult.isEmpty) return false;
-      
-      final parentTx = Transaction.fromMap(parentResult.first);
-      final List<MapEntry<int, Transaction>> queuedSplits = [];
-      
-      await db.transaction((txn) async {
-        for (var s in splits) {
-          final child = Transaction(
-            accountId: parentTx.accountId,
-            categoryId: s['categoryId'] as int,
-            title: '${parentTx.title} (Split)',
-            amount: s['amount'] as double,
-            type: parentTx.type,
-            date: parentTx.date,
-            note: s['note'] as String? ?? 'Split from "${parentTx.title}".',
-            recurrence: 'none',
-            isPrivate: parentTx.isPrivate,
-            tags: s['tags'] as String? ?? parentTx.tags,
-            parentId: parentTransactionId,
-            createdAt: DateTime.now(),
-          );
-          final childId = await txn.insert('transaction_log', child.toMap());
-          queuedSplits.add(MapEntry(childId, child));
-        }
-      });
-      
-      for (var entry in queuedSplits) {
-        await AppDatabase.queueSyncAction('insert', 'transaction_log', entry.key, entry.value.copyWith(id: entry.key).toMap());
-      }
-      
-      await loadTransactions();
-      _ref.read(accountsProvider.notifier).loadAccounts();
-      return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to split transaction: $e');
-      return false;
-    }
-  }
-
-  Future<bool> updateTransaction(Transaction newTx, Transaction oldTx) async {
+  Future<bool> updateTransaction(Transaction newTx, Transaction oldTx,
+      {List<Map<String, dynamic>>? splits}) async {
     // ── Input validation ──────────────────────────────────────────────────
     if (newTx.title.trim().isEmpty) {
       state = state.copyWith(errorMessage: 'Transaction title cannot be empty.');
@@ -561,7 +500,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
     // ─────────────────────────────────────────────────────────────────────
     try {
-      final updated = await _transactionDao.updateTransaction(newTx, oldTx);
+      final updated = await _transactionDao.updateTransaction(newTx, oldTx, splits: splits);
       if (updated == 0) {
         await loadTransactions();
         state = state.copyWith(errorMessage: 'This transaction no longer exists.');
@@ -579,22 +518,20 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
   }
 
+  /// What [deleteTransaction] removed, so Undo restores it exactly (#16, #4).
+  final Map<int, DeletedEntry> _deleted = {};
+
   Future<bool> deleteTransaction(Transaction tx) async {
     try {
-      List<Transaction> children = [];
-      if (tx.id != null) {
-        children = await getSplitsForParent(tx.id!);
-      }
-
-      final deleted = await _transactionDao.deleteTransaction(tx);
+      final id = tx.id;
+      final entry = id == null ? null : await _transactionDao.deleteCapturing(id);
+      if (entry != null) _deleted[id!] = entry;
       await loadTransactions();
-      
-      if (deleted > 0 && tx.id != null) {
-        await AppDatabase.queueSyncAction('delete', 'transaction_log', tx.id!, {'id': tx.id});
-        for (var child in children) {
-          if (child.id != null) {
-            await AppDatabase.queueSyncAction('delete', 'transaction_log', child.id!, {'id': child.id});
-          }
+
+      if (entry != null) {
+        await AppDatabase.queueSyncAction('delete', 'transaction_log', id!, {'id': id});
+        for (final part in entry.parts) {
+          await AppDatabase.queueSyncAction('delete', 'transaction_log', part['id'] as int, {'id': part['id']});
         }
       }
 
@@ -609,9 +546,15 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
   Future<bool> restoreTransaction(Transaction tx) async {
     try {
-      final id = await _transactionDao.insertTransaction(tx, restoring: true);
+      final entry = tx.id == null ? null : _deleted.remove(tx.id);
+      final id = entry != null
+          ? await _transactionDao.restoreDeleted(entry)
+          : await _transactionDao.insertTransaction(tx, restoring: true);
       await loadTransactions();
       await AppDatabase.queueSyncAction('insert', 'transaction_log', id, tx.copyWith(id: id).toMap());
+      for (final part in entry?.parts ?? const <Map<String, Object?>>[]) {
+        await AppDatabase.queueSyncAction('insert', 'transaction_log', part['id'] as int, Map<String, dynamic>.of(part));
+      }
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
