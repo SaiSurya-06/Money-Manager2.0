@@ -125,27 +125,21 @@ class CategoryRules {
   }
 
   /// The card payment category is identified by this protected flag, not by a
-  /// name the user can edit (#53). Flags an existing one, else creates it.
-  static Future<int> ensureCardPaymentCategory(DatabaseExecutor db) async {
+  /// name the user can edit (#53). Flags the existing one on installs that
+  /// already have it; it never creates one (fresh installs seed it).
+  static Future<void> protectCardPaymentCategory(DatabaseExecutor db) async {
     final rows = await db.query('category',
         columns: ['id', 'is_system', 'is_archived'],
         where: "LOWER(name) = ? AND type = 'expense'",
         whereArgs: [cardPaymentName.toLowerCase()],
         orderBy: 'is_system DESC, id ASC',
         limit: 1);
-    if (rows.isEmpty) {
-      return _ensure(db,
-          name: cardPaymentName,
-          type: 'expense',
-          icon: 'credit_card',
-          color: 'E53935');
-    }
+    if (rows.isEmpty) return;
     final row = rows.single;
     if (row['is_system'] != 1 || row['is_archived'] == 1) {
       await db.update('category', {'is_system': 1, 'is_archived': 0, 'name': cardPaymentName},
           where: 'id = ?', whereArgs: [row['id']]);
     }
-    return row['id'] as int;
   }
 
   /// The user-facing "Other" category by name (ids differ between installs),
@@ -164,10 +158,10 @@ class CategoryRules {
   /// Creates every protected category. Safe to call repeatedly.
   static Future<void> ensureSystemCategories(DatabaseExecutor db) async {
     if (!await _hasSystemColumns(db)) return;
-    await ensureCardPaymentCategory(db);
     await ensureTransferCategory(db);
     await ensureUncategorized(db, 'expense');
     await ensureUncategorized(db, 'income');
+    await protectCardPaymentCategory(db);
   }
 
   /// [preferred] while it still exists, else the protected Uncategorized one.
