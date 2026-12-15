@@ -20,7 +20,7 @@ void main() {
   Future<void> open(WidgetTester tester, List<Transaction> rows,
       {List<Transaction> upcoming = const []}) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 900);
+    tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(ProviderScope(

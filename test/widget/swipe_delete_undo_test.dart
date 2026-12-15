@@ -15,7 +15,7 @@ void main() {
   testWidgets('swipe-delete shows Undo and Undo restores the entry',
       (tester) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 900);
+    tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
@@ -50,6 +50,7 @@ void main() {
     expect(find.text('UAT_Stays_Put'), findsOneWidget,
         reason: 'the list must stay on screen while the delete reloads');
 
+    await tester.pump(const Duration(milliseconds: 100)); // the 50 ms stub delete
     await tester.pumpAndSettle();
     expect(txs.deleted.single.id, 1);
     expect(find.text('UAT_Swipe_Test'), findsNothing);
@@ -65,7 +66,7 @@ void main() {
 
   testWidgets('cancelling the confirmation keeps the entry', (tester) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 900);
+    tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 

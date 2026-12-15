@@ -88,7 +88,7 @@ void main() {
 
     // Select a future date through the picker itself: year list, day, OK.
     final target = now.year + 15;
-    await tester.tap(find.byTooltip('Select year'));
+    await tester.tap(find.text(DateFormat.yMMMM().format(now))); // month-year header opens the year list
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('$target'));
     await tester.tap(find.text('$target'));

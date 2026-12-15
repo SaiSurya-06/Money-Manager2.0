@@ -63,7 +63,7 @@ void main() {
   }
 
   Future<void> submit(WidgetTester tester, String button) async {
-    final b = find.text(button);
+    final b = find.text(button).last; // the title and the button share the words
     await tester.ensureVisible(b);
     await tester.tap(b);
     await tester.pump();
