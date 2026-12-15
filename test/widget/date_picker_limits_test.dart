@@ -90,7 +90,9 @@ void main() {
     final target = now.year + 15;
     await tester.tap(find.text(DateFormat.yMMMM().format(now))); // month-year header opens the year list
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('$target'));
+    await tester.scrollUntilVisible(find.text('$target'), 200,
+        scrollable: find.descendant(
+            of: find.byType(YearPicker), matching: find.byType(Scrollable)));
     await tester.tap(find.text('$target'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('15'));

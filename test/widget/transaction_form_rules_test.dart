@@ -55,6 +55,9 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    // Providers are lazy: make sure this test's notifier exists before it is used.
+    ProviderScope.containerOf(tester.element(find.byType(TransactionForm)))
+        .read(transactionsProvider);
   }
 
   Future<void> enter(WidgetTester tester, String label, String text) async {
