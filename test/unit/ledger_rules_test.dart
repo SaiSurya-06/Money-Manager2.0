@@ -2,6 +2,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
+import 'package:money_manager/core/agent/execution_plan.dart';
+import 'package:money_manager/core/agent/financial_brain.dart';
+import 'package:money_manager/core/agent/metrics_engine.dart';
+import 'package:money_manager/core/agent/retriever.dart';
 import 'package:money_manager/core/analytics/recurrence_engine.dart';
 import 'package:money_manager/core/backup/backup_service.dart';
 import 'package:money_manager/core/database/category_rules.dart';
@@ -243,6 +247,8 @@ void main() {
     final deleted = (await dao.deleteCapturing(last['id'] as int))!;
     expect(await dao.postDueRecurrences(today), isFalse, reason: 'must not repost');
     expect(await one("SELECT COUNT(*) FROM transaction_log WHERE recurrence_template_id = $templateId"), 2);
+    // The deletion corrects the balance and a later load does not move it again.
+    expect((await live())[0], 5000000 - 30000);
     await dao.restoreDeleted(deleted);
     final restored = (await db.query('transaction_log', where: 'id = ?', whereArgs: [last['id']])).single;
     expect(restored['recurrence_template_id'], templateId);
@@ -375,6 +381,59 @@ void main() {
     await expectLater(
         CategoryDao().updateCategory(category.copyWith(name: 'Bills')), throwsException);
     await expectLater(CategoryDao().deleteCategory(cardPaymentCategory), throwsA(anything));
+  });
+
+  test('#53 upgrade: an old database keeps its balances and gains the protected category', () async {
+    // An old build: the category is unflagged and lower-case, and a card payment
+    // exists with only the old note format (no destination column).
+    await db.update('category', {'is_system': 0, 'name': 'credit card payment'},
+        where: 'id = ?', whereArgs: [cardPaymentCategory]);
+    await db.insert('transaction_log', {
+      'account_id': bank, 'category_id': cardPaymentCategory, 'title': 'Old card bill',
+      'amount': 100.0, 'amount_minor': 10000, 'type': 'expense',
+      'date': '2026-12-10T00:00:00.000', 'note': 'Credit Card payment to account ID: $card',
+      'created_at': '2026-12-10T00:00:00.000',
+    });
+    await AppDatabase.instance.recalculateAllBalances(db);
+    final before = await live();
+    expect(before, [5000000 - 10000, 10000, 200050]);
+
+    await CategoryRules.protectCardPaymentCategory(db);
+    final row = (await db.query('category', where: 'id = ?', whereArgs: [cardPaymentCategory])).single;
+    expect((row['is_system'], row['is_archived'], row['name']), (1, 0, 'Credit Card Payment'));
+    expect(CategoryRules.isCardPayment(Category.fromMap(row)), isTrue);
+    expect((await db.query('category', where: "LOWER(name) = 'credit card payment'")).length, 1,
+        reason: 'the existing category is flagged, never duplicated');
+
+    // An old build also let the category be renamed; its payments still credit the card.
+    await db.update('category', {'is_system': 0, 'name': 'Bills'},
+        where: 'id = ?', whereArgs: [cardPaymentCategory]);
+    await AppDatabase.instance.recalculateAllBalances(db);
+    expect(await live(), before, reason: 'stored balances are not moved by the upgrade');
+
+    // A database that never had the category gets none created.
+    await db.delete('category', where: 'id = ?', whereArgs: [cardPaymentCategory]);
+    await CategoryRules.protectCardPaymentCategory(db);
+    expect((await db.query('category', where: "LOWER(name) LIKE '%card payment%'")), isEmpty);
+  });
+
+  test('#10 assistant totals and category shares use the same ledger rules as the screens', () async {
+    await seed();
+    final data = await DatabaseRetriever.retrieve(ExecutionPlan.empty());
+    final context = await MetricsEngine().execute(
+        FinancialContext.initial('totals', ExecutionPlan.empty(), data));
+    final m = context.metrics;
+
+    // Same figures as the SQL ledger rules: 5,210.85 spent, 30,000.00 earned.
+    expect(m['totalExpense'] as double, closeTo(5210.85, 0.001));
+    expect(m['totalIncome'] as double, closeTo(30000.00, 0.001));
+    final shares = (m['categoryShares'] as Map).values.cast<double>();
+    expect(shares.fold<double>(0, (a, b) => a + b), closeTo(5210.85, 0.001),
+        reason: 'category shares use split parts and add up to the total');
+    // Card payments and transfers stay listed for search but are not counted.
+    final titles = data.transactions.map((r) => r['title']).toList();
+    expect(titles, containsAll(['Card bill', 'To cash']));
+    expect(m['transactionCount'], 5); // salary, groceries, weekly shop, phone, gift
   });
 
   test('NEW-002 debt and savings entries use Other, not the id-8 category', () async {
