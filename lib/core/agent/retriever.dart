@@ -1,3 +1,4 @@
+import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
 import 'execution_plan.dart';
@@ -184,8 +185,7 @@ class DatabaseRetriever {
       balances = await db.rawQuery('''
         SELECT name, type, balance FROM account ORDER BY balance DESC
       ''');
-      final totalRow = await db.rawQuery('SELECT SUM(balance) as total FROM account');
-      netWorth = totalRow.isNotEmpty ? (totalRow.first['total'] as num? ?? 0.0).toDouble() : 0.0;
+      netWorth = (await NetWorth.load(db)).minor / 100;
     }
 
     return RetrievedData(

@@ -1,3 +1,6 @@
+import '../core/finance/net_worth.dart';
+import 'debts_provider.dart';
+import 'savings_goals_provider.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrintStack;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -151,23 +154,23 @@ class AnalyticsState {
 List<NetWorthPoint> netWorthSeries({
   required DateTime now,
   required int currentMinor,
-  required Set<int> cardAccountIds,
+  required Set<int> countedAccountIds,
+  required Set<String> neutralNotes,
   required List<Map<String, Object?>> rows,
 }) {
   final changeByDay = <String, int>{};
   for (final row in rows) {
     final type = row['type'] as String;
     final minor = row['amount_minor'] as int;
-    final account = row['account_id'] as int;
-    final to = LedgerRules.destinationOf(
-        type, row['transfer_to_account_id'] as int?, row['note'] as String?);
-    final sourceCounts = !cardAccountIds.contains(account);
+    final note = row['note'] as String?;
+    final to = LedgerRules.destinationOf(type, row['transfer_to_account_id'] as int?, note);
+    final sourceCounts = countedAccountIds.contains(row['account_id'] as int);
     var change = 0;
-    if (LedgerRules.isInternal(type, row['transfer_to_account_id'] as int?, row['note'] as String?)) {
+    if (LedgerRules.isInternal(type, row['transfer_to_account_id'] as int?, note)) {
       if (to == null) continue;
       if (sourceCounts) change -= minor;
-      if (!cardAccountIds.contains(to)) change += minor;
-    } else if (sourceCounts) {
+      if (countedAccountIds.contains(to)) change += minor;
+    } else if (sourceCounts && !neutralNotes.contains(note)) {
       change = type == 'income' ? minor : (type == 'expense' ? -minor : 0);
     }
     final day = (row['date'] as String).substring(0, 10);
@@ -204,10 +207,18 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
     // Reload analytics when accounts or transactions change
     _ref.listen(accountsProvider.select((state) => state.accounts), (_, __) => refreshAnalytics());
     _ref.listen(transactionsProvider, (_, __) => refreshAnalytics());
+    _ref.listen(debtsProvider.select((state) => state.debts), (_, __) => refreshAnalytics());
+    _ref.listen(savingsGoalsProvider.select((state) => state.goals), (_, __) => refreshAnalytics());
     refreshAnalytics();
   }
 
   Timer? _debounceTimer;
+
+  /// The one health score every screen shows (#66), loading it first if needed.
+  Future<double?> loadHealthScore() async {
+    if (!state.hasData) await _executeRefresh();
+    return state.hasData ? state.healthScore : null;
+  }
 
   void refreshAnalytics() {
     if (_debounceTimer?.isActive ?? false) {
@@ -259,14 +270,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       };
 
       // 1. Calculate Summary Cards
-      // A. Total Balance (excluding Credit Cards for Net Worth)
-      final accounts = _ref.read(accountsProvider).accounts;
-      double totalBalance = 0.0;
-      for (var acc in accounts) {
-        if (acc.type != 'Credit Card') {
-          totalBalance += acc.balance;
-        }
-      }
+      // A. Net worth: assets minus liabilities (#66).
+      final netWorth = await NetWorth.load(db);
+      final totalBalance = netWorth.minor / 100;
 
       // B. Monthly Income & Expense & C. Today's Income & Expense & D. Today's Major Spending/Income
       double monthlyIncome = 0.0;
@@ -453,11 +459,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
           whereArgs: [DateTime(now.year, now.month, now.day - 31).toIso8601String().substring(0, 10)]);
       final sortedNetWorth = netWorthSeries(
         now: now,
-        currentMinor: (totalBalance * 100).round(),
-        cardAccountIds: {
-          for (final acc in accounts)
-            if (acc.type == 'Credit Card' && acc.id != null) acc.id!
-        },
+        currentMinor: netWorth.minor,
+        countedAccountIds: {for (final acc in netWorth.accounts) acc.id!},
+        neutralNotes: netWorth.neutralNotes,
         rows: netWorthRows,
       );
 

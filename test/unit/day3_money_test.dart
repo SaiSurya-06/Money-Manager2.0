@@ -1,3 +1,9 @@
+import 'package:money_manager/core/agent/financial_brain.dart' hide FinancialEngine;
+import 'package:money_manager/core/agent/execution_plan.dart';
+import 'package:money_manager/core/agent/retriever.dart';
+import 'package:money_manager/core/agent/score_engine.dart';
+import 'package:money_manager/providers/accounts_provider.dart';
+import 'package:money_manager/providers/savings_goals_provider.dart';
 import 'package:money_manager/core/analytics/monthly_report_generator.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -441,8 +447,10 @@ void main() {
       final points = netWorthSeries(
         now: DateTime(2026, 12, 16, 9),
         currentMinor: 4000000,
-        cardAccountIds: {2},
+        countedAccountIds: {1, 2, 3},
+        neutralNotes: {'Payment towards debt/loan "Car".'},
         rows: [
+          {...row(1, 'expense', 450000, '2026-12-11'), 'note': 'Payment towards debt/loan "Car".'},
           row(1, 'expense', 10000, '2026-12-16'),        // today
           row(1, 'expense', 200050, '2026-12-14', to: 2), // card payment
           row(2, 'expense', 77777, '2026-12-13'),        // card purchase
@@ -455,9 +463,118 @@ void main() {
       expect(at(16), 4000000);
       expect(at(15), 4010000);
       expect(at(14), 4010000);
-      expect(at(13), 4210050);
-      expect(at(10), 4210050);
-      expect(at(9), 3710050);
+      // The card payment on the 14th and the debt payment on the 11th change
+      // nothing; the card purchase on the 13th lowers net worth.
+      expect(at(13), 4010000);
+      expect(at(12), 4087777);
+      expect(at(10), 4087777);
+      expect(at(9), 3587777);
+    });
+
+    test('#66 one INR net worth on every screen, with card debt counted once', () async {
+      await db.delete('account');
+      final wallet = await account('UAT_Bank', 'Bank', 12345678);
+      await account('UAT_Cash', 'Cash', 250057);
+      final uatCard = await account('UAT_Card', 'Credit Card', -1876543);
+      final old = await account('UAT_Old', 'Bank', 999999);
+      await db.update('account', {'is_archived': 1}, where: 'id = ?', whereArgs: [old]);
+      Future<int> debt(String name, String type, int minor) => db.insert('debt_loan', {
+            'name': name, 'type': type, 'balance': minor / 100, 'balance_minor': minor,
+            'original_amount': minor / 100, 'original_amount_minor': minor,
+            'interest_rate': 10.0, 'monthly_payment': 5000.0,
+            'start_date': now.toIso8601String(), 'created_at': now.toIso8601String(),
+          });
+      final loan = await debt('UAT_CarLoan', 'loan', 4500010);
+      // The same card, also tracked on the Debts screen.
+      await debt('uat_card ', 'credit_card', 1876543);
+      final goal = await db.insert('savings_goal', {
+        'name': 'UAT_Goa', 'target_amount': 100000.0,
+        'current_amount': 30000.25, 'current_amount_minor': 3000025,
+        'color': '000000', 'icon': 'x', 'created_at': now.toIso8601String(),
+      });
+
+      // 123456.78 + 2500.57 - 18765.43 (card) + 30000.25 (goal) - 45000.10 (loan)
+      const expected = 9219207;
+
+      final accounts = container.read(accountsProvider.notifier);
+      final debts = container.read(debtsProvider.notifier);
+      final goals = container.read(savingsGoalsProvider.notifier);
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      Future<void> allScreensShow(int minor, String when) async {
+        await accounts.loadAccounts();
+        await debts.loadDebts();
+        await goals.loadGoals();
+        await container.read(transactionsProvider.notifier).loadTransactions();
+        // Dashboard card and Accounts page.
+        expect(container.read(activeNetWorthMinorProvider), minor, reason: when);
+        // Trend analytics.
+        expect((container.read(derivedAnalyticsProvider).totalBalance * 100).round(), minor,
+            reason: when);
+        // Dashboard analytics state and the last point of the Net Worth chart.
+        final analytics = container.read(analyticsProvider.notifier);
+        analytics.refreshAnalytics();
+        await eventually(
+            () =>
+                container.read(analyticsProvider).hasData &&
+                (container.read(analyticsProvider).totalBalance * 100).round() == minor,
+            'analytics: $when');
+        expect((container.read(analyticsProvider).netWorthData.last.amount * 100).round(), minor,
+            reason: when);
+        // Assistant.
+        final fetched = await DatabaseRetriever.retrieve(ExecutionPlan(
+          intent: 'balance', responseType: 'account_balance',
+          requiredTools: const ['account'], requiredStrategies: const [],
+          needsForecast: false, needsDecision: false, needsCoaching: false, confidence: 1,
+        ));
+        expect((fetched.netWorth * 100).round(), minor, reason: when);
+      }
+
+      await allScreensShow(expected, 'as stored');
+
+      await dao.insertTransaction(Transaction(
+        accountId: wallet, categoryId: food, title: 'UAT card bill', amount: 5000,
+        type: 'expense', date: now, transferToAccountId: uatCard,
+        recurrence: 'none', isPrivate: false, createdAt: now,
+      ));
+      await allScreensShow(expected, 'after paying the card');
+
+      await debts.loadDebts();
+      expect(await debts.recordPayment(loan, 5000, wallet), isTrue);
+      await allScreensShow(expected, 'after a loan payment');
+
+      await goals.loadGoals();
+      expect(await goals.addContribution(goalId: goal, fromAccountId: wallet, amount: 2500), isTrue);
+      await allScreensShow(expected, 'after a goal contribution');
+
+      await dao.insertTransaction(Transaction(
+        accountId: uatCard, categoryId: food, title: 'UAT dinner', amount: 1234.56,
+        type: 'expense', date: now, recurrence: 'none', isPrivate: false, createdAt: now,
+      ));
+      await allScreensShow(expected - 123456, 'after a card purchase');
+    });
+
+    test('#66 every screen shows the FinancialHealthCalculator score', () async {
+      await dao.insertTransaction(entry(80000, cat: salary, type: 'income'));
+      await dao.insertTransaction(entry(30000));
+      final analytics = container.read(analyticsProvider.notifier);
+      final score = await analytics.loadHealthScore();
+      expect(score, isNotNull);
+      // Dashboard.
+      expect(container.read(analyticsProvider).healthScore, score);
+      // Trend analytics.
+      expect(container.read(derivedAnalyticsProvider).healthScore, score);
+      // Assistant.
+      final fetched = RetrievedData.empty();
+      final context = await ScoreEngine(healthScore: score).execute(FinancialContext.initial(
+        'health',
+        ExecutionPlan(
+          intent: 'search', responseType: 'financial_review',
+          requiredTools: const [], requiredStrategies: const [],
+          needsForecast: false, needsDecision: false, needsCoaching: false, confidence: 1,
+        ),
+        fetched,
+      ));
+      expect(context.scores.overallScore, score);
     });
 
     test('#20 #68 trend analytics uses this month, whatever month the Money Map shows', () async {

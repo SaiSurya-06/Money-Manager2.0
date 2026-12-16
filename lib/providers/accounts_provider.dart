@@ -1,3 +1,6 @@
+import '../core/finance/net_worth.dart';
+import 'debts_provider.dart';
+import 'savings_goals_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/daos/account_dao.dart';
 import '../models/account.dart';
@@ -206,10 +209,9 @@ final accountsProvider =
 
 /// Current net worth in minor units. Historical chart scope is independent.
 final activeNetWorthMinorProvider = Provider<int>((ref) {
-  final accounts = ref.watch(accountsProvider.select((state) => state.accounts));
-  return accounts.fold(0, (sum, account) {
-    return account.isArchived || account.type == 'Credit Card'
-        ? sum
-        : sum + account.balanceMinorUnits;
-  });
+  return NetWorth(
+    ref.watch(accountsProvider.select((state) => state.accounts)),
+    ref.watch(debtsProvider.select((state) => state.debts)),
+    ref.watch(savingsGoalsProvider.select((state) => state.goals)),
+  ).minor;
 });

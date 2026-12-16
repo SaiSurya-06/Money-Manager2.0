@@ -65,7 +65,7 @@ class ChartsTab extends ConsumerWidget {
     // Construct waterfall steps list
     final List<Map<String, dynamic>> waterfallSteps = [];
     waterfallSteps.add({
-      'label': 'Start Bal.',
+      'label': 'Start NW',
       'amount': startingBalance,
       'runningBalance': startingBalance,
       'isTotal': true,
@@ -94,7 +94,7 @@ class ChartsTab extends ConsumerWidget {
       }
     }
     waterfallSteps.add({
-      'label': 'Ending Bal.',
+      'label': 'Net Worth',
       'amount': totalBalance,
       'runningBalance': totalBalance,
       'isTotal': true,

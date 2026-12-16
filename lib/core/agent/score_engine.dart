@@ -2,6 +2,11 @@ import 'financial_brain.dart';
 import 'analytics_engine.dart';
 
 class ScoreEngine implements FinancialEngine {
+  /// The shared health score (#66). When given it is the overall score.
+  final double? healthScore;
+
+  ScoreEngine({this.healthScore});
+
   @override
   Future<FinancialContext> execute(FinancialContext context) async {
     final metrics = context.metrics;
@@ -50,7 +55,8 @@ class ScoreEngine implements FinancialEngine {
       emergencyScore = (emergencyMonths / 6.0 * 100).clamp(0.0, 100.0);
     }
 
-    final overallScore = (savingsScore + budgetScore + spendingScore + emergencyScore) / 4.0;
+    final overallScore = healthScore ??
+        (savingsScore + budgetScore + spendingScore + emergencyScore) / 4.0;
 
     final scores = FinancialScores(
       savingsScore: savingsScore,

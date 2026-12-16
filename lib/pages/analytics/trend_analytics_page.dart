@@ -22,7 +22,6 @@ import '../../models/category.dart';
 import '../../models/transaction.dart';
 import '../../models/savings_goal.dart';
 import '../../widgets/common/premium_background.dart';
-import '../../core/analytics/ai_analyst.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 
@@ -55,6 +54,8 @@ class DerivedAnalyticsValues {
   final Map<int, Category> categoryMap;
   final Map<int, String> categoryNames;
   final double totalBalance;
+  /// Spendable money: active accounts other than cards. Runway uses this.
+  final double cashBalance;
   final int daysElapsed;
   final int daysRemaining;
   final int daysInMonth;
@@ -80,6 +81,7 @@ class DerivedAnalyticsValues {
     required this.categoryMap,
     required this.categoryNames,
     required this.totalBalance,
+    required this.cashBalance,
     required this.daysElapsed,
     required this.daysRemaining,
     required this.daysInMonth,
@@ -126,7 +128,10 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final thisMonth = ref.watch(currentMonthBudgetsProvider).valueOrNull;
   final budgets = thisMonth?.budgets ?? const <Budget>[];
   final categories = categoriesState.categories;
-  final totalBalance = accountsState.accounts.fold(0.0, (sum, a) => sum + a.balance);
+  final totalBalance = ref.watch(activeNetWorthMinorProvider) / 100;
+  final cashBalance = accountsState.accounts
+      .where((a) => !a.isArchived && a.type != 'Credit Card')
+      .fold(0.0, (sum, a) => sum + a.balance);
 
   final Map<int, Category> categoryMap = {
     for (var cat in categories) cat.id ?? 0: cat
@@ -186,44 +191,15 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     budgetCompliance = (metBudgets / budgets.length) * 100.0;
   }
 
-  // Debt payments
-  double debtPayments = 0.0;
-  for (var tx in thisMonthTxs) {
-    if (tx.type == 'expense') {
-      final catName = categoryNames[tx.categoryId]?.toLowerCase() ?? '';
-      if (catName.contains('debt') ||
-          catName.contains('loan') ||
-          catName.contains('emi') ||
-          catName.contains('credit card payment')) {
-        debtPayments += tx.amount;
-      }
-    }
-  }
-
-  final last6MonthsIncome = analyticsState.monthlyData.map((d) => d.income).toList();
-  if (last6MonthsIncome.isEmpty) {
-    last6MonthsIncome.add(monthlyIncome);
-  }
-
-  final anomalyCount = analyticsState.aiAnomalies.length;
-  final transactionCount = transactions.length;
-
-  final healthScore = FinancialHealthCalculator.calculate(
-    monthlyIncome: monthlyIncome,
-    monthlyExpense: monthlyExpense,
-    budgetCompliance: budgetCompliance,
-    debtPayments: debtPayments,
-    last6MonthsIncome: last6MonthsIncome,
-    anomalyCount: anomalyCount,
-    transactionCount: transactionCount,
-  );
+  // One health score for every screen (#66).
+  final healthScore = analyticsState.healthScore;
 
   final int daysElapsed = now.day;
   final int daysInMonth = DateTime(currentYear, currentMonth + 1, 0).day;
   final int daysRemaining = daysInMonth - daysElapsed;
   final double dailyBurnRate = daysElapsed > 0 ? (monthlyExpense / daysElapsed) : 0.0;
-  final double projectedMonthEndBalance = totalBalance - (dailyBurnRate * daysRemaining);
-  final double runwayDays = dailyBurnRate > 0 ? (totalBalance / dailyBurnRate) : double.infinity;
+  final double projectedMonthEndBalance = cashBalance - (dailyBurnRate * daysRemaining);
+  final double runwayDays = dailyBurnRate > 0 ? (cashBalance / dailyBurnRate) : double.infinity;
 
   // The same figure the Money Map shows for today, so both agree (#68).
   final today = DailySpendingCalculator.calculate(
@@ -295,6 +271,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     categoryMap: categoryMap,
     categoryNames: categoryNames,
     totalBalance: totalBalance,
+    cashBalance: cashBalance,
     daysElapsed: daysElapsed,
     daysRemaining: daysRemaining,
     daysInMonth: daysInMonth,

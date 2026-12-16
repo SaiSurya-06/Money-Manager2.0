@@ -39,7 +39,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final transactions = derivedValues.filteredTransactions;
     final goals = goalsState.goals;
     final categories = categoriesState.categories;
-    final totalBalance = derivedValues.totalBalance;
+    final cashBalance = derivedValues.cashBalance;
     final daysElapsed = derivedValues.daysElapsed;
     final monthlyIncome = derivedValues.monthlyIncome;
     final monthlyExpense = derivedValues.monthlyExpense;
@@ -84,7 +84,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final newExpense = (monthlyExpense - savingsAdjustment).clamp(0.0, double.infinity);
     final newSavingsRate = monthlyIncome > 0 ? ((monthlyIncome - newExpense) / monthlyIncome * 100) : 0.0;
     final newDailyBurn = daysElapsed > 0 ? (newExpense / daysElapsed) : 0.0;
-    final newRunwayDays = newDailyBurn > 0 ? (totalBalance / newDailyBurn) : double.infinity;
+    final newRunwayDays = newDailyBurn > 0 ? (cashBalance / newDailyBurn) : double.infinity;
 
     final isSparseData = transactions.length < 10;
 
@@ -220,8 +220,8 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                       Expanded(
                         child: Text(
                           savingsAdjustment > 0
-                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? totalBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days!'
-                              : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will reduce your runway by ${((dailyBurnRate > 0 ? totalBalance / dailyBurnRate : 0) - (newRunwayDays.isInfinite ? 0.0 : newRunwayDays)).toStringAsFixed(0)} days!',
+                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days!'
+                              : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will reduce your runway by ${((dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0) - (newRunwayDays.isInfinite ? 0.0 : newRunwayDays)).toStringAsFixed(0)} days!',
                           style: TextStyle(
                             color: savingsAdjustment > 0 ? Colors.green : const Color(0xFFE53935), 
                             fontSize: 10, 

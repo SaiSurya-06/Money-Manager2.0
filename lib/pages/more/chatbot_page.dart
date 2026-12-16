@@ -1,3 +1,4 @@
+import '../../providers/analytics_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -243,7 +244,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         engines: [
           MetricsEngine(),
           InsightEngine(),
-          ScoreEngine(),
+          ScoreEngine(healthScore: await ref.read(analyticsProvider.notifier).loadHealthScore()),
         ],
       );
       final initialContext = FinancialContext.initial("dashboard", currentMonthPlan, fetched);
@@ -344,11 +345,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     final fetched = await DatabaseRetriever.retrieve(mergedPlan);
 
     // 3. Orchestrated Engine Pipeline (with Scenario Engine added)
+    final healthScore = await ref.read(analyticsProvider.notifier).loadHealthScore();
     final orchestrator = AgentOrchestrator(
       engines: [
         MetricsEngine(),
         InsightEngine(),
-        ScoreEngine(),
+        ScoreEngine(healthScore: healthScore),
         InvestigationEngine(),
         PredictionEngine(),
         DecisionEngine(),
