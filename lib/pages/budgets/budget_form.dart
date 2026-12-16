@@ -328,7 +328,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                   prefixIcon: Icon(
                     ref.read(authProvider).profile?.preferredCurrency == 'INR'
                         ? Icons.currency_rupee
-                        : Icons.attach_money,
+                        : Icons.payments_outlined,
                   ),
                 ),
                 validator: (val) {

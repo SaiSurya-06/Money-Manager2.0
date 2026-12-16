@@ -147,7 +147,7 @@ class MonthlyReportGenerator {
 
     // Generate anomalies based on the history up to the end of the report month
     final allAnomalies = AiAnalyst.detectAnomalies(
-        priorTransactions, categoryNamesMap, 'USD', DateTime(year, month, 1));
+        priorTransactions, categoryNamesMap, currency, DateTime(year, month, 1));
     // Filter to only anomalies occurring in the report month
     final monthStartStr = '$monthStr-01';
     final monthStart = DateTime.parse(monthStartStr);

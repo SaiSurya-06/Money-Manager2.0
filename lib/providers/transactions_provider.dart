@@ -1,3 +1,4 @@
+import '../core/utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, debugPrint, listEquals;
@@ -1108,7 +1109,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         transactions: exportTxs,
         categoryNames: categoryNames,
         accountNames: accountNames,
-        currency: 'USD',
+        currency: CurrencyFormatter.displayCurrency,
         dateRangeStr: dateRangeStr ?? 'All-Time',
       );
 

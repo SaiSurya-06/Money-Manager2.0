@@ -441,9 +441,12 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
       success = await ref.read(debtsProvider.notifier).updateDebt(updated);
     }
 
-    if (success && mounted) {
+    if (!mounted) return;
+    if (success) {
       ToastNotification.show(context, widget.debt == null ? 'Debt added successfully.' : 'Debt updated.');
       Navigator.pop(context);
+    } else {
+      ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The debt could not be saved.', isError: true);
     }
   }
 

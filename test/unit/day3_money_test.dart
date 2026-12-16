@@ -1,3 +1,5 @@
+import 'package:money_manager/core/analytics/monthly_report_generator.dart';
+import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
@@ -456,6 +458,56 @@ void main() {
       expect(at(13), 4210050);
       expect(at(10), 4210050);
       expect(at(9), 3710050);
+    });
+
+    test('#20 #68 trend analytics uses this month, whatever month the Money Map shows', () async {
+      await budget(food, 3100000);
+      await dao.insertTransaction(entry(1234.56));
+      await dao.insertTransaction(entry(99999, budget: false));
+      final ledger = container.read(transactionsProvider.notifier);
+      await ledger.loadTransactions();
+      final budgets = container.read(budgetsProvider.notifier);
+      await budgets.loadBudgetsForMonth('2001-01');
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      await eventually(
+          () => container.read(currentMonthBudgetsProvider).valueOrNull?.length == 1,
+          'current month budgets');
+
+      final expected = DailySpendingCalculator.calculate(
+        year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
+        transactions: container.read(transactionsProvider).transactions,
+      ).today!.remainingMinor;
+      expect(container.read(budgetsProvider).selectedMonth, '2001-01');
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday,
+          expected < 0 ? 0 : expected / 100);
+    });
+
+    test('#67 the forecast does not move with spending in the unfinished month', () async {
+      for (var back = 1; back <= 4; back++) {
+        await dao.insertTransaction(
+            entry(10000.0 + back, date: DateTime(now.year, now.month - back, 10)));
+      }
+      final notifier = container.read(analyticsProvider.notifier);
+      AnalyticsState state() => container.read(analyticsProvider);
+      await eventually(() => state().hasData, 'first load');
+      final before = state().aiForecast!;
+
+      await dao.insertTransaction(entry(500000));
+      notifier.refreshAnalytics();
+      await eventually(() => state().monthlyExpenses == 500000, 'reload with current month');
+      expect(state().aiForecast!.predictedExpense, before.predictedExpense);
+      expect(state().aiForecast!.categoryForecasts, before.categoryForecasts);
+    });
+
+    test('#64 a report for a past month flags that month, in the report currency', () async {
+      final rows = <Transaction>[
+        for (var week = 0; week < 12; week++)
+          entry(week == 2 ? 9000 : 100, id: week + 1,
+              date: DateTime(2024, 1, 3).add(Duration(days: 7 * week))),
+      ];
+      final report = await MonthlyReportGenerator.generateReportForMonth('2024-01', rows, 'INR');
+      expect(report.anomalies.map((a) => a.amount), [9000]);
+      expect(report.anomalies.single.contextReason, contains('₹'));
     });
 
     test('#29 a failed load is flagged and never published as data', () async {

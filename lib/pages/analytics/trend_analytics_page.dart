@@ -1,3 +1,7 @@
+import '../../core/analytics/daily_budget_calculator.dart';
+import '../../core/analytics/analyzers/budget_analyzer.dart';
+import '../../core/database/daos/budget_dao.dart';
+import '../../models/budget.dart';
 import '../../widgets/common/analytics_load_guard.dart';
 import '../../providers/monthly_budget_summary_provider.dart';
 import 'dart:io';
@@ -82,6 +86,12 @@ class DerivedAnalyticsValues {
   });
 }
 
+/// This month's budgets, whatever month the Money Map is browsing.
+final currentMonthBudgetsProvider = FutureProvider<List<Budget>>((ref) {
+  ref.watch(budgetsProvider.select((s) => s.budgets));
+  return BudgetDao().getBudgetsForMonth(DateTime.now().toIso8601String().substring(0, 7));
+});
+
 final analyticsDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
 final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
@@ -93,7 +103,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final selectedRange = ref.watch(analyticsDateRangeProvider);
 
   final transactions = transactionsState.transactions;
-  final budgets = budgetsState.budgets;
+  final budgets = ref.watch(currentMonthBudgetsProvider).valueOrNull ?? const <Budget>[];
   final categories = categoriesState.categories;
   final totalBalance = accountsState.accounts.fold(0.0, (sum, a) => sum + a.balance);
 
@@ -145,7 +155,9 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   if (budgets.isNotEmpty) {
     int metBudgets = 0;
     for (var b in budgets) {
-      final spent = budgetsState.categorySpendings[b.categoryId] ?? 0.0;
+      final spent = budgetSpentMinor(transactions, b.categoryId,
+              now.toIso8601String().substring(0, 7)) /
+          100;
       if (spent <= b.limitAmount) {
         metBudgets++;
       }
@@ -193,7 +205,15 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double runwayDays = dailyBurnRate > 0 ? (totalBalance / dailyBurnRate) : double.infinity;
 
   // The same figure the Money Map shows for today, so both agree (#68).
-  final today = ref.watch(monthlyBudgetSummaryProvider(null)).today;
+  // With no category budgets the Money Map falls back to the plan's spending share.
+  final today = budgets.isEmpty && budgetsState.selectedMonth == now.toIso8601String().substring(0, 7)
+      ? ref.watch(monthlyBudgetSummaryProvider(null)).today
+      : DailySpendingCalculator.calculate(
+          year: currentYear,
+          month: currentMonth,
+          monthlyBudgetMinor: budgets.fold<int>(0, (sum, b) => sum + b.limitAmountMinor),
+          transactions: transactions,
+        ).today;
   final double safeToSpendToday =
       today == null || today.remainingMinor < 0 ? 0.0 : today.remainingMinor / 100;
 

@@ -1,3 +1,5 @@
+import 'package:money_manager/pages/debts/debts_page.dart';
+import 'package:money_manager/models/debt_loan.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -320,6 +322,53 @@ void main() {
       expect(find.text('Health score 100'), findsOneWidget);
       expect(find.textContaining('Showing the last figures that loaded'), findsOneWidget);
     });
+  });
+
+  group('#61 debt schedule', () {
+    Future<void> show(WidgetTester tester, DebtLoan debt) async {
+      tester.view.physicalSize = const Size(1400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AmortizationScheduleWidget(debt: debt, currency: 'INR'),
+          ),
+        ),
+      ));
+    }
+
+    DebtLoan debt(double payment, DateTime start) => DebtLoan(
+        name: 'UAT_Loan', type: 'loan', balance: 100000, originalAmount: 100000,
+        interestRate: 24, monthlyPayment: payment, startDate: start, createdAt: DateTime.now());
+
+    testWidgets('warns when the payment does not cover the interest', (tester) async {
+      await show(tester, debt(500, DateTime.now()));
+      expect(find.textContaining('does not cover the interest'), findsOneWidget);
+    });
+
+    testWidgets('starts from the start date of a loan that has not begun', (tester) async {
+      final start = DateTime(DateTime.now().year + 3, 5, 10);
+      await show(tester, debt(20000, start));
+      final tile = find.textContaining('Amortization Schedule');
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('Jun ${start.year}'), findsOneWidget);
+    });
+
+    test('a failed debt save is reported', () {
+      final source = File('lib/pages/debts/debts_page.dart').readAsStringSync();
+      expect(source, contains('The debt could not be saved.'));
+    });
+  });
+
+  test('#62 reductions are confirmed before they are applied', () {
+    final source = File('lib/pages/savings/savings_goals_page.dart').readAsStringSync();
+    final ask = source.indexOf("Text('Reduce these budgets?')");
+    final refuse = source.indexOf('if (confirmed != true) return;', ask);
+    final apply = source.indexOf('.applyOptimizations(changes)');
+    expect(ask, greaterThan(0));
+    expect(refuse, inExclusiveRange(ask, apply));
   });
 
   group('#21 controls that did nothing are gone', () {

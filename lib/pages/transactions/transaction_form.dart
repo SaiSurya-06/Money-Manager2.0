@@ -1,3 +1,4 @@
+import '../../core/utils/currency_formatter.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1352,7 +1353,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Sum: \$${allocatedSum.toStringAsFixed(2)} / \$${totalAmount.toStringAsFixed(2)}',
+                            'Sum: ${CurrencyFormatter.symbol}${allocatedSum.toStringAsFixed(2)} / ${CurrencyFormatter.symbol}${totalAmount.toStringAsFixed(2)}',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
@@ -1360,7 +1361,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             ),
                           ),
                           Text(
-                            isMatched ? 'Fully Allocated' : 'Remaining: \$${diff.toStringAsFixed(2)}',
+                            isMatched ? 'Fully Allocated' : 'Remaining: ${CurrencyFormatter.symbol}${diff.toStringAsFixed(2)}',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
