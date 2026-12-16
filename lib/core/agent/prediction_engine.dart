@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
 
 class ForecastResult {
@@ -92,7 +93,7 @@ class PredictionEngine implements FinancialEngine {
         final diff = monthsToTarget - acceleratedMonths;
 
         if (diff > 0.5) {
-          goalAccelerationTips.add("🎯 **Goal Accelerate**: Saving an extra **₹${addedSavings.toStringAsFixed(0)}/month** gets you to your **'$name'** goal **${diff.toStringAsFixed(1)} months** earlier!");
+          goalAccelerationTips.add("🎯 **Goal Accelerate**: Saving an extra **${CurrencyFormatter.symbol}${addedSavings.toStringAsFixed(0)}/month** gets you to your **'$name'** goal **${diff.toStringAsFixed(1)} months** earlier!");
         }
       }
     }

@@ -88,7 +88,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
     
     if (widget.currentLimit != null && widget.currentLimit != limit) {
       final currency = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
-      final currencySymbol = currency == 'INR' ? '₹' : '\$';
+      final currencySymbol = CurrencyFormatter.getSymbol(currency);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -430,7 +430,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                             final amount = hasHistorical
                                 ? _suggestedLimits[_selectedCategoryId]!
                                 : defaultAmount;
-                            final currencySymbol = currency == 'INR' ? '₹' : '\$';
+                            final currencySymbol = CurrencyFormatter.getSymbol(currency);
                             final label = hasHistorical ? 'Suggested limit (historical avg)' : 'Default budget suggestion';
                             return Text(
                               '$label: $currencySymbol${amount.toStringAsFixed(0)} / mo (Tap to apply)',

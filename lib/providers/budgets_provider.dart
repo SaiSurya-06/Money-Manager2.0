@@ -282,17 +282,18 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
 
   Future<int> _getOrCreateTotalBudgetCategoryId() async {
     final db = await AppDatabase.instance.database;
-    final result = await db.query('category', where: 'name = ?', whereArgs: ['Total Budget']);
-    if (result.isNotEmpty) {
-      return result.first['id'] as int;
-    }
-    return await db.insert('category', {
-      'name': 'Total Budget',
-      'icon': 'monetization_on',
-      'color': 'E53935',
-      'is_default': 1,
-      'is_system': 1,
-      'type': 'expense'
+    // One transaction, so overlapping loads cannot each create the row.
+    return db.transaction((txn) async {
+      final result = await txn.query('category', where: 'name = ?', whereArgs: ['Total Budget']);
+      if (result.isNotEmpty) return result.first['id'] as int;
+      return txn.insert('category', {
+        'name': 'Total Budget',
+        'icon': 'monetization_on',
+        'color': 'E53935',
+        'is_default': 1,
+        'is_system': 1,
+        'type': 'expense'
+      });
     });
   }
 

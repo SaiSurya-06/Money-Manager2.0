@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../explainable_value.dart';
 import '../models/monthly_forecast.dart';
@@ -40,9 +41,9 @@ class ForecastService implements Capability<MonthlyForecast> {
     
     final predictedMonthEndSpend = ExplainableValue<double>(
       value: projectedSpend,
-      reason: 'Extrapolated from spending burn rate of ₹${(spentSoFar / elapsedDays).toStringAsFixed(0)}/day over $elapsedDays days.',
+      reason: 'Extrapolated from spending burn rate of ${CurrencyFormatter.symbol}${(spentSoFar / elapsedDays).toStringAsFixed(0)}/day over $elapsedDays days.',
       confidence: spendConfidence,
-      dataUsed: 'Spent: ₹${spentSoFar.toStringAsFixed(0)}, Month Days: $totalDays',
+      dataUsed: 'Spent: ${CurrencyFormatter.symbol}${spentSoFar.toStringAsFixed(0)}, Month Days: $totalDays',
     );
 
     // 2. Income Forecast
@@ -56,9 +57,9 @@ class ForecastService implements Capability<MonthlyForecast> {
     final double projectedEndBalance = balance + (predictedIncome.value - projectedSpend);
     final predictedMonthEndBalance = ExplainableValue<double>(
       value: projectedEndBalance,
-      reason: 'Calculated as cash balance plus predicted net monthly savings (₹${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}).',
+      reason: 'Calculated as cash balance plus predicted net monthly savings (${CurrencyFormatter.symbol}${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}).',
       confidence: predictedIncome.confidence * spendConfidence,
-      dataUsed: 'Cash: ₹${balance.toStringAsFixed(0)}, Net Savings: ₹${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}',
+      dataUsed: 'Cash: ${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}, Net Savings: ${CurrencyFormatter.symbol}${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}',
     );
 
     // 4. Cash Flow Daily coordinates

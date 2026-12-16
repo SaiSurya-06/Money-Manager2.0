@@ -1,3 +1,4 @@
+import '../../../core/utils/currency_formatter.dart';
 import 'package:flutter/material.dart';
 import 'financial_info.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,7 +74,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                       final cat = categories.firstWhere((c) => c.id == b.categoryId, orElse: () => const Category(id: -99, name: 'Unknown', icon: '', color: '', isDefault: false));
                       return DropdownMenuItem<int>(
                         value: b.categoryId,
-                        child: Text('${cat.name} (Max: ₹${b.limitAmount.toStringAsFixed(0)})'),
+                        child: Text('${cat.name} (Max: ${CurrencyFormatter.symbol}${b.limitAmount.toStringAsFixed(0)})'),
                       );
                     }).toList(),
                     onChanged: (val) => setState(() => _sourceCategoryId = val),
@@ -101,10 +102,10 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                     controller: _amountController,
                     keyboardType: TextInputType.number,
                     style: TextStyle(color: textColor),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Reallocation Amount',
-                      prefixText: '₹ ',
-                      border: OutlineInputBorder(),
+                      prefixText: '${CurrencyFormatter.symbol} ',
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -148,10 +149,10 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                     controller: _purchaseController,
                     keyboardType: TextInputType.number,
                     style: TextStyle(color: textColor),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Enter Simulated Purchase Amount',
-                      prefixText: '₹ ',
-                      border: OutlineInputBorder(),
+                      prefixText: '${CurrencyFormatter.symbol} ',
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -186,7 +187,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Remaining Runway Fund:', style: TextStyle(color: textColor.withValues(alpha: 0.6), fontSize: 12)),
-                        Text('₹${intelState.report!.purchase.postPurchaseEmergencyFund.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('${CurrencyFormatter.symbol}${intelState.report!.purchase.postPurchaseEmergencyFund.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                       ],
                     ),
                   ],

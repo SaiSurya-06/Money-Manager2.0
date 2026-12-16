@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/goal_plan.dart';
 
@@ -82,10 +83,10 @@ class GoalPlanner implements Capability<GoalPlan> {
     if (delayedCount > 0) {
       recommendations = '$delayedCount of your savings goals are currently delayed. '
           'To accelerate your timelines, try shifting 10% of your Lifestyle budget to Savings, '
-          'which could add ₹${(netSavings * 0.1).toStringAsFixed(0)}/month to your goal allocations.';
+          'which could add ${CurrencyFormatter.symbol}${(netSavings * 0.1).toStringAsFixed(0)}/month to your goal allocations.';
     } else {
       recommendations = 'All savings goals are on track! Maintain your current net savings rate '
-          'of ₹${netSavings.toStringAsFixed(0)}/month to hit your targets on time.';
+          'of ${CurrencyFormatter.symbol}${netSavings.toStringAsFixed(0)}/month to hit your targets on time.';
     }
 
     final goalPlan = GoalPlan(

@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/money_story.dart';
 
@@ -34,11 +35,11 @@ class StoryGenerator implements Capability<MoneyStory> {
     final double moneyLeft = remaining > 0 ? remaining : 0.0;
 
     // Monthly Story
-    final String monthlyStory = 'Your month began with an inflow of ₹${income.toStringAsFixed(0)}. '
-        'So far, you spent ₹${essentials.toStringAsFixed(0)} on Essential Bills and '
-        '₹${lifestyle.toStringAsFixed(0)} on Daily Living. '
-        'You successfully allocated ₹${savings.toStringAsFixed(0)} to Savings and ₹${investments.toStringAsFixed(0)} to Investments, '
-        'leaving you with ₹${moneyLeft.toStringAsFixed(0)} safe to spend today. '
+    final String monthlyStory = 'Your month began with an inflow of ${CurrencyFormatter.symbol}${income.toStringAsFixed(0)}. '
+        'So far, you spent ${CurrencyFormatter.symbol}${essentials.toStringAsFixed(0)} on Essential Bills and '
+        '${CurrencyFormatter.symbol}${lifestyle.toStringAsFixed(0)} on Daily Living. '
+        'You successfully allocated ${CurrencyFormatter.symbol}${savings.toStringAsFixed(0)} to Savings and ${CurrencyFormatter.symbol}${investments.toStringAsFixed(0)} to Investments, '
+        'leaving you with ${CurrencyFormatter.symbol}${moneyLeft.toStringAsFixed(0)} safe to spend today. '
         'Your overall budget health is evaluated as $rating.';
 
     // Daily Story
@@ -50,7 +51,7 @@ class StoryGenerator implements Capability<MoneyStory> {
     final double todaySpend = todayTxs.where((tx) => tx.type == 'expense').fold(0.0, (sum, tx) => sum + tx.amount);
 
     final String dailyStory = todaySpend > 0
-        ? 'Today you spent ₹${todaySpend.toStringAsFixed(0)} across ${todayTxs.length} transaction logs.'
+        ? 'Today you spent ${CurrencyFormatter.symbol}${todaySpend.toStringAsFixed(0)} across ${todayTxs.length} transaction logs.'
         : 'Nice work! You logged zero expenses today, keeping your spending velocity intact.';
 
     // Weekly Story

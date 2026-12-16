@@ -16,7 +16,7 @@ class BudgetRecoveryIndicator extends StatelessWidget {
   final String currency;
 
   String _format(int minor) => CurrencyFormatter.formatMinorUnits(
-        minor,
+        CurrencyFormatter.fromStored(minor, currency),
         currency,
         locale: currency == 'INR' ? 'en_IN' : null,
       );

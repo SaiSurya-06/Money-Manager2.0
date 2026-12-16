@@ -232,10 +232,10 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   controller: _salaryController,
                   keyboardType: TextInputType.number,
                   style: TextStyle(color: textColor, fontSize: 18),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Monthly Salary / Primary Income',
-                    prefixText: '₹ ',
-                    border: OutlineInputBorder(),
+                    prefixText: '${CurrencyFormatter.symbol} ',
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (val) {
                     final amt = double.tryParse(val) ?? 0.0;
@@ -247,10 +247,10 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   controller: _otherIncomeController,
                   keyboardType: TextInputType.number,
                   style: TextStyle(color: textColor, fontSize: 18),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Other Income (Side hustle, dividends, etc.)',
-                    prefixText: '₹ ',
-                    border: OutlineInputBorder(),
+                    prefixText: '${CurrencyFormatter.symbol} ',
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (val) {
                     final amt = double.tryParse(val) ?? 0.0;
@@ -462,7 +462,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                       textAlign: TextAlign.end,
                       style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
                       decoration: InputDecoration(
-                        prefixText: '₹ ',
+                        prefixText: '${CurrencyFormatter.symbol} ',
                         prefixStyle: TextStyle(color: color.withOpacity(0.7), fontWeight: FontWeight.bold),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
@@ -524,7 +524,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         
         if (state.needsPct > 0)
           _buildCategoryGroupInput(
-            'Essentials (Needs cap: ${CurrencyFormatter.format(needsLimit, 'INR')})',
+            'Essentials (Needs cap: ${CurrencyFormatter.format(needsLimit, CurrencyFormatter.displayCurrency)})',
             'Needs',
             _groupCategories['Needs'] ?? [],
             state,
@@ -533,7 +533,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         
         if (state.wantsPct > 0)
           _buildCategoryGroupInput(
-            'Lifestyle (Wants cap: ${CurrencyFormatter.format(wantsLimit, 'INR')})',
+            'Lifestyle (Wants cap: ${CurrencyFormatter.format(wantsLimit, CurrencyFormatter.displayCurrency)})',
             'Wants',
             _groupCategories['Wants'] ?? [],
             state,
@@ -542,7 +542,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
 
         if (state.savingsPct > 0)
           _buildCategoryGroupInput(
-            'Savings (Savings cap: ${CurrencyFormatter.format(savingsLimit, 'INR')})',
+            'Savings (Savings cap: ${CurrencyFormatter.format(savingsLimit, CurrencyFormatter.displayCurrency)})',
             'Savings',
             _groupCategories['Savings'] ?? [],
             state,
@@ -551,7 +551,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
 
         if (state.investmentsPct > 0)
           _buildCategoryGroupInput(
-            'Investments (Investments cap: ${CurrencyFormatter.format(investmentsLimit, 'INR')})',
+            'Investments (Investments cap: ${CurrencyFormatter.format(investmentsLimit, CurrencyFormatter.displayCurrency)})',
             'Investments',
             _groupCategories['Investments'] ?? [],
             state,
@@ -743,10 +743,10 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
             child: TextField(
               controller: _categoryControllers[item],
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                prefixText: '₹ ',
+              decoration: InputDecoration(
+                prefixText: '${CurrencyFormatter.symbol} ',
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 8),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
               ),
               onChanged: (val) {
                 final valDouble = double.tryParse(val) ?? 0.0;
@@ -990,7 +990,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'AI Suggestion: You still have ₹${leftOver.toStringAsFixed(0)} left over. '
+                    'AI Suggestion: You still have ${CurrencyFormatter.symbol}${leftOver.toStringAsFixed(0)} left over. '
                     'Would you like to allocate it to your Emergency Fund or Mutual Investments?',
                     style: TextStyle(fontSize: 13, color: textColor.withValues(alpha: 0.8)),
                   ),
@@ -1011,7 +1011,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
-          Text(CurrencyFormatter.format(value, 'INR'), style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+          Text(CurrencyFormatter.format(value, CurrencyFormatter.displayCurrency), style: TextStyle(color: color, fontWeight: FontWeight.bold)),
         ],
       ),
     );

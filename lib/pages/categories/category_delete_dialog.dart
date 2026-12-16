@@ -101,7 +101,8 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
       );
     }
 
-    final total = CurrencyFormatter.formatMinorUnits(usage.transactionTotalMinor, widget.currency);
+    final total = CurrencyFormatter.formatMinorUnits(
+        CurrencyFormatter.fromStored(usage.transactionTotalMinor, widget.currency), widget.currency);
     final targets = _targets();
     final canConfirm =
         _action != CategoryDeleteAction.moveToCategory || _targetId != null;

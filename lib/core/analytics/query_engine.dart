@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'models/money_intelligence_report.dart';
 import 'models/financial_insight.dart';
 import 'capability.dart';
@@ -64,7 +65,7 @@ class QueryEngine {
           'success': true,
           'intent': 'safe_spend',
           'value': report.health.score,
-          'text': 'Your Safe to Spend Today is ₹${(report.snapshot.moneyLeft / 14.0).toStringAsFixed(0)}. calculated as Money Left / Days Remaining.',
+          'text': 'Your Safe to Spend Today is ${CurrencyFormatter.symbol}${(report.snapshot.moneyLeft / 14.0).toStringAsFixed(0)}. calculated as Money Left / Days Remaining.',
         };
       }
 
@@ -77,7 +78,7 @@ class QueryEngine {
         return {
           'success': true,
           'intent': 'subscriptions',
-          'text': 'You have subscriptions totalling ₹${report.snapshot.others.toStringAsFixed(0)} this month. $subsStr',
+          'text': 'You have subscriptions totalling ${CurrencyFormatter.symbol}${report.snapshot.others.toStringAsFixed(0)} this month. $subsStr',
         };
       }
 
@@ -88,7 +89,7 @@ class QueryEngine {
             'success': true,
             'intent': 'category_spend',
             'category': catName,
-            'text': 'You spent ₹${_categorySpendIndex[catName]!.toStringAsFixed(0)} on $catName this month.',
+            'text': 'You spent ${CurrencyFormatter.symbol}${_categorySpendIndex[catName]!.toStringAsFixed(0)} on $catName this month.',
           };
         }
       }

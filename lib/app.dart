@@ -1,3 +1,4 @@
+import 'core/utils/currency_formatter.dart';
 import 'dart:async';
 import 'widgets/navigation/dashboard_exit_guard.dart';
 import 'package:flutter/material.dart';
@@ -225,6 +226,8 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
 
   @override
   Widget build(BuildContext context) {
+    CurrencyFormatter.displayCurrency = ref.watch(
+        authProvider.select((s) => s.profile?.preferredCurrency)) ?? 'USD';
     final authState = ref.watch(authProvider);
 
     // Listen to changes to authProvider and notify the router notifier on status change

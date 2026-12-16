@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
 
 class DecisionResult {
@@ -48,7 +49,7 @@ class DecisionEngine implements FinancialEngine {
         decision: DecisionResult(
           isDecisionQuery: true,
           decisionText: "I couldn't identify the price of the item you want to purchase.",
-          recommendationText: "Please ask again specifying the amount (e.g. 'Can I buy a ₹50,000 laptop?').",
+          recommendationText: "Please ask again specifying the amount (e.g. 'Can I buy a ${CurrencyFormatter.symbol}50,000 laptop?').",
           purchaseAmount: 0.0,
         ),
       );
@@ -62,14 +63,14 @@ class DecisionEngine implements FinancialEngine {
     String recommendationText = "";
 
     if (balance >= purchaseAmt + emergencyReserve) {
-      decisionText = "Yes, you can comfortably afford this purchase of ₹${purchaseAmt.toStringAsFixed(0)}.";
-      recommendationText = "Your emergency reserve of 3 months (₹${emergencyReserve.toStringAsFixed(0)}) remains untouched, leaving a surplus of ₹${(balance - purchaseAmt - emergencyReserve).toStringAsFixed(0)}.";
+      decisionText = "Yes, you can comfortably afford this purchase of ${CurrencyFormatter.symbol}${purchaseAmt.toStringAsFixed(0)}.";
+      recommendationText = "Your emergency reserve of 3 months (${CurrencyFormatter.symbol}${emergencyReserve.toStringAsFixed(0)}) remains untouched, leaving a surplus of ${CurrencyFormatter.symbol}${(balance - purchaseAmt - emergencyReserve).toStringAsFixed(0)}.";
     } else if (balance >= purchaseAmt) {
-      decisionText = "Technically yes, you have the cash, but your emergency fund would fall below the safe 3-month boundary (₹${emergencyReserve.toStringAsFixed(0)}).";
-      recommendationText = "Your emergency buffer would drop to ₹${(balance - purchaseAmt).toStringAsFixed(0)}. Recommendation: Wait until you save an additional ₹${(purchaseAmt + emergencyReserve - balance).toStringAsFixed(0)} to maintain financial safety.";
+      decisionText = "Technically yes, you have the cash, but your emergency fund would fall below the safe 3-month boundary (${CurrencyFormatter.symbol}${emergencyReserve.toStringAsFixed(0)}).";
+      recommendationText = "Your emergency buffer would drop to ${CurrencyFormatter.symbol}${(balance - purchaseAmt).toStringAsFixed(0)}. Recommendation: Wait until you save an additional ${CurrencyFormatter.symbol}${(purchaseAmt + emergencyReserve - balance).toStringAsFixed(0)} to maintain financial safety.";
     } else {
-      decisionText = "No, you cannot afford this purchase of ₹${purchaseAmt.toStringAsFixed(0)} right now.";
-      recommendationText = "This purchase exceeds your current net balances by ₹${(purchaseAmt - balance).toStringAsFixed(0)}. Try saving ₹3,000/month to accumulate the funds in ${((purchaseAmt - balance) / 3000.0).ceil()} months.";
+      decisionText = "No, you cannot afford this purchase of ${CurrencyFormatter.symbol}${purchaseAmt.toStringAsFixed(0)} right now.";
+      recommendationText = "This purchase exceeds your current net balances by ${CurrencyFormatter.symbol}${(purchaseAmt - balance).toStringAsFixed(0)}. Try saving ${CurrencyFormatter.symbol}3,000/month to accumulate the funds in ${((purchaseAmt - balance) / 3000.0).ceil()} months.";
     }
 
     final result = DecisionResult(

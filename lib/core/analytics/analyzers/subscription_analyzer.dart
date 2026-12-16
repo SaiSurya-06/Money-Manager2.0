@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 
 class SubscriptionItem {
@@ -105,14 +106,14 @@ class SubscriptionAnalyzer implements Capability<SubscriptionAnalysis> {
         totalSpend += tx.amount;
 
         if (isUnused) {
-          leaks.add('Potential leak: Unused subscription "${tx.title}" of ₹${tx.amount.toStringAsFixed(0)} detected.');
+          leaks.add('Potential leak: Unused subscription "${tx.title}" of ${CurrencyFormatter.symbol}${tx.amount.toStringAsFixed(0)} detected.');
         }
       }
     }
 
     // Add generic warning if total subscription spend is high (>10% of monthly average)
     if (totalSpend > 2000) {
-      leaks.add('Subscription overhead is ₹${totalSpend.toStringAsFixed(0)}/month. Consider auditing active memberships.');
+      leaks.add('Subscription overhead is ${CurrencyFormatter.symbol}${totalSpend.toStringAsFixed(0)}/month. Consider auditing active memberships.');
     }
 
     return SubscriptionAnalysis(

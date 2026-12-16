@@ -1,3 +1,4 @@
+import 'category_delete_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/category.dart';
@@ -133,40 +134,18 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
   }
 
   Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Category'),
-        content: const Text(
-          'Are you sure you want to delete this category? All transactions and budgets under this category will be automatically reassigned to another remaining category.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && widget.category?.id != null && mounted) {
-      final success = await ref.read(categoriesProvider.notifier).deleteCategory(widget.category!.id!);
-      if (success && mounted) {
-        ToastNotification.show(context, 'Category deleted.');
-        Navigator.pop(context, true); // Pop the form sheet
-      } else if (mounted) {
-        final error = ref.read(categoriesProvider).errorMessage ?? 'Deletion failed';
-        ToastNotification.show(context, error, isError: true);
-      }
+    final category = widget.category;
+    if (category?.id == null) return;
+    // The same dialog as the category list, so the message matches the action (#54).
+    final message = await confirmAndDeleteCategory(context, ref, category!);
+    if (!mounted) return;
+    if (message != null) {
+      ToastNotification.show(context, message);
+      Navigator.pop(context, true);
+      return;
     }
+    final error = ref.read(categoriesProvider).errorMessage;
+    if (error != null) ToastNotification.show(context, error, isError: true);
   }
 
   @override

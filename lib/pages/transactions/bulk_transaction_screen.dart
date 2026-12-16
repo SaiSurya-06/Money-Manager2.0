@@ -1,3 +1,4 @@
+import '../../core/utils/currency_formatter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/transaction.dart';
@@ -472,7 +473,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                       decoration: InputDecoration(
                         labelText: 'Amount',
                         labelStyle: const TextStyle(fontSize: 12),
-                        prefixText: '₹ ',
+                        prefixText: '${CurrencyFormatter.symbol} ',
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 8),
                         focusedBorder: UnderlineInputBorder(

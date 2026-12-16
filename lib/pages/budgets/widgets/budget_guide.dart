@@ -1,3 +1,4 @@
+import '../../../core/utils/currency_formatter.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -37,35 +38,35 @@ class BudgetGuide extends StatefulWidget {
 }
 
 class _BudgetGuideState extends State<BudgetGuide> {
-  static const _steps = [
+  static final _steps = [
     (
       'Set planned income',
-      '₹20,000',
+      '${CurrencyFormatter.symbol}20,000',
       'Enter the income you expect during the selected month. Planning income does not create a transaction or change account balances.',
     ),
     (
       'Allocate your income',
-      '₹20,000 allocated',
-      'Assign money to essentials, lifestyle, savings, debt repayments and other commitments. For example, ₹7,000 essentials, ₹4,000 lifestyle, ₹6,000 savings and ₹3,000 debt repayment.',
+      '${CurrencyFormatter.symbol}20,000 allocated',
+      'Assign money to essentials, lifestyle, savings, debt repayments and other commitments. For example, ${CurrencyFormatter.symbol}7,000 essentials, ${CurrencyFormatter.symbol}4,000 lifestyle, ${CurrencyFormatter.symbol}6,000 savings and ${CurrencyFormatter.symbol}3,000 debt repayment.',
     ),
     (
       'Understand your spending budget',
-      '₹11,000 for spending',
+      '${CurrencyFormatter.symbol}11,000 for spending',
       'In this example, essentials and lifestyle make up the spending budget. Savings and debt are separate commitments. An expense counts toward the budget when it is marked eligible.',
     ),
     (
       'Understand the daily allowance',
-      '₹354.84 on day one',
-      'A ₹11,000 budget is split across 31 days. A few days receive one paisa less so the daily amounts add up to exactly ₹11,000.',
+      '${CurrencyFormatter.symbol}354.84 on day one',
+      'A ${CurrencyFormatter.symbol}11,000 budget is split across 31 days. A few days receive one paisa less so the daily amounts add up to exactly ${CurrencyFormatter.symbol}11,000.',
     ),
     (
       'Use daily rollover',
-      '₹550 available tomorrow',
-      'If you spend ₹250 of today’s ₹400, the remaining ₹150 adds to tomorrow’s ₹400 base. Overspending reduces tomorrow’s allowance.',
+      '${CurrencyFormatter.symbol}550 available tomorrow',
+      'If you spend ${CurrencyFormatter.symbol}250 of today’s ${CurrencyFormatter.symbol}400, the remaining ${CurrencyFormatter.symbol}150 adds to tomorrow’s ${CurrencyFormatter.symbol}400 base. Overspending reduces tomorrow’s allowance.',
     ),
     (
       'Start each month independently',
-      '₹0 opening rollover',
+      '${CurrencyFormatter.symbol}0 opening rollover',
       'Daily rollover resets at the start of each month. Previous savings or overspending stay in historical reports. Account balances and ledger records continue as usual.',
     ),
     (

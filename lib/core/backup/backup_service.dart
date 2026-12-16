@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -1074,7 +1075,7 @@ class BackupService {
       final balanceSummaries = accounts.map((acc) {
         final name = acc['name'] as String;
         final balance = (acc['balance'] as num).toDouble();
-        return '$name: ₹$balance';
+        return '$name: ${CurrencyFormatter.symbol}$balance';
       }).toList();
 
       final stageCheckpoint = await stageDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');

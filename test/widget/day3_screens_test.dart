@@ -1,0 +1,376 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/analytics/budget_recovery.dart';
+import 'package:money_manager/core/database/daos/category_dao.dart';
+import 'package:money_manager/core/utils/currency_formatter.dart';
+import 'package:money_manager/models/budget.dart';
+import 'package:money_manager/models/category.dart';
+import 'package:money_manager/pages/budgets/widgets/adjust_tab.dart';
+import 'package:money_manager/pages/budgets/widgets/budget_recovery_indicator.dart';
+import 'package:money_manager/pages/budgets/widgets/plan_tab.dart';
+import 'package:money_manager/pages/budgets/widgets/planning_wizard.dart';
+import 'package:money_manager/pages/categories/category_form.dart';
+import 'package:money_manager/pages/more/more_page.dart';
+import 'package:money_manager/providers/accounts_provider.dart';
+import 'package:money_manager/providers/analytics_provider.dart';
+import 'package:money_manager/providers/auth_provider.dart';
+import 'package:money_manager/providers/budgets_provider.dart';
+import 'package:money_manager/providers/categories_provider.dart';
+import 'package:money_manager/providers/planning_state_provider.dart';
+import 'package:money_manager/providers/transactions_provider.dart';
+import 'package:money_manager/widgets/common/analytics_load_guard.dart';
+
+import 'ledger_widget_support.dart';
+
+class _Budgets extends BudgetsNotifier {
+  _Budgets(super.ref) {
+    state = BudgetsState(
+      budgets: const [
+        Budget(id: 1, categoryId: 1, month: '2026-12', limitAmount: 8000),
+        Budget(id: 2, categoryId: 2, month: '2026-12', limitAmount: 15000),
+      ],
+      categorySpendings: const {},
+      selectedMonth: '2026-12',
+    );
+  }
+
+  String? refuse;
+  final transfers = <List<int>>[];
+
+  @override
+  Future<void> loadBudgetsForMonth(String month) async {}
+
+  @override
+  Future<String?> transferBudget(int fromId, int toId, int amountMinor) async {
+    transfers.add([fromId, toId, amountMinor]);
+    return refuse;
+  }
+}
+
+class _Planning extends PlanningStateNotifier {
+  _Planning(super.ref, PlanningState initial) {
+    state = initial;
+  }
+
+  bool saves = true;
+
+  @override
+  Future<void> loadPlanningMeta() async {}
+
+  @override
+  Future<void> loadWeeklyCheckins() async {}
+
+  @override
+  Future<bool> commitPlanToDatabase() async => saves;
+}
+
+class _Categories extends TestCategories {
+  _Categories(super.ref, super.categories);
+
+  final deleted = <CategoryDeleteAction>[];
+
+  @override
+  Future<CategoryUsage> getUsage(int id) async => const CategoryUsage(
+        transactionCount: 3,
+        transactionTotalMinor: 125000,
+        budgetCount: 1,
+        childCategoryCount: 0,
+        subcategoryReferenceCount: 0,
+        templateCount: 0,
+      );
+}
+
+class _Analytics extends AnalyticsNotifier {
+  _Analytics(super.ref, {required bool hasData}) {
+    state = AnalyticsState(
+      monthlyData: const [],
+      categoryData: const [],
+      netWorthData: const [],
+      hasData: hasData,
+      errorMessage: 'Your figures could not be loaded.',
+    );
+  }
+
+  int retries = 0;
+
+  @override
+  void refreshAnalytics() => retries++;
+}
+
+const _rent = Category(id: 2, name: 'Rent', icon: 'home', color: '#1E88E5', isDefault: true);
+
+void main() {
+  late _Budgets budgets;
+  late _Planning planning;
+  late _Categories categories;
+
+  Future<void> pump(
+    WidgetTester tester,
+    Widget home, {
+    PlanningState? plan,
+    List<Category> cats = const [testFood, _rent],
+  }) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith((ref) => TestAuth()),
+        accountsProvider.overrideWith((ref) => TestAccounts([testBank()])),
+        transactionsProvider.overrideWith((ref) => TestTransactions(ref, const [])),
+        categoriesProvider.overrideWith((ref) => categories = _Categories(ref, cats)),
+        budgetsProvider.overrideWith((ref) => budgets = _Budgets(ref)),
+        planningStateProvider.overrideWith((ref) => planning = _Planning(
+            ref, plan ?? PlanningState(selectedMonth: '2026-12', isCompleted: true))),
+      ],
+      child: MaterialApp(home: home),
+    ));
+    await tester.pump();
+    final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+    container.read(categoriesProvider);
+    container.read(budgetsProvider);
+    container.read(planningStateProvider);
+  }
+
+  group('#19 moving money between budgets', () {
+    Future<void> shift(WidgetTester tester) async {
+      await tester.tap(find.text('From Category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Rent (Max:').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('To Category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Food').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Reallocation Amount'), '1234.56');
+      await tester.pump();
+      await tester.tap(find.text('Confirm Shift'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    testWidgets('sends the exact paise and reports success when saved', (tester) async {
+      await pump(tester, const Scaffold(body: AdjustTab()));
+      await shift(tester);
+      expect(budgets.transfers, [
+        [2, 1, 123456]
+      ]);
+      expect(find.text('Budget reallocated successfully!'), findsOneWidget);
+    });
+
+    testWidgets('shows the reason and no success when not saved', (tester) async {
+      await pump(tester, const Scaffold(body: AdjustTab()));
+      budgets.refuse = 'The budgets could not be saved. Nothing was moved.';
+      await shift(tester);
+      expect(find.text('The budgets could not be saved. Nothing was moved.'), findsOneWidget);
+      expect(find.text('Budget reallocated successfully!'), findsNothing);
+    });
+  });
+
+  group('#22 saving the plan', () {
+    Future<void> save(WidgetTester tester) async {
+      final button = find.text('Save Plan Changes');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    testWidgets('success is shown only when the plan was stored', (tester) async {
+      await pump(tester, const Scaffold(body: PlanTab()));
+      await save(tester);
+      expect(find.text('Plan saved successfully!'), findsOneWidget);
+    });
+
+    testWidgets('a failed save shows an error', (tester) async {
+      await pump(tester, const Scaffold(body: PlanTab()));
+      planning.saves = false;
+      await save(tester);
+      expect(find.textContaining('The plan could not be saved'), findsOneWidget);
+      expect(find.text('Plan saved successfully!'), findsNothing);
+    });
+  });
+
+  testWidgets('#23 a loaded allocation is on the plan screen at first build', (tester) async {
+    await pump(tester, const Scaffold(body: PlanTab()),
+        plan: PlanningState(
+            selectedMonth: '2026-12', isCompleted: true, categoryBudgets: const {'Food': 8123}));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('8123'), findsWidgets);
+  });
+
+  group('#57 planning wizard', () {
+    testWidgets('can be cancelled from the first step', (tester) async {
+      var cancelled = 0;
+      await pump(tester, PlanningWizard(onCompleted: () {}, onCancel: () => cancelled++),
+          plan: PlanningState(selectedMonth: '2026-12'));
+      await tester.tap(find.byTooltip('Cancel planning'));
+      expect(cancelled, 1);
+    });
+
+    testWidgets('lists categories that arrive after the first build', (tester) async {
+      await pump(tester, PlanningWizard(onCompleted: () {}, onCancel: () {}),
+          plan: PlanningState(selectedMonth: '2026-12', currentStep: 3, salary: 80000),
+          cats: const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Rent'), findsNothing);
+      categories.setCategories(const [
+        Category(id: 7, name: 'Rent', icon: 'home', color: '#1E88E5', isDefault: true),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('Rent'), findsWidgets);
+    });
+
+    test('the wizard itself never inserts a category', () {
+      final source = File('lib/pages/budgets/widgets/planning_wizard.dart').readAsStringSync();
+      expect(source, isNot(contains('addCategory(')));
+    });
+  });
+
+  group('#59 Budget Blueprint', () {
+    testWidgets('is in the More grid', (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [authProvider.overrideWith((ref) => TestAuth())],
+        child: const MaterialApp(home: MorePage()),
+      ));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Budget Blueprint'), findsOneWidget);
+    });
+
+    testWidgets('is found by search', (tester) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [authProvider.overrideWith((ref) => TestAuth())],
+        child: const MaterialApp(home: MorePage()),
+      ));
+      await tester.enterText(find.byType(TextField).first, 'blueprint');
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Budget Blueprint'), findsOneWidget);
+    });
+
+    test('its route opens its own screen', () {
+      final source = File('lib/app.dart').readAsStringSync();
+      final route = source.substring(source.indexOf("path: '/budget-blueprint'"));
+      expect(route.substring(0, 200), contains('const BudgetBlueprintPage()'));
+    });
+  });
+
+  testWidgets('#54 deleting from the edit screen offers the real choices', (tester) async {
+    await pump(tester, const Scaffold(body: CategoryForm(category: _rent)));
+    await tester.pumpAndSettle();
+    final delete = find.textContaining('Delete');
+    await tester.ensureVisible(delete.last);
+    await tester.pumpAndSettle();
+    await tester.tap(delete.last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('automatically reassigned'), findsNothing);
+    expect(find.textContaining('Archive'), findsWidgets);
+  });
+
+  group('#29 load failure', () {
+    Future<void> show(WidgetTester tester, {required bool hasData}) => tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              accountsProvider.overrideWith((ref) => TestAccounts(const [])),
+              transactionsProvider.overrideWith((ref) => TestTransactions(ref, const [])),
+              analyticsProvider.overrideWith((ref) => _Analytics(ref, hasData: hasData)),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: AnalyticsLoadGuard(child: Text('Health score 100'))),
+            ),
+          ),
+        );
+
+    testWidgets('before anything loaded, no figures or score are shown', (tester) async {
+      await show(tester, hasData: false);
+      expect(find.text('Health score 100'), findsNothing);
+      expect(find.text('Your figures could not be loaded.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+    });
+
+    testWidgets('after a good load, the last figures stay with a notice', (tester) async {
+      await show(tester, hasData: true);
+      expect(find.text('Health score 100'), findsOneWidget);
+      expect(find.textContaining('Showing the last figures that loaded'), findsOneWidget);
+    });
+  });
+
+  group('#21 controls that did nothing are gone', () {
+    for (final (path, text) in [
+      ('lib/pages/analytics/analytics_advanced_page.dart', 'Set Alert'),
+      ('lib/pages/analytics/widgets/overview_tab.dart', 'Alert Reminder Created'),
+      ('lib/pages/analytics/widgets/monthly_reports_tab.dart', 'Report Alert Reminder Created'),
+      ('lib/pages/budgets/widgets/adjust_tab.dart', 'Apply Suggestion'),
+      ('lib/pages/budgets/widgets/review_tab.dart', 'When August starts'),
+    ]) {
+      test(text, () => expect(File(path).readAsStringSync(), isNot(contains(text))));
+    }
+  });
+
+  test('#56 budget exports use the profile currency and keep a live messenger', () {
+    final source = File('lib/pages/budgets/widgets/track_tab.dart').readAsStringSync();
+    expect(source, isNot(contains("currency: 'INR'")));
+    expect(RegExp(r'final messenger = ScaffoldMessenger\.of\(this\.context\);\s+Navigator\.pop')
+        .allMatches(source), hasLength(2));
+  });
+
+  group('#44 amounts in text follow the profile currency', () {
+    tearDown(() => CurrencyFormatter.displayCurrency = 'USD');
+
+    test('the symbol changes with the currency', () {
+      CurrencyFormatter.displayCurrency = 'USD';
+      expect(CurrencyFormatter.symbol, r'$');
+      CurrencyFormatter.displayCurrency = 'INR';
+      expect(CurrencyFormatter.symbol, '₹');
+    });
+
+    test('no screen or message builder writes a fixed rupee sign', () {
+      final offenders = <String>[];
+      for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+        final path = file.path.replaceAll('\\', '/');
+        if (!path.endsWith('.dart') ||
+            path.endsWith('.g.dart') ||
+            path.endsWith('.freezed.dart') ||
+            path.endsWith('/currency_formatter.dart') ||
+            path.endsWith('/money.dart') ||
+            path.endsWith('/pdf_report_helper.dart')) {
+          continue;
+        }
+        for (final line in file.readAsLinesSync()) {
+          // Input parsers may still recognise a typed rupee sign.
+          if (line.contains('₹') && !line.contains(r'(?:')) offenders.add('$path: $line');
+        }
+      }
+      expect(offenders, isEmpty);
+    });
+  });
+
+  group('#52 stored hundredths in zero-decimal currencies', () {
+    test('conversion to each currency', () {
+      expect(CurrencyFormatter.fromStored(130000, 'JPY'), 1300);
+      expect(CurrencyFormatter.fromStored(130000, 'KRW'), 1300);
+      expect(CurrencyFormatter.fromStored(130000, 'INR'), 130000);
+      expect(CurrencyFormatter.fromStored(130000, 'KWD'), 1300000);
+    });
+
+    testWidgets('budget recovery shows 1,300 yen, not 130,000', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: BudgetRecoveryIndicator(
+            currency: 'JPY',
+            projection: BudgetRecoveryProjection(overspentMinor: 130000, daysToRecover: 4),
+          ),
+        ),
+      ));
+      expect(find.textContaining('1,300'), findsWidgets);
+      expect(find.textContaining('130,000'), findsNothing);
+    });
+  });
+}

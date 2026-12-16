@@ -1,3 +1,4 @@
+import 'package:money_manager/core/utils/currency_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/agent/execution_plan.dart';
 import 'package:money_manager/core/agent/retriever.dart';
@@ -11,6 +12,8 @@ import 'package:money_manager/core/agent/planner.dart';
 import 'package:money_manager/core/agent/ui_adapter.dart';
 
 void main() {
+  // These assertions are written in rupees (#44).
+  setUp(() => CurrencyFormatter.displayCurrency = 'INR');
   group('ExecutionPlan Rich Schema Tests', () {
     test('Serialization and Deserialization matches correctly', () {
       final plan = ExecutionPlan(
@@ -148,7 +151,7 @@ void main() {
           {'title': 'Swiggy', 'amount': 4500.0, 'type': 'expense', 'date': '2026-07-06', 'category': 'Food', 'category_id': 1},
         ],
         budgets: [
-          {'limit_amount': 4000.0, 'name': 'Food', 'category_id': 1},
+          {'limit_amount': 4000.0, 'name': 'Food', 'category_id': 1, 'spent': 4500.0},
         ],
         goals: [
           {'name': 'Trip', 'target_amount': 50000.0, 'current_amount': 10000.0},

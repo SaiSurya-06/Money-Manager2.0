@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import 'package:intl/intl.dart';
 import '../capability.dart';
 import '../explainable_value.dart';
@@ -44,7 +45,7 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
           value: 'Achieved',
           reason: 'Target already reached!',
           confidence: 1.0,
-          dataUsed: 'Target: ₹${goal.targetAmount}, Current: ₹${goal.currentAmount}',
+          dataUsed: 'Target: ${CurrencyFormatter.symbol}${goal.targetAmount}, Current: ${CurrencyFormatter.symbol}${goal.currentAmount}',
         );
         continue;
       }
@@ -59,7 +60,7 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
       final projectedDate = now.add(Duration(days: daysNeeded));
       final dateStr = DateFormat('MMM yyyy').format(projectedDate);
 
-      String reason = 'Based on current net savings rate of ₹${shareOfSavings.toStringAsFixed(0)}/month allocated to this goal.';
+      String reason = 'Based on current net savings rate of ${CurrencyFormatter.symbol}${shareOfSavings.toStringAsFixed(0)}/month allocated to this goal.';
       double confidence = 0.85;
 
       if (monthsNeeded > 12) {
@@ -71,7 +72,7 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
         value: dateStr,
         reason: reason,
         confidence: confidence,
-        dataUsed: 'Remaining: ₹${remaining.toStringAsFixed(0)}, Share: ₹${shareOfSavings.toStringAsFixed(0)}/mo',
+        dataUsed: 'Remaining: ${CurrencyFormatter.symbol}${remaining.toStringAsFixed(0)}, Share: ${CurrencyFormatter.symbol}${shareOfSavings.toStringAsFixed(0)}/mo',
       );
     }
 

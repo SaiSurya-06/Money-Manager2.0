@@ -57,7 +57,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                           const FinancialLabel(FinancialMetric.plannedIncome),
                           const SizedBox(height: 4),
                            Text(
-                            CurrencyFormatter.format(totalIncome, 'INR'),
+                            CurrencyFormatter.format(totalIncome, CurrencyFormatter.displayCurrency),
                             style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: textColor),
                           ),
                         ],
@@ -269,10 +269,10 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                       child: TextField(
                         controller: _controllers[item.name],
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          prefixText: '₹ ',
+                        decoration: InputDecoration(
+                          prefixText: '${CurrencyFormatter.symbol} ',
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
                         ),
                         onChanged: (val) {
                           final valDouble = double.tryParse(val) ?? 0.0;

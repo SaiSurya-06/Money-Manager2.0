@@ -675,7 +675,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  "₹${total.toStringAsFixed(0)}",
+                  "${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}",
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 32,
@@ -709,7 +709,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           ),
                         ),
                         Text(
-                          "₹${balance.toStringAsFixed(0)}",
+                          "${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}",
                           style: TextStyle(
                             fontFamily: 'Inter',
                             fontSize: 13,
@@ -732,7 +732,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
                     ),
                     Text(
-                      "₹${buffer.toStringAsFixed(0)}",
+                      "${CurrencyFormatter.symbol}${buffer.toStringAsFixed(0)}",
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -815,7 +815,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             ),
                           ),
                           Text(
-                            "${type == 'income' ? '+' : '-'}₹${amount.toStringAsFixed(0)}",
+                            "${type == 'income' ? '+' : '-'}${CurrencyFormatter.symbol}${amount.toStringAsFixed(0)}",
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -865,7 +865,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Money In", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("₹${income.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.tealAccent)),
+                          Text("${CurrencyFormatter.symbol}${income.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.tealAccent)),
                         ],
                       ),
                     ),
@@ -875,7 +875,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Outflow", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("₹${expense.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.orangeAccent)),
+                          Text("${CurrencyFormatter.symbol}${expense.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.orangeAccent)),
                         ],
                       ),
                     ),
@@ -885,7 +885,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Money Saved", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("₹${savings.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
+                          Text("${CurrencyFormatter.symbol}${savings.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
                         ],
                       ),
                     ),
@@ -953,7 +953,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                "₹${spent.toStringAsFixed(0)} / ₹${limit.toStringAsFixed(0)}",
+                                "${CurrencyFormatter.symbol}${spent.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${limit.toStringAsFixed(0)}",
                                 style: const TextStyle(fontSize: 10, color: Colors.grey),
                               ),
                             ],
@@ -1042,7 +1042,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                     ),
                     Text(
-                      "₹${amount.toStringAsFixed(0)}",
+                      "${CurrencyFormatter.symbol}${amount.toStringAsFixed(0)}",
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.tealAccent),
                     ),
                   ],
@@ -1086,7 +1086,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 const Text("⚖️ Period Comparison Summary", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
                 Text(
-                  "Expenses increased by +₹${abs.toStringAsFixed(0)} (${pct.toStringAsFixed(1)}%) compared to comparison month.",
+                  "Expenses increased by +${CurrencyFormatter.symbol}${abs.toStringAsFixed(0)} (${pct.toStringAsFixed(1)}%) compared to comparison month.",
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                 ),
                 if (causes.isNotEmpty) ...[
@@ -1134,7 +1134,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("₹${spent.toStringAsFixed(0)} / ₹${limit.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              Text("${CurrencyFormatter.symbol}${spent.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${limit.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -1183,7 +1183,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("₹${current.toStringAsFixed(0)} / ₹${target.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              Text("${CurrencyFormatter.symbol}${current.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${target.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -1225,7 +1225,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isAffordable ? "Comfortably Affordable (₹${price.toStringAsFixed(0)})" : "Budget Risk Detected (₹${price.toStringAsFixed(0)})",
+                      isAffordable ? "Comfortably Affordable (${CurrencyFormatter.symbol}${price.toStringAsFixed(0)})" : "Budget Risk Detected (${CurrencyFormatter.symbol}${price.toStringAsFixed(0)})",
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                     ),
                   ],

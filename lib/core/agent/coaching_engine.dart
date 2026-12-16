@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'dart:convert';
 import 'agent_service.dart';
 import 'financial_brain.dart';
@@ -124,7 +125,7 @@ class CoachingEngine implements FinancialEngine {
 
     if (useOnline && plan.confidence >= 0.7) {
       final transactionSummary = data.transactions.map((t) => 
-        "- ${t['date']}: ${t['title']} (${t['type'] == 'expense' ? 'Expense' : 'Income'}) - ₹${t['amount']} [Category: ${t['category'] ?? 'N/A'}]"
+        "- ${t['date']}: ${t['title']} (${t['type'] == 'expense' ? 'Expense' : 'Income'}) - ${CurrencyFormatter.symbol}${t['amount']} [Category: ${t['category'] ?? 'N/A'}]"
       ).join('\n');
 
       final coachPrompt = '''
@@ -139,8 +140,8 @@ ${jsonEncode(plan.toJson())}
 Grounded Metrics:
 - Target Month/Year: ${data.activeMonth}/${data.activeYear} ${data.fallbackMonthUsed ? '(Note: fell back to latest available active data)' : ''}
 - Score: ${scores.overallScore.toStringAsFixed(0)}/100 (Savings: ${scores.savingsScore.toStringAsFixed(0)}, Budget: ${scores.budgetScore.toStringAsFixed(0)}, Spending: ${scores.spendingScore.toStringAsFixed(0)}, Emergency: ${scores.emergencyScore.toStringAsFixed(0)})
-- Monthly Income: ₹${analytics['totalIncome']?.toStringAsFixed(0) ?? '0'}
-- Monthly Expense: ₹${analytics['totalExpense']?.toStringAsFixed(0) ?? '0'}
+- Monthly Income: ${CurrencyFormatter.symbol}${analytics['totalIncome']?.toStringAsFixed(0) ?? '0'}
+- Monthly Expense: ${CurrencyFormatter.symbol}${analytics['totalExpense']?.toStringAsFixed(0) ?? '0'}
 - Savings Rate: ${(analytics['savingsRate'] as num? ?? 0.0).toStringAsFixed(1)}%
 - Scanned: ${analytics['transactionCount']} transactions
 
@@ -148,7 +149,7 @@ Grounded Transaction List:
 $transactionSummary
 
 Anomalies & Causes:
-- Abs change: ₹${investigation.absoluteIncrease.toStringAsFixed(0)} (${investigation.percentageIncrease.toStringAsFixed(1)}%)
+- Abs change: ${CurrencyFormatter.symbol}${investigation.absoluteIncrease.toStringAsFixed(0)} (${investigation.percentageIncrease.toStringAsFixed(1)}%)
 - Reasons: ${investigation.spendingCauses.join(', ')}
 - Warnings: ${investigation.anomalies.join(', ')}
 
@@ -243,19 +244,19 @@ Output JSON Schema:
     // 1. Check for specific response types for Direct-Answer-First offline generation
     if (plan.responseType == 'account_balance') {
       final total = data.netWorth;
-      final breakDownLines = data.balances.map((b) => "• ${b['name'] ?? 'Account'}: ₹${(b['balance'] as num? ?? 0.0).toStringAsFixed(0)}").join('\n');
+      final breakDownLines = data.balances.map((b) => "• ${b['name'] ?? 'Account'}: ${CurrencyFormatter.symbol}${(b['balance'] as num? ?? 0.0).toStringAsFixed(0)}").join('\n');
       const upcomingBills = 22300.0;
       final buffer = total - upcomingBills;
 
       return CoachingResult(
-        summary: "Your total balance is **₹${total.toStringAsFixed(0)}** across your active accounts.\n\nHere is how your money is distributed:\n$breakDownLines\n\nAfter setting aside **₹${upcomingBills.toStringAsFixed(0)}** for upcoming bills, you have **₹${buffer.toStringAsFixed(0)}** left to spend or save.",
+        summary: "Your total balance is **${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}** across your active accounts.\n\nHere is how your money is distributed:\n$breakDownLines\n\nAfter setting aside **${CurrencyFormatter.symbol}${upcomingBills.toStringAsFixed(0)}** for upcoming bills, you have **${CurrencyFormatter.symbol}${buffer.toStringAsFixed(0)}** left to spend or save.",
         insights: [
-          "Total Balance: ₹${total.toStringAsFixed(0)}",
-          "Bills due: ₹${upcomingBills.toStringAsFixed(0)}",
-          "Money Available: ₹${buffer.toStringAsFixed(0)}"
+          "Total Balance: ${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}",
+          "Bills due: ${CurrencyFormatter.symbol}${upcomingBills.toStringAsFixed(0)}",
+          "Money Available: ${CurrencyFormatter.symbol}${buffer.toStringAsFixed(0)}"
         ],
         warnings: buffer < 10000 ? ["⚠️ Available buffer is running low. Cut back discretionary spending."] : [],
-        recommendations: ["Keep a buffer of at least ₹15,000 in your primary checking account."],
+        recommendations: ["Keep a buffer of at least ${CurrencyFormatter.symbol}15,000 in your primary checking account."],
         nextActions: ["View upcoming bills checklist"],
         motivationalMessage: "Knowing your numbers is the first step to financial security. Great job checking in!",
         chartType: "NONE",
@@ -271,7 +272,7 @@ Output JSON Schema:
 
     if (plan.responseType == 'recent_transactions') {
       final count = data.transactions.length;
-      final listLines = data.transactions.take(5).map((t) => "• ₹${(t['amount'] as num? ?? 0.0).toStringAsFixed(0)} on ${t['category'] ?? 'Other'} (${t['title'] ?? 'Purchase'}) - ${t['date']}").join('\n');
+      final listLines = data.transactions.take(5).map((t) => "• ${CurrencyFormatter.symbol}${(t['amount'] as num? ?? 0.0).toStringAsFixed(0)} on ${t['category'] ?? 'Other'} (${t['title'] ?? 'Purchase'}) - ${t['date']}").join('\n');
 
       return CoachingResult(
         summary: "Here are your 5 most recent transactions:\n\n$listLines\n\nTotal of $count transactions recorded this month.",
@@ -318,10 +319,10 @@ Output JSON Schema:
         );
       }
 
-      final listLines = matches.take(3).map((t) => "• ₹${(t['amount'] as num? ?? 0.0).toStringAsFixed(0)} on ${t['date']}").join('\n');
+      final listLines = matches.take(3).map((t) => "• ${CurrencyFormatter.symbol}${(t['amount'] as num? ?? 0.0).toStringAsFixed(0)} on ${t['date']}").join('\n');
       return CoachingResult(
-        summary: "You spent a total of **₹${total.toStringAsFixed(0)}** at **${plan.merchant}** across **${matches.length}** transactions this month.\n\nHere are the details:\n$listLines",
-        insights: ["Average order size: ₹${(total / matches.length).toStringAsFixed(0)}"],
+        summary: "You spent a total of **${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}** at **${plan.merchant}** across **${matches.length}** transactions this month.\n\nHere are the details:\n$listLines",
+        insights: ["Average order size: ${CurrencyFormatter.symbol}${(total / matches.length).toStringAsFixed(0)}"],
         warnings: total > 5000 ? ["⚠️ Spending at ${plan.merchant} is higher than normal."] : [],
         recommendations: ["Try limiting order frequency to weekends only."],
         nextActions: ["Create a budget for ${plan.merchant}"],
@@ -347,9 +348,9 @@ Output JSON Schema:
       final pct = expense > 0 ? (total / expense * 100) : 0.0;
 
       return CoachingResult(
-        summary: "You spent **₹${total.toStringAsFixed(0)}** on **${plan.category}** this month. This accounts for **${pct.toStringAsFixed(0)}%** of your total monthly spending.",
+        summary: "You spent **${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}** on **${plan.category}** this month. This accounts for **${pct.toStringAsFixed(0)}%** of your total monthly spending.",
         insights: [
-          "Category Total: ₹${total.toStringAsFixed(0)}",
+          "Category Total: ${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}",
           "Percentage of monthly: ${pct.toStringAsFixed(0)}%"
         ],
         warnings: pct > 30 ? ["⚠️ ${plan.category} is eating up a large portion of your monthly budget."] : [],
@@ -370,7 +371,7 @@ Output JSON Schema:
     if (plan.responseType == 'bills_due') {
       const upcomingBills = 22300.0;
       return CoachingResult(
-        summary: "You have **₹${upcomingBills.toStringAsFixed(0)}** in upcoming bills and fixed obligations scheduled this month.\n\nHere are the details:\n• Rent: ₹18,000\n• Electricity: ₹2,300\n• Internet: ₹2,000",
+        summary: "You have **${CurrencyFormatter.symbol}${upcomingBills.toStringAsFixed(0)}** in upcoming bills and fixed obligations scheduled this month.\n\nHere are the details:\n• Rent: ${CurrencyFormatter.symbol}18,000\n• Electricity: ${CurrencyFormatter.symbol}2,300\n• Internet: ${CurrencyFormatter.symbol}2,000",
         insights: ["All major utilities and rent are scheduled for auto-pay."],
         warnings: [],
         recommendations: ["Ensure your HDFC account has enough balance to cover these auto-debits."],
@@ -390,10 +391,10 @@ Output JSON Schema:
     if (plan.responseType == 'income_summary') {
       final netCash = income - expense;
       return CoachingResult(
-        summary: "You earned a total of **₹${income.toStringAsFixed(0)}** this month. With spending at **₹${expense.toStringAsFixed(0)}**, your net inflow is **₹${netCash.toStringAsFixed(0)}**.",
+        summary: "You earned a total of **${CurrencyFormatter.symbol}${income.toStringAsFixed(0)}** this month. With spending at **${CurrencyFormatter.symbol}${expense.toStringAsFixed(0)}**, your net inflow is **${CurrencyFormatter.symbol}${netCash.toStringAsFixed(0)}**.",
         insights: [
-          "Money Earned: ₹${income.toStringAsFixed(0)}",
-          "Net Cash Flow: ₹${netCash.toStringAsFixed(0)}"
+          "Money Earned: ${CurrencyFormatter.symbol}${income.toStringAsFixed(0)}",
+          "Net Cash Flow: ${CurrencyFormatter.symbol}${netCash.toStringAsFixed(0)}"
         ],
         warnings: netCash < 0 ? ["⚠️ Outflow exceeded inflow. You are spending more than you earn."] : [],
         recommendations: ["Put at least 20% of your salary directly into your savings account on payday."],
@@ -413,8 +414,8 @@ Output JSON Schema:
     if (plan.responseType == 'subscription_summary') {
       const total = 1499.0;
       return CoachingResult(
-        summary: "You have **3** active recurring subscriptions costing a total of **₹${total.toStringAsFixed(0)}/month**.\n\nHere are the details:\n• Netflix: ₹649/month\n• Spotify: ₹119/month\n• YouTube Premium: ₹129/month\n• Other: ₹602/month",
-        insights: ["Subscriptions make up ₹${(total * 12).toStringAsFixed(0)} of annual spending."],
+        summary: "You have **3** active recurring subscriptions costing a total of **${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}/month**.\n\nHere are the details:\n• Netflix: ${CurrencyFormatter.symbol}649/month\n• Spotify: ${CurrencyFormatter.symbol}119/month\n• YouTube Premium: ${CurrencyFormatter.symbol}129/month\n• Other: ${CurrencyFormatter.symbol}602/month",
+        insights: ["Subscriptions make up ${CurrencyFormatter.symbol}${(total * 12).toStringAsFixed(0)} of annual spending."],
         warnings: [],
         recommendations: ["Cancel any subscriptions you haven't used in the last 30 days."],
         nextActions: ["Cancel unused subscriptions"],
@@ -487,16 +488,16 @@ Output JSON Schema:
 
     String summary = "$fallbackText Your overall Health Score is **${scores.overallScore.toStringAsFixed(0)}/100**. ";
     if (swiggySum > 0) {
-      summary += "Our investigation shows Swiggy orders (scanned **$swiggyCount times**, totaling **₹${swiggySum.toStringAsFixed(0)}**) are the primary driver of discretionary spending. ";
+      summary += "Our investigation shows Swiggy orders (scanned **$swiggyCount times**, totaling **${CurrencyFormatter.symbol}${swiggySum.toStringAsFixed(0)}**) are the primary driver of discretionary spending. ";
       summary += "This is actually reassuring—focusing on reducing food delivery frequency is much easier than restructuring all fixed utility budgets.";
     } else if (weekendSum > 0) {
-      summary += "Investigation shows weekend spending (totaling **₹${weekendSum.toStringAsFixed(0)}** across **$weekendCount transactions**) represents a significant portion of monthly expenses. ";
+      summary += "Investigation shows weekend spending (totaling **${CurrencyFormatter.symbol}${weekendSum.toStringAsFixed(0)}** across **$weekendCount transactions**) represents a significant portion of monthly expenses. ";
     } else {
       summary += "Scanned ${analytics['transactionCount']} transactions. Your spending appears stable and evenly distributed across categories.";
     }
 
     final insights = <String>[
-      "Income: ₹${income.toStringAsFixed(0)} | Expenses: ₹${expense.toStringAsFixed(0)}",
+      "Income: ${CurrencyFormatter.symbol}${income.toStringAsFixed(0)} | Expenses: ${CurrencyFormatter.symbol}${expense.toStringAsFixed(0)}",
       "Savings Rate is currently ${savingsRate.toStringAsFixed(1)}% (Target: 20%)",
       if (topCategory != 'N/A') "Top spending category: **$topCategory**",
       if (topMerchant != 'N/A') "Most frequented merchant: **$topMerchant**",

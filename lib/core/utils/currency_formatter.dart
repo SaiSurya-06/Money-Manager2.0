@@ -1,6 +1,17 @@
 import 'money.dart';
 
 class CurrencyFormatter {
+  /// The active profile's currency, for text built far from any provider.
+  /// Set by the app root whenever the profile changes (#44).
+  static String displayCurrency = 'USD';
+
+  static String get symbol => Money.getSymbol(displayCurrency);
+
+  /// Amounts are stored as hundredths whatever the currency; this converts
+  /// them to [currencyCode]'s own minor units (JPY and KRW have none) (#52).
+  static int fromStored(int hundredths, String currencyCode) =>
+      (hundredths * Money.factorFor(currencyCode) / 100).round();
+
   /// Rounds amount according to currency exponent.
   static double roundAmount(double amount, [String currencyCode = 'INR']) {
     return Money.fromMajorUnits(amount, currencyCode).toMajorUnits();

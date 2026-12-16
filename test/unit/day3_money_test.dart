@@ -222,6 +222,14 @@ void main() {
       expect(await limits(), {food: 424975, rent: 1500000});
     });
 
+    test('#103 overlapping budget loads create one Total Budget category', () async {
+      final notifier = container.read(budgetsProvider.notifier);
+      await Future.wait([for (var i = 0; i < 6; i++) notifier.loadBudgetsForMonth(month)]);
+      final rows = await db.query('category', where: "name = 'Total Budget'");
+      expect(rows, hasLength(1));
+      expect(rows.single['is_system'], 1);
+    });
+
     test('#103 Total Budget is not offered in pickers, old or new', () {
       final state = CategoriesState(categories: const [
         Category(id: 1, name: 'Total Budget', icon: 'x', color: '0', isDefault: true),
@@ -295,21 +303,23 @@ void main() {
       notifier.updateSalary(80000);
       notifier.updateCategoryBudget('Food', 8000);
       notifier.updateCategoryBudget('Pet care', 1500);
-      final categoriesBefore = (await db.query('category')).length;
+      Future<int> userCategories() async =>
+          (await db.query('category', where: "name != 'Total Budget'")).length;
+      final categoriesBefore = await userCategories();
       await db.execute('''CREATE TRIGGER fail_budget BEFORE INSERT ON budget
         BEGIN SELECT RAISE(ABORT, 'disk'); END''');
 
       expect(await notifier.commitPlanToDatabase(), isFalse);
       expect(await db.query('planning_meta'), isEmpty);
       expect(await db.query('budget'), isEmpty);
-      expect((await db.query('category')).length, categoriesBefore);
+      expect(await userCategories(), categoriesBefore);
       final state = container.read(planningStateProvider);
       expect(state.categoryBudgets, {'Food': 8000.0, 'Pet care': 1500.0});
       expect(state.errorMessage, isNotNull);
 
       await db.execute('DROP TRIGGER fail_budget');
       expect(await notifier.commitPlanToDatabase(), isTrue);
-      expect((await db.query('category')).length, categoriesBefore + 1);
+      expect(await userCategories(), categoriesBefore + 1);
       expect((await db.query('budget')).length, 2);
     });
 

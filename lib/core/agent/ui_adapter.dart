@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
 
 enum UiComponentType {
@@ -121,7 +122,7 @@ class UIAdapter {
             data: {
               'cardType': 'habit',
               'title': '🍔 Spending Habit',
-              'detail': "You ordered from ${plan.merchant} ${matches.length} times this month, totaling ₹${totalSpent.toStringAsFixed(0)}.",
+              'detail': "You ordered from ${plan.merchant} ${matches.length} times this month, totaling ${CurrencyFormatter.symbol}${totalSpent.toStringAsFixed(0)}.",
             },
           ));
         }
@@ -146,7 +147,7 @@ class UIAdapter {
             data: {
               'cardType': 'insight',
               'title': '💡 Category Insight',
-              'detail': "Spending on ${plan.category} makes up ${pct.toStringAsFixed(0)}% of your monthly outflows (₹${totalSpent.toStringAsFixed(0)}).",
+              'detail': "Spending on ${plan.category} makes up ${pct.toStringAsFixed(0)}% of your monthly outflows (${CurrencyFormatter.symbol}${totalSpent.toStringAsFixed(0)}).",
             },
           ));
         }
@@ -162,7 +163,7 @@ class UIAdapter {
           data: {
             'cardType': 'risk',
             'title': '⚠️ Upcoming Obligations',
-            'detail': "You have ₹22,300 in utilities and fixed payments due in the next 10 days.",
+            'detail': "You have ${CurrencyFormatter.symbol}22,300 in utilities and fixed payments due in the next 10 days.",
           },
         ));
         components.add(UiComponent(
@@ -177,7 +178,7 @@ class UIAdapter {
           data: {
             'cardType': 'win',
             'title': '🎉 Outflow/Inflow Gap',
-            'detail': "Your inflows reached ₹${income.toStringAsFixed(0)} this month. Positive inflow of ₹${(income - expense).toStringAsFixed(0)}.",
+            'detail': "Your inflows reached ${CurrencyFormatter.symbol}${income.toStringAsFixed(0)} this month. Positive inflow of ${CurrencyFormatter.symbol}${(income - expense).toStringAsFixed(0)}.",
           },
         ));
         components.add(UiComponent(
@@ -192,7 +193,7 @@ class UIAdapter {
           data: {
             'cardType': 'insight',
             'title': '💡 Subscriptions Detail',
-            'detail': "You have 3 active subscriptions costing ₹1,499/month in total.",
+            'detail': "You have 3 active subscriptions costing ${CurrencyFormatter.symbol}1,499/month in total.",
           },
         ));
         components.add(UiComponent(

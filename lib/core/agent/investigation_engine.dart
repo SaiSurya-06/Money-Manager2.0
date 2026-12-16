@@ -1,3 +1,4 @@
+import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
 import 'execution_plan.dart';
 import 'retriever.dart';
@@ -106,9 +107,9 @@ class InvestigationEngine implements FinancialEngine {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     for (var entry in sortedCatDiffs) {
-      causes.add("${entry.key} spending increased by +₹${entry.value.toStringAsFixed(0)}");
+      causes.add("${entry.key} spending increased by +${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}");
       if (entry.value > 1000) {
-        anomalies.add("⚠️ **Anomaly**: Spikes in **${entry.key}** spending (+₹${entry.value.toStringAsFixed(0)}) compared to comparison month.");
+        anomalies.add("⚠️ **Anomaly**: Spikes in **${entry.key}** spending (+${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}) compared to comparison month.");
       }
     }
 
@@ -127,7 +128,7 @@ class InvestigationEngine implements FinancialEngine {
 
     for (var entry in sortedMerchDiffs.take(3)) {
       if (entry.value > 500) {
-        anomalies.add("🚨 **Habit alert**: Spending at **${entry.key}** went up by +₹${entry.value.toStringAsFixed(0)}.");
+        anomalies.add("🚨 **Habit alert**: Spending at **${entry.key}** went up by +${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}.");
       }
     }
 
