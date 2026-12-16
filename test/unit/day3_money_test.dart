@@ -575,6 +575,9 @@ void main() {
         fetched,
       ));
       expect(context.scores.overallScore, score);
+      // Reading the trend values started provider loads; let them finish before teardown.
+      await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     });
 
     test('#20 #68 trend analytics uses this month, whatever month the Money Map shows', () async {
