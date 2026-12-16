@@ -200,7 +200,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Total balance', style: summaryCaption),
+                            Text('Net worth', style: summaryCaption),
                             const SizedBox(height: 6),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
