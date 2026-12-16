@@ -746,7 +746,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Amount',
-                  prefixIcon: Icon(Icons.attach_money),
+                  prefixIcon: Icon(Icons.payments_outlined),
                 ),
                 validator: (val) {
                   return InputRules.amountError(val);
