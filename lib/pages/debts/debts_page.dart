@@ -29,7 +29,9 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
   }
 
   void _showRecordPaymentDialog(DebtLoan debt, String currency) {
-    final accounts = ref.read(accountsProvider).activeAccounts;
+    final accounts = ref.read(accountsProvider).activeAccounts
+        .where((a) => a.id != debt.linkedAccountId)
+        .toList();
     if (accounts.isEmpty) {
       ToastNotification.show(context, 'Please create a funding account first.', isError: true);
       return;
@@ -43,7 +45,9 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => Consumer(
           builder: (context, ref, _) {
-          final eligible = ref.watch(accountsProvider).activeAccounts;
+          final eligible = ref.watch(accountsProvider).activeAccounts
+              .where((a) => a.id != debt.linkedAccountId)
+              .toList();
           final selected = eligible.where((a) => a.id == selectedAccountId).firstOrNull;
           return AlertDialog(
           title: Text('Record Payment to ${debt.name}'),
@@ -201,6 +205,12 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                           debt.type.toUpperCase(),
                                           style: const TextStyle(fontSize: 9, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                                         ),
+                                        for (final account in ref.watch(accountsProvider).activeAccounts)
+                                          if (account.id == debt.linkedAccountId)
+                                            Text(
+                                              'Linked to ${account.name}',
+                                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                            ),
                                       ],
                                     ),
                                     Container(
@@ -359,6 +369,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   late TextEditingController _paymentController;
   late String _selectedType;
   late DateTime _selectedDate;
+  int? _linkedAccountId;
 
   final List<String> _types = ['loan', 'credit_card'];
 
@@ -373,6 +384,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     _paymentController = TextEditingController(text: d?.monthlyPayment.toString() ?? '');
     _selectedType = d?.type ?? 'loan';
     _selectedDate = d?.startDate ?? DateTime.now();
+    _linkedAccountId = d?.linkedAccountId;
   }
 
   @override
@@ -427,6 +439,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
             interestRate: rate,
             monthlyPayment: pay,
             startDate: _selectedDate,
+            linkedAccountId: _linkedAccountId,
           );
     } else {
       final updated = widget.debt!.copyWith(
@@ -437,6 +450,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         interestRate: rate,
         monthlyPayment: pay,
         startDate: _selectedDate,
+        linkedAccountId: _linkedAccountId,
       );
       success = await ref.read(debtsProvider.notifier).updateDebt(updated);
     }
@@ -485,6 +499,12 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Cards, and accounts that are in debt (a loan kept as an account).
+    final linkable = ref.watch(accountsProvider).accounts
+        .where((a) => a.id == widget.debt?.linkedAccountId ||
+            (!a.isArchived && (a.type == 'Credit Card' || a.balanceMinorUnits < 0)))
+        .toList();
+    final link = linkable.any((a) => a.id == _linkedAccountId) ? _linkedAccountId! : 0;
 
     return Container(
       decoration: BoxDecoration(
@@ -583,6 +603,30 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 16),
+
+              DropdownButtonFormField<int>(
+                value: link,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Linked account (optional)',
+                  prefixIcon: Icon(Icons.link),
+                  helperText: 'Choose the card or loan account that holds this same debt. '
+                      'Net worth then counts it once, using that account\'s balance.',
+                  helperMaxLines: 3,
+                ),
+                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Not linked')),
+                  for (final a in linkable)
+                    DropdownMenuItem(
+                      value: a.id!,
+                      child: Text(a.isArchived ? '${a.name} (archived)' : a.name,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (val) => setState(() => _linkedAccountId = val == 0 ? null : val),
               ),
               const SizedBox(height: 16),
 

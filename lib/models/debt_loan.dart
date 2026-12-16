@@ -1,6 +1,8 @@
 import 'dart:math';
 import '../core/utils/money.dart';
 
+const _keep = Object();
+
 class DebtLoan {
   final int? id;
   final String name;
@@ -12,6 +14,9 @@ class DebtLoan {
   final DateTime startDate;
   final DateTime createdAt;
 
+  /// The card or loan account that holds this same liability, if the user linked one.
+  final int? linkedAccountId;
+
   DebtLoan({
     this.id,
     required this.name,
@@ -22,6 +27,7 @@ class DebtLoan {
     required this.monthlyPayment,
     required this.startDate,
     required this.createdAt,
+    this.linkedAccountId,
   });
 
   int get balanceMinorUnits => Money.fromMajorUnits(balance).minorUnits;
@@ -42,6 +48,7 @@ class DebtLoan {
       'monthly_payment_minor': monthlyPaymentMinorUnits,
       'start_date': startDate.toIso8601String(),
       'created_at': createdAt.toIso8601String(),
+      'linked_account_id': linkedAccountId,
     };
   }
 
@@ -78,6 +85,7 @@ class DebtLoan {
       monthlyPayment: payment,
       startDate: DateTime.parse(map['start_date'] as String),
       createdAt: DateTime.parse(map['created_at'] as String),
+      linkedAccountId: map['linked_account_id'] as int?,
     );
   }
 
@@ -91,6 +99,7 @@ class DebtLoan {
     double? monthlyPayment,
     DateTime? startDate,
     DateTime? createdAt,
+    Object? linkedAccountId = _keep, // null unlinks
   }) {
     return DebtLoan(
       id: id ?? this.id,
@@ -102,6 +111,9 @@ class DebtLoan {
       monthlyPayment: monthlyPayment ?? this.monthlyPayment,
       startDate: startDate ?? this.startDate,
       createdAt: createdAt ?? this.createdAt,
+      linkedAccountId: identical(linkedAccountId, _keep)
+          ? this.linkedAccountId
+          : linkedAccountId as int?,
     );
   }
 

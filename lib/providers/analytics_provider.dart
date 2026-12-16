@@ -152,54 +152,72 @@ class AnalyticsState {
       );
 }
 
-/// Balance of all non-card accounts at the end of each of the last 31 days,
-/// oldest first, rebuilt backwards from [currentMinor] (#28). [rows] are
-/// top-level ledger rows.
+/// Account net worth at the end of each of the last 31 days, oldest first (#28):
+/// the sum of account balances on that day, cards and loan accounts included.
+/// Goals and standalone debts are not accounts and are not in it.
+///
+/// Each balance is walked back from today's through [rows] (top-level ledger
+/// rows). An account counts from the earlier of its creation and its first
+/// entry ([firstEntryDay]) until the day it was archived.
 List<NetWorthPoint> netWorthSeries({
   required DateTime now,
-  required int currentMinor,
-  required Set<int> countedAccountIds,
-  required Set<String> neutralNotes,
+  required List<Map<String, Object?>> accounts,
+  required Map<int, String> firstEntryDay,
   required List<Map<String, Object?>> rows,
 }) {
-  final changeByDay = <String, int>{};
+  String day(Object value) => (value as String).substring(0, 10);
+  String key(DateTime d) => d.toIso8601String().substring(0, 10);
+  final today = DateTime(now.year, now.month, now.day);
+
+  final balance = <int, int>{
+    for (final a in accounts) a['id'] as int: a['balance_minor'] as int,
+  };
+  final changeByDay = <String, Map<int, int>>{};
   for (final row in rows) {
     final type = row['type'] as String;
     final minor = row['amount_minor'] as int;
-    final note = row['note'] as String?;
-    final to = LedgerRules.destinationOf(type, row['transfer_to_account_id'] as int?, note);
-    final sourceCounts = countedAccountIds.contains(row['account_id'] as int);
-    var change = 0;
-    if (LedgerRules.isInternal(type, row['transfer_to_account_id'] as int?, note)) {
-      if (to == null) continue;
-      if (sourceCounts) change -= minor;
-      if (countedAccountIds.contains(to)) change += minor;
-    } else {
-      final signed = type == 'income' ? minor : (type == 'expense' ? -minor : 0);
-      if (neutralNotes.contains(note)) {
-        // The goal or debt side always counts, so the row only nets to zero
-        // while its account counts too.
-        if (!sourceCounts) change = -signed;
-      } else if (sourceCounts) {
-        change = signed;
-      }
+    final changes = changeByDay.putIfAbsent(day(row['date']!), () => {});
+    void move(int id, int delta) => changes[id] = (changes[id] ?? 0) + delta;
+    final source = row['account_id'] as int;
+    if (type == 'income') {
+      move(source, minor);
+    } else if (type == 'expense' || type == 'transfer') {
+      move(source, -minor);
+      final to = LedgerRules.destinationOf(
+          type, row['transfer_to_account_id'] as int?, row['note'] as String?);
+      if (to != null) move(to, minor);
     }
-    final day = (row['date'] as String).substring(0, 10);
-    changeByDay[day] = (changeByDay[day] ?? 0) + change;
+  }
+  void undo(Map<int, int>? changes) => changes?.forEach((id, delta) {
+        if (balance.containsKey(id)) balance[id] = balance[id]! - delta;
+      });
+
+  bool counts(Map<String, Object?> a, String on) {
+    final archived = a['is_archived'] == 1;
+    if (on == key(today)) return !archived;
+    var from = day(a['created_at']!);
+    final first = firstEntryDay[a['id']];
+    if (first != null && first.compareTo(from) < 0) from = first;
+    if (on.compareTo(from) < 0) return false;
+    if (!archived) return true;
+    final until = a['archived_at'];
+    return until != null && on.compareTo(day(until)) < 0;
   }
 
-  String key(DateTime d) => d.toIso8601String().substring(0, 10);
-  final today = DateTime(now.year, now.month, now.day);
-  final points = [NetWorthPoint(date: now, amount: currentMinor / 100)];
-  // Rows dated after today are already in the current balance.
-  var balance = currentMinor;
-  changeByDay.forEach((day, change) {
-    if (day.compareTo(key(today)) > 0) balance -= change;
+  int totalOn(String on) => accounts.fold(
+      0, (sum, a) => counts(a, on) ? sum + balance[a['id']]! : sum);
+
+  // Today's point is the current balances; yesterday's excludes today's rows
+  // and any dated later.
+  final points = [NetWorthPoint(date: now, amount: totalOn(key(today)) / 100)];
+  changeByDay.forEach((date, changes) {
+    if (date.compareTo(key(today)) >= 0) undo(changes);
   });
-  for (var i = 0; i < 30; i++) {
-    balance -= changeByDay[key(DateTime(today.year, today.month, today.day - i))] ?? 0;
-    points.add(NetWorthPoint(
-        date: DateTime(today.year, today.month, today.day - i - 1), amount: balance / 100));
+  for (var i = 1; i <= 30; i++) {
+    final date = DateTime(today.year, today.month, today.day - i);
+    final on = key(date);
+    points.add(NetWorthPoint(date: date, amount: totalOn(on) / 100));
+    undo(changeByDay[on]);
   }
   return points.reversed.toList();
 }
@@ -468,11 +486,20 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
           ],
           where: 'parent_id IS NULL AND date >= ?',
           whereArgs: [DateTime(now.year, now.month, now.day - 31).toIso8601String().substring(0, 10)]);
+      final firstEntries = await db.rawQuery('''
+        SELECT id, MIN(date) AS first FROM (
+          SELECT account_id AS id, date FROM transaction_log WHERE parent_id IS NULL
+          UNION ALL
+          SELECT transfer_to_account_id, date FROM transaction_log
+          WHERE parent_id IS NULL AND transfer_to_account_id IS NOT NULL
+        ) GROUP BY id''');
       final sortedNetWorth = netWorthSeries(
         now: now,
-        currentMinor: netWorth.minor,
-        countedAccountIds: {for (final acc in netWorth.accounts) acc.id!},
-        neutralNotes: netWorth.neutralNotes,
+        accounts: await db.query('account',
+            columns: ['id', 'balance_minor', 'is_archived', 'archived_at', 'created_at']),
+        firstEntryDay: {
+          for (final r in firstEntries) r['id'] as int: (r['first'] as String).substring(0, 10),
+        },
         rows: netWorthRows,
       );
 

@@ -256,6 +256,18 @@ class BackupService {
     for (final table in tables) {
       if (!existing.contains(table)) continue;
       final rows = await db.query(table);
+      if (table == 'debt_loan') {
+        // Kept beside the rows: earlier readers would reject an unknown column.
+        final links = <Map<String, Object?>>[];
+        data[table] = rows.map((row) {
+          final debt = Map<String, Object?>.of(row);
+          final account = debt.remove('linked_account_id');
+          if (account != null) links.add({'debt_id': debt['id'], 'account_id': account});
+          return debt;
+        }).toList();
+        if (links.isNotEmpty) data['debt_account_links'] = links;
+        continue;
+      }
       if (table != 'account') {
         data[table] = rows;
         continue;
@@ -370,6 +382,22 @@ class BackupService {
           account['billing_configuration'] = configuration;
         }
       }
+      final links = data['debt_account_links'];
+      if (links != null) {
+        final debts = imported['debt_loan'];
+        if (links is! List || debts == null) {
+          throw const FormatException('Debt account links require backed-up debts.');
+        }
+        final debtsById = {for (final row in debts) row['id']: row};
+        for (final row in links) {
+          final debt = row is Map<String, dynamic> ? debtsById[row['debt_id']] : null;
+          final account = row is Map<String, dynamic> ? row['account_id'] : null;
+          if (debt == null || account is! int) {
+            throw const FormatException('Invalid debt account link in backup.');
+          }
+          debt['linked_account_id'] = account;
+        }
+      }
       final sourceProfiles = imported.remove('user_profile') ?? const [];
       if (imported.isEmpty) {
         throw const FormatException('The backup contains no supported financial tables.');
@@ -391,6 +419,13 @@ class BackupService {
         for (final row in entry.value) {
           await txn.insert(entry.key, row);
         }
+      }
+      // Replaced accounts can reuse ids, so links kept from this device no longer hold.
+      if (imported.containsKey('account') &&
+          !imported.containsKey('debt_loan') &&
+          (await txn.rawQuery('PRAGMA table_info(debt_loan)'))
+              .any((c) => c['name'] == 'linked_account_id')) {
+        await txn.update('debt_loan', {'linked_account_id': null});
       }
       if (imported.containsKey('transaction_log')) {
         await AppDatabase.instance.repairOrphans(txn);

@@ -57,6 +57,7 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
     required double interestRate,
     required double monthlyPayment,
     required DateTime startDate,
+    int? linkedAccountId,
   }) async {
     try {
       final dl = DebtLoan(
@@ -68,6 +69,7 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
         monthlyPayment: monthlyPayment,
         startDate: startDate,
         createdAt: DateTime.now(),
+        linkedAccountId: linkedAccountId,
       );
       await _debtLoanDao.insertDebtLoan(dl);
       await loadDebts();
@@ -116,7 +118,7 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
         // 2. Update debt balance
         // Checked against the stored balance; the throw rolls back the account too (#27).
         final owed = await txn.query('debt_loan',
-            columns: ['balance', 'balance_minor'], where: 'id = ?', whereArgs: [id]);
+            columns: ['balance', 'balance_minor', 'linked_account_id'], where: 'id = ?', whereArgs: [id]);
         if (owed.isEmpty) throw StateError('This debt no longer exists.');
         final owedMinor = owed.single['balance_minor'] as int? ??
             Money.fromMajorUnits((owed.single['balance'] as num).toDouble()).minorUnits;
@@ -128,14 +130,29 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
           'UPDATE debt_loan SET balance = ?, balance_minor = ? WHERE id = ?',
           [newBalanceMinor / 100, newBalanceMinor, id],
         );
+        // A linked debt is counted through its account, so the payment has to
+        // reach that account. Otherwise it is money spent.
+        int? target = owed.single['linked_account_id'] as int?;
+        if (target != null) {
+          if (target == accountId) {
+            throw StateError('Pay from a different account than the one this debt is linked to.');
+          }
+          final credited = await txn.rawUpdate(
+            'UPDATE account SET balance = (balance_minor + ?) / 100.0, balance_minor = balance_minor + ? WHERE id = ? AND is_archived = 0',
+            [amountMinor, amountMinor, target],
+          );
+          if (credited != 1) target = null;
+        }
         // 3. Insert transaction log
         await txn.insert('transaction_log', {
           'account_id': accountId,
-          'category_id': await CategoryRules.otherOrUncategorized(txn, 'expense'),
+          if (target != null) 'transfer_to_account_id': target,
+          'category_id': (target == null ? null : await CategoryRules.transferCategoryIdIfSupported(txn)) ??
+              await CategoryRules.otherOrUncategorized(txn, 'expense'),
           'title': 'Debt Payment: ${debt.name}',
           'amount': amountMinor / 100,
           'amount_minor': amountMinor,
-          'type': 'expense',
+          'type': target == null ? 'expense' : 'transfer',
           'date': DateTime.now().toIso8601String().substring(0, 10),
           'note': 'Payment towards debt/loan "${debt.name}".',
           'recurrence': 'none',

@@ -56,10 +56,11 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    _buildTabSelector(0, 'Net Worth'),
+                    _buildTabSelector(0, 'Account net worth'),
                     _buildTabSelector(1, 'Monthly'),
                     _buildTabSelector(2, 'Categories'),
                   ],
@@ -207,7 +208,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                 rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 leftTitles: AxisTitles(
                   axisNameWidget: Text(
-                    'Net Worth',
+                    'Account net worth',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
@@ -315,7 +316,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                       final date = widget.netWorthData[spot.x.toInt()].date;
                       final dateStr = '${date.day}/${date.month}/${date.year}';
                       return LineTooltipItem(
-                        'Net Worth\n$dateStr\n${CurrencyFormatter.format(amount, currency)}',
+                        'Account net worth\n$dateStr\n${CurrencyFormatter.format(amount, currency)}',
                         TextStyle(
                           color: goldColor,
                           fontWeight: FontWeight.bold,

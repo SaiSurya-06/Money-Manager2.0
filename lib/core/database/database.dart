@@ -8,7 +8,7 @@ import 'category_rules.dart';
 import '../finance/ledger_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 22;
+  static const schemaVersion = 23;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   Completer<void>? _replacement;
@@ -336,6 +336,10 @@ class AppDatabase {
       await CategoryRules.ensureSystemCategories(db);
       final moved = await CategoryRules.refileGoalAndDebtEntries(db);
       if (moved > 0) debugPrint('[DB upgrade v22] refiled $moved goal and debt entries');
+    }
+    if (oldVersion < 23 && newVersion >= 23) {
+      // Existing debts stay unlinked until the user links them (#66).
+      await _addColumn(db, 'debt_loan', 'linked_account_id', 'INTEGER');
     }
   }
 
@@ -1001,7 +1005,8 @@ class AppDatabase {
         monthly_payment REAL NOT NULL,
         monthly_payment_minor INTEGER NOT NULL DEFAULT 0,
         start_date TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        linked_account_id INTEGER
       )
     ''');
 
