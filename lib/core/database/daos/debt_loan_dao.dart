@@ -16,12 +16,19 @@ class DebtLoanDao {
   Future<int> updateDebtLoan(DebtLoan dl) async {
     try {
       final db = await _dbProvider.database;
-      return await db.update(
-        'debt_loan',
-        dl.toMap(),
-        where: 'id = ?',
-        whereArgs: [dl.id],
-      );
+      return await db.transaction((txn) async {
+        final old = await txn.query('debt_loan',
+            columns: ['name'], where: 'id = ?', whereArgs: [dl.id]);
+        final oldName = old.isEmpty ? null : old.single['name'] as String;
+        final count = await txn.update('debt_loan', dl.toMap(),
+            where: 'id = ?', whereArgs: [dl.id]);
+        // Entries are tied to their owner by this note, so a rename carries it (#26).
+        if (oldName != null && oldName != dl.name) {
+          await txn.update('transaction_log', {'note': 'Payment towards debt/loan "${dl.name}".'},
+              where: 'note = ?', whereArgs: ['Payment towards debt/loan "$oldName".']);
+        }
+        return count;
+      });
     } catch (e) {
       throw Exception('DebtLoanDao.updateDebtLoan failed: $e');
     }

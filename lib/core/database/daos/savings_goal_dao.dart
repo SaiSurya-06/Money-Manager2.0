@@ -16,12 +16,21 @@ class SavingsGoalDao {
   Future<int> updateSavingsGoal(SavingsGoal sg) async {
     try {
       final db = await _dbProvider.database;
-      return await db.update(
-        'savings_goal',
-        sg.toMap(),
-        where: 'id = ?',
-        whereArgs: [sg.id],
-      );
+      return await db.transaction((txn) async {
+        final old = await txn.query('savings_goal',
+            columns: ['name'], where: 'id = ?', whereArgs: [sg.id]);
+        final oldName = old.isEmpty ? null : old.single['name'] as String;
+        final count = await txn.update('savings_goal', sg.toMap(),
+            where: 'id = ?', whereArgs: [sg.id]);
+        // Entries are tied to their owner by this note, so a rename carries it (#26).
+        if (oldName != null && oldName != sg.name) {
+          await txn.update('transaction_log', {'note': 'Contribution to savings goal "${sg.name}".'},
+              where: 'note = ?', whereArgs: ['Contribution to savings goal "$oldName".']);
+          await txn.update('transaction_log', {'note': 'Withdrawal from savings goal "${sg.name}".'},
+              where: 'note = ?', whereArgs: ['Withdrawal from savings goal "$oldName".']);
+        }
+        return count;
+      });
     } catch (e) {
       throw Exception('SavingsGoalDao.updateSavingsGoal failed: $e');
     }

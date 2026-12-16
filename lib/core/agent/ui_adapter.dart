@@ -270,13 +270,10 @@ class UIAdapter {
           final catId = b['category_id'] as int;
           limits[catId] = (b['limit_amount'] as num).toDouble();
         }
-        final Map<int, double> spends = {};
-        for (var tx in data.transactions) {
-          if (tx['type'] == 'expense' && tx['category_id'] != null) {
-            final catId = tx['category_id'] as int;
-            spends[catId] = (spends[catId] ?? 0.0) + (tx['amount'] as num).toDouble();
-          }
-        }
+        final Map<int, double> spends = {
+          for (final b in data.budgets)
+            b['category_id'] as int: (b['spent'] as num?)?.toDouble() ?? 0.0,
+        };
         for (var b in data.budgets) {
           final catId = b['category_id'] as int;
           final limit = limits[catId] ?? 0.0;

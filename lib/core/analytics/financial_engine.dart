@@ -15,6 +15,22 @@ class OptimizationSuggestion {
   });
 }
 
+/// New limit in paise per category id for each suggestion that has a budget.
+Map<int, int> optimizationChanges(List<OptimizationSuggestion> suggestions,
+    List<Budget> budgets, List<Category> categories) {
+  final changes = <int, int>{};
+  for (final s in suggestions) {
+    for (final c in categories.where((c) => c.name == s.categoryName)) {
+      for (final b in budgets.where((b) => b.categoryId == c.id)) {
+        final next = b.limitAmountMinor - (s.reductionAmount * 100).round();
+        final clamped = next < 0 ? 0 : next;
+        if (clamped != b.limitAmountMinor) changes[b.categoryId] = clamped;
+      }
+    }
+  }
+  return changes;
+}
+
 class GoalOptimizationResult {
   final String recommendationText;
   final List<OptimizationSuggestion> suggestions;
@@ -160,6 +176,15 @@ class FinancialEngine {
       targetSavingsRate = remaining / targetMonths;
       requiredAdditionalSavings = targetSavingsRate - baseSavingsRate;
     } else {
+      if (currentMonths <= 1) {
+        return GoalOptimizationResult(
+          recommendationText: "At your current savings rate you will reach this goal within a month. No budget changes are needed.",
+          suggestions: [],
+          totalProposedSavings: 0.0,
+          newSavingsRate: currentSavingsRate,
+          monthsSaved: 0,
+        );
+      }
       final targetMonths = (currentMonths - monthsToReduce).clamp(1.0, currentMonths);
       targetSavingsRate = remaining / targetMonths;
       requiredAdditionalSavings = targetSavingsRate - baseSavingsRate;

@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 import '../core/database/database.dart';
 import '../core/database/daos/weekly_checkin_dao.dart';
 import 'budgets_provider.dart';
@@ -51,6 +51,12 @@ class PlanningState {
     this.errorMessage,
     required this.selectedMonth,
   });
+
+  /// Compared in hundredths: decimal shares can sum to 99.99999999999999 (#55).
+  bool get splitIsComplete =>
+      ((needsPct + wantsPct + savingsPct + investmentsPct + emergencyPct) * 100)
+          .round() ==
+      10000;
 
   PlanningState copyWith({
     int? currentStep,
@@ -112,9 +118,14 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
   int _planLoadGeneration = 0;
 
+  /// Categories taken out of the plan since it was loaded; their budgets are
+  /// deleted when the plan is saved (#58).
+  final Set<String> _removed = {};
+
   Future<void> loadPlanningMeta() async {
     final generation = ++_planLoadGeneration;
     final month = state.selectedMonth;
+    _removed.clear();
     try {
       state = state.copyWith(isLoading: true);
       final db = await AppDatabase.instance.database;
@@ -130,8 +141,10 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
         final row = results.first;
         
         // Also load planned category budgets for this month
-        final categories = _ref.read(categoriesProvider).categories;
-        
+        // Read from the database: categoriesProvider may not have loaded yet (#23).
+        final categories = (await db.query('category')).map(Category.fromMap).toList();
+        if (!mounted || generation != _planLoadGeneration) return;
+
         final Map<String, double> categoryBudgets = {};
         final Map<String, String> customCategoryGroups = {};
         for (var b in budgets) {
@@ -223,12 +236,14 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
   void updateCategoryBudget(String name, double amount) {
     final Map<String, double> updated = Map.from(state.categoryBudgets);
     updated[name] = amount;
+    _removed.remove(name);
     state = state.copyWith(categoryBudgets: updated);
   }
 
   void removeCategoryBudget(String name) {
     final Map<String, double> updated = Map.from(state.categoryBudgets);
     updated.remove(name);
+    _removed.add(name);
     final Map<String, String> updatedGroups = Map.from(state.customCategoryGroups);
     updatedGroups.remove(name);
     state = state.copyWith(categoryBudgets: updated, customCategoryGroups: updatedGroups);
@@ -256,81 +271,83 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
   void setStep(int step) => state = state.copyWith(currentStep: step);
 
-  Future<void> commitPlanToDatabase() async {
+  Future<int?> _categoryIdByName(DatabaseExecutor db, String name) async {
+    final rows = await db.query('category',
+        columns: ['id'],
+        where: 'LOWER(name) = ?',
+        whereArgs: [name.toLowerCase()],
+        orderBy: 'is_archived ASC, id ASC',
+        limit: 1);
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
+  /// Stores the whole plan in one transaction: meta, any new categories, every
+  /// limit, and the deletion of removed limits. False means nothing was stored
+  /// and the entered values are still in [state].
+  Future<bool> commitPlanToDatabase() async {
+    final plan = state;
+    final month = plan.selectedMonth;
     try {
       state = state.copyWith(isLoading: true);
       final db = await AppDatabase.instance.database;
-      
-      // 1. Commit planning meta
-      await db.insert(
-        'planning_meta',
-        {
-          'month': state.selectedMonth,
-          'estimated_income': state.salary + state.otherIncome,
-          'estimated_income_minor': Money.fromMajorUnits(state.salary).minorUnits +
-              Money.fromMajorUnits(state.otherIncome).minorUnits,
-          'strategy': state.strategy,
-          'needs_pct': state.needsPct,
-          'wants_pct': state.wantsPct,
-          'savings_pct': state.savingsPct,
-          'investments_pct': state.investmentsPct,
-          'emergency_pct': state.emergencyPct,
-          'is_completed': 1,
-          'updated_at': DateTime.now().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-
-      // 2. Commit category budget limits
-      final budgetsNotifier = _ref.read(budgetsProvider.notifier);
-
-      for (var entry in state.categoryBudgets.entries) {
-        final catName = entry.key;
-        final amount = entry.value;
-
-        // Try to find category ID
-        final currentCategories = _ref.read(categoriesProvider).categories;
-        var cat = currentCategories.firstWhere(
-          (c) => c.name.toLowerCase() == catName.toLowerCase(),
-          orElse: () => const Category(id: -99, name: '', icon: '', color: '', isDefault: false),
+      await db.transaction((txn) async {
+        await txn.insert(
+          'planning_meta',
+          {
+            'month': month,
+            'estimated_income': plan.salary + plan.otherIncome,
+            'estimated_income_minor': Money.fromMajorUnits(plan.salary).minorUnits +
+                Money.fromMajorUnits(plan.otherIncome).minorUnits,
+            'strategy': plan.strategy,
+            'needs_pct': plan.needsPct,
+            'wants_pct': plan.wantsPct,
+            'savings_pct': plan.savingsPct,
+            'investments_pct': plan.investmentsPct,
+            'emergency_pct': plan.emergencyPct,
+            'is_completed': 1,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
-        int? catId;
-        if (cat.id == -99) {
-          // Fallback: query database directly by name to prevent duplicates due to asynchronous latency
-          final dbResult = await db.query('category', where: 'LOWER(name) = ?', whereArgs: [catName.toLowerCase()]);
-          if (dbResult.isNotEmpty) {
-            catId = dbResult.first['id'] as int;
-          } else {
-            // Only add if it does not exist anywhere in the database
-            final newCat = Category(
-              name: catName,
-              icon: 'account_balance_wallet',
-              color: '607D8B',
-              isDefault: false,
-              type: 'expense',
-            );
-            catId = await _ref.read(categoriesProvider.notifier).addCategory(newCat);
-          }
-        } else {
-          catId = cat.id;
+        for (final name in _removed) {
+          final id = await _categoryIdByName(txn, name);
+          if (id == null) continue;
+          await txn.delete('budget',
+              where: 'category_id = ? AND month = ?', whereArgs: [id, month]);
         }
 
-        if (catId != null) {
-          final group = state.customCategoryGroups[catName] ?? _classifyToGroup(catName);
-          await budgetsNotifier.setBudget(
-            catId,
-            amount,
-            recurrence: 'monthly',
-            groupName: group,
-          );
+        for (final entry in plan.categoryBudgets.entries) {
+          final id = await _categoryIdByName(txn, entry.key) ??
+              await txn.insert(
+                  'category',
+                  Category(
+                    name: entry.key,
+                    icon: 'account_balance_wallet',
+                    color: '607D8B',
+                    isDefault: false,
+                    type: 'expense',
+                  ).toMap()
+                    ..remove('id'));
+          await BudgetDao.upsert(txn,
+              categoryId: id,
+              month: month,
+              limitMinor: Money.fromMajorUnits(entry.value).minorUnits,
+              recurrence: 'monthly',
+              groupName: plan.customCategoryGroups[entry.key] ??
+                  _classifyToGroup(entry.key));
         }
-      }
-
-      state = state.copyWith(isCompleted: true, isLoading: false, currentStep: 0);
+      });
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: 'Failed to save your money plan: $e');
+      return false;
     }
+
+    _removed.clear();
+    state = state.copyWith(isCompleted: true, isLoading: false, currentStep: 0);
+    await _ref.read(categoriesProvider.notifier).loadCategories();
+    await _ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
+    return true;
   }
 
   String _classifyToGroup(String categoryName) {
@@ -376,6 +393,7 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
   }
 
   void resetPlan() {
+    _removed.clear();
     state = state.copyWith(
       isCompleted: false,
       currentStep: 0,
@@ -388,6 +406,7 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
       investmentsPct: 0.0,
       emergencyPct: 0.0,
       categoryBudgets: {},
+      customCategoryGroups: {},
     );
   }
 }

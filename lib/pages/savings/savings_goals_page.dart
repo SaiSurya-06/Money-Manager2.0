@@ -106,9 +106,12 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                       fromAccountId: selected.id!,
                       amount: amt,
                     );
-                if (success && mounted) {
+                if (!mounted) return;
+                if (success) {
                   ToastNotification.show(context, 'Contributed ${CurrencyFormatter.format(amt, currency)} to ${goal.name}!');
                   Navigator.pop(context);
+                } else {
+                  ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The contribution could not be saved.', isError: true);
                 }
               },
               child: const Text('Contribute'),
@@ -194,9 +197,12 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                       toAccountId: selected.id!,
                       amount: amt,
                     );
-                if (success && mounted) {
+                if (!mounted) return;
+                if (success) {
                   ToastNotification.show(context, 'Withdrew ${CurrencyFormatter.format(amt, currency)} from ${goal.name}!');
                   Navigator.pop(context);
+                } else {
+                  ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The withdrawal could not be saved.', isError: true);
                 }
               },
               child: const Text('Withdraw'),
@@ -320,7 +326,9 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                   child: Icon(_getGoalIcon(goal.icon), color: goalColor, size: 18),
                                 ),
                                 Text(
-                                  '${(progress * 100).toStringAsFixed(0)}%',
+                                  goal.currentAmount > goal.targetAmount && goal.targetAmount > 0
+                                      ? '${(goal.currentAmount / goal.targetAmount * 100).toStringAsFixed(0)}% (+${CurrencyFormatter.format(goal.currentAmount - goal.targetAmount, currency)})'
+                                      : '${(progress * 100).toStringAsFixed(0)}%',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: goalColor),
                                 ),
                               ],
@@ -554,9 +562,12 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
       success = await ref.read(savingsGoalsProvider.notifier).updateGoal(updated);
     }
 
-    if (success && mounted) {
+    if (!mounted) return;
+    if (success) {
       ToastNotification.show(context, widget.goal == null ? 'Savings goal created.' : 'Savings goal saved.');
       Navigator.pop(context);
+    } else {
+      ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The goal could not be saved.', isError: true);
     }
   }
 
@@ -838,10 +849,33 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                               minimumSize: const Size(double.infinity, 44),
                             ),
                             onPressed: () async {
-                              await ref.read(budgetsProvider.notifier).applyOptimizations(optResult.suggestions);
-                              if (mounted) {
-                                ToastNotification.show(context, 'Budgets successfully optimized!');
+                              final changes = optimizationChanges(optResult.suggestions,
+                                  budgetsState.budgets, categoriesState.categories);
+                              if (changes.isEmpty) {
+                                ToastNotification.show(context, 'None of these categories has a budget to reduce.', isError: true);
+                                return;
                               }
+                              final names = {for (final c in categoriesState.categories) c.id: c.name};
+                              final before = {for (final b in budgetsState.budgets) b.categoryId: b.limitAmount};
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (dialog) => AlertDialog(
+                                  title: const Text('Reduce these budgets?'),
+                                  content: Text(changes.entries.map((e) =>
+                                      '${names[e.key]}: ${CurrencyFormatter.format(before[e.key]!, currency)} to ${CurrencyFormatter.format(e.value / 100, currency)}').join('\n')),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+                                    TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Apply')),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true) return;
+                              final saved = await ref.read(budgetsProvider.notifier).applyOptimizations(changes);
+                              if (!mounted) return;
+                              ToastNotification.show(context,
+                                  saved ? '${changes.length} budget${changes.length == 1 ? '' : 's'} reduced.'
+                                        : 'The budgets could not be saved. Nothing was changed.',
+                                  isError: !saved);
                             },
                             icon: const Icon(Icons.flash_on, size: 16),
                             label: const Text('Apply Budget Optimization', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),

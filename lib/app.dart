@@ -11,6 +11,7 @@ import 'providers/auth_provider.dart';
 import 'widgets/navigation/scaffold_with_bottom_nav_bar.dart';
 
 // Pages
+import 'pages/more/budget_blueprint_page.dart';
 import 'pages/auth/pin_setup_page.dart';
 import 'pages/auth/login_page.dart';
 import 'pages/dashboard/dashboard_page.dart';
@@ -136,7 +137,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
         GoRoute(
           path: '/budget-blueprint',
           parentNavigatorKey: _rootNavigatorKey,
-          builder: (context, state) => const BudgetsPage(),
+          builder: (context, state) => const BudgetBlueprintPage(),
         ),
         GoRoute(
           path: '/monthly-reports',
@@ -243,7 +244,8 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
             _reportCatchUpStarted = false;
             return;
           }
-          unawaited(MonthlyPdfReportService.instance.checkAndGeneratePreviousMonthReports(profileId)
+          unawaited(MonthlyPdfReportService.instance.checkAndGeneratePreviousMonthReports(profileId,
+              ref.read(authProvider).profile?.preferredCurrency ?? 'USD')
               .catchError((Object error, StackTrace stack) {
             _reportCatchUpStarted = false;
             AppLogger.w('Monthly report catch-up failed', tag: 'Startup');

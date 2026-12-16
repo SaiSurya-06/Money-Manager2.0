@@ -90,7 +90,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
           const SizedBox(height: 4),
           Text(
             'Sum: ${totalPct.toStringAsFixed(0)}% (Must be 100% to save changes)',
-            style: TextStyle(fontSize: 13, color: totalPct == 100.0 ? Colors.green : Colors.redAccent),
+            style: TextStyle(fontSize: 13, color: state.splitIsComplete ? Colors.green : Colors.redAccent),
           ),
           const SizedBox(height: 12),
           
@@ -119,12 +119,16 @@ class _PlanTabState extends ConsumerState<PlanTab> {
           const SizedBox(height: 24),
 
           ElevatedButton.icon(
-            onPressed: totalPct == 100.0
+            onPressed: state.splitIsComplete
                 ? () async {
-                    await notifier.commitPlanToDatabase();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Plan saved successfully!'), backgroundColor: Colors.green),
-                    );
+                    final messenger = ScaffoldMessenger.of(context);
+                    final saved = await notifier.commitPlanToDatabase();
+                    messenger.showSnackBar(SnackBar(
+                      content: Text(saved
+                          ? 'Plan saved successfully!'
+                          : 'The plan could not be saved. Nothing was changed; your entries are still here.'),
+                      backgroundColor: saved ? Colors.green : Colors.redAccent,
+                    ));
                   }
                 : null,
             icon: const Icon(Icons.save),

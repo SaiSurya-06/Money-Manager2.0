@@ -109,6 +109,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
             onPressed: () async {
               final success = await ref.read(transactionsProvider.notifier).bulkDeleteTransactions(_selectedTxs.toList());
+              if (!success && mounted) {
+                ToastNotification.show(context, ref.read(transactionsProvider).errorMessage ?? 'The transactions could not be deleted.', isError: true);
+              }
               if (success && mounted) {
                 ToastNotification.show(context, 'Deleted ${_selectedTxs.length} transactions.');
                 setState(() {
@@ -1169,6 +1172,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 if (tx.id != null) setState(() => _dismissedIds.add(tx.id!));
                                 final success = await notifier.deleteTransaction(tx);
                                 if (tx.id != null && mounted) setState(() => _dismissedIds.remove(tx.id!));
+                                if (!success && mounted) {
+                                  messenger.showSnackBar(SnackBar(
+                                    content: Text(ref.read(transactionsProvider).errorMessage ?? 'The transaction could not be deleted.'),
+                                    backgroundColor: Colors.redAccent,
+                                  ));
+                                }
                                 if (success) {
                                   messenger.clearSnackBars();
                                   messenger.showSnackBar(

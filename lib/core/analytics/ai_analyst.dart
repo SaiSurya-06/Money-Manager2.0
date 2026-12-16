@@ -83,41 +83,51 @@ class AiRecommendation {
 }
 
 class AiAnalyst {
-  /// 1. Holt-Winters/Exponential Smoothing Forecasting on Category & Total levels
+  /// The consecutive 'YYYY-MM' months before [currentMonth], starting at the
+  /// first month present in [monthsWithData]. Empty months in between are kept (#67).
+  static List<String> completedMonths(Iterable<String> monthsWithData, String currentMonth) {
+    final past = monthsWithData.where((m) => m.compareTo(currentMonth) < 0).toList()..sort();
+    if (past.isEmpty) return [];
+    final months = <String>[];
+    var d = DateTime.parse('${past.first}-01');
+    while (true) {
+      final key = '${d.year}-${d.month.toString().padLeft(2, '0')}';
+      if (key.compareTo(currentMonth) >= 0) return months;
+      months.add(key);
+      d = DateTime(d.year, d.month + 1);
+    }
+  }
+
+  /// 1. Forecast from completed months only, oldest first. With fewer than two
+  /// months there is no trend to report.
   static AiSpendingForecast calculateForecast(
     List<MonthlyComparison> history,
-    double currentMonthExpense,
     Map<String, List<double>> categoryMonthlyHistories,
   ) {
-    // Total level forecasting using double exponential smoothing
     final totalHistory = history.map((e) => e.expense).toList();
-    double predicted = currentMonthExpense;
+    double predicted = totalHistory.isEmpty ? 0.0 : totalHistory.last;
     double rSquared = 0.0;
     String confidence = 'Low';
     String direction = 'stable';
     double changePct = 0.0;
 
-    if (totalHistory.isNotEmpty) {
+    final n = totalHistory.length;
+    if (n >= 2) {
       predicted = FinancialEngine.forecastDoubleExponentialSmoothing(totalHistory);
-      
-      // Compute basic metrics for backward compatibility with regression UI
-      final n = totalHistory.length;
-      if (n >= 2) {
-        final meanY = totalHistory.reduce((a, b) => a + b) / n;
-        double ssResiduals = 0.0;
-        double ssTotal = 0.0;
-        for (int i = 0; i < n; i++) {
-          ssResiduals += math.pow(totalHistory[i] - predicted, 2);
-          ssTotal += math.pow(totalHistory[i] - meanY, 2);
-        }
-        rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : 1.0;
-        confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
-        
-        final diff = predicted - currentMonthExpense;
-        direction = diff > 50 ? 'upward' : (diff < -50 ? 'downward' : 'stable');
-        if (currentMonthExpense > 0) {
-          changePct = (diff / currentMonthExpense) * 100;
-        }
+      final meanY = totalHistory.reduce((a, b) => a + b) / n;
+      double ssResiduals = 0.0;
+      double ssTotal = 0.0;
+      for (int i = 0; i < n; i++) {
+        ssResiduals += math.pow(totalHistory[i] - predicted, 2);
+        ssTotal += math.pow(totalHistory[i] - meanY, 2);
+      }
+      rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : 1.0;
+      confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
+
+      final previous = totalHistory.last;
+      if (previous > 0) {
+        changePct = (predicted - previous) / previous * 100;
+        direction = changePct > 5 ? 'upward' : (changePct < -5 ? 'downward' : 'stable');
       }
     }
 
@@ -142,10 +152,12 @@ class AiAnalyst {
     List<Transaction> allTransactions,
     Map<int, String> categoryNames, [
     String currencyCode = 'USD',
+    DateTime? from,
   ]) {
     final List<AiAnomaly> anomalies = [];
     final now = DateTime.now();
-    final thirtyDaysAgo = now.subtract(const Duration(days: 30));
+    // Live screens look at the last 30 days; a report passes its own month start (#64).
+    final windowStart = from ?? now.subtract(const Duration(days: 30));
 
     // Group transactions by category AND day-of-week for context
     // key format: 'categoryId_dayOfWeek' (e.g. '3_6' for category 3 on Saturdays)
@@ -175,7 +187,7 @@ class AiAnalyst {
     // Check recent transactions
     for (var tx in allTransactions) {
       if (tx.type != 'expense' || tx.id == null) continue;
-      if (tx.date.isBefore(thirtyDaysAgo)) continue;
+      if (tx.date.isBefore(windowStart)) continue;
 
       final key = '${tx.categoryId}_${tx.date.weekday}';
       final mean = contextMean[key];
@@ -284,9 +296,10 @@ class AiAnalyst {
   static List<AiRecommendation> generateRecommendations(
     List<Transaction> transactions,
     Map<String, double> categoryForecasts,
-    double averageSavingsRate,
-    String currencyCode,
-  ) {
+    double? savingsRate,
+    String currencyCode, {
+    Map<String, double> lastMonthByCategory = const {},
+  }) {
     final List<AiRecommendation> recs = [];
 
     // Analyze high spending patterns on weekends
@@ -313,17 +326,17 @@ class AiAnalyst {
     if (weekendAvg > weekdayAvg * 1.5 && weekendAvg > 30) {
       final formattedWeekend = CurrencyFormatter.format(weekendAvg, currencyCode);
       final formattedWeekday = CurrencyFormatter.format(weekdayAvg, currencyCode);
-      final formattedSaving = CurrencyFormatter.format(120, currencyCode);
       recs.add(AiRecommendation(
         title: 'High Weekend Dining',
-        description: 'You spend 50%+ more on food during weekends ($formattedWeekend vs $formattedWeekday). Preparing meals at home on Saturdays could save you around $formattedSaving/month.',
+        description: 'You spend 50%+ more on food during weekends ($formattedWeekend vs $formattedWeekday). Preparing more meals at home on weekends could lower this.',
         type: 'saving',
       ));
     }
 
     // Check forecasted increases in category spends
     categoryForecasts.forEach((catName, forecast) {
-      if (forecast > 150) {
+      final last = lastMonthByCategory[catName];
+      if (last != null && last > 0 && forecast > last * 1.1) {
         final formattedForecast = CurrencyFormatter.format(forecast, currencyCode);
         recs.add(AiRecommendation(
           title: 'Upcoming $catName Trend',
@@ -333,7 +346,7 @@ class AiAnalyst {
       }
     });
 
-    if (averageSavingsRate < 50) {
+    if (savingsRate != null && savingsRate < 20) {
       recs.add(AiRecommendation(
         title: 'Boost Savings Rate',
         description: 'Your monthly savings rate is currently below 20%. Try setting up a Goal Achievement Optimizer recommendation to prioritize your allocations.',

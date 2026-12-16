@@ -1,3 +1,4 @@
+import '../../widgets/common/analytics_load_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -7,7 +8,6 @@ import '../../providers/auth_provider.dart';
 import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
-import '../../core/notifications/notification_service.dart';
 
 class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
   const AnalyticsAdvancedPage({super.key});
@@ -156,23 +156,6 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E88E5)),
-              onPressed: () async {
-                Navigator.pop(context);
-                try {
-                  final rec = analyticsState.aiRecommendations.first;
-                  await NotificationService.instance.showBudgetAlert(rec.title, 0);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Alert saved! You will be notified.')),
-                    );
-                  }
-                } catch (_) {}
-              },
-              icon: const Icon(Icons.notifications_active, size: 14, color: Colors.white),
-              label: const Text('Set Alert', style: TextStyle(color: Colors.white, fontSize: 12)),
-            ),
           ],
         );
       },
@@ -203,7 +186,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
           ),
         ],
       ),
-      body: TweenAnimationBuilder<double>(
+      body: AnalyticsLoadGuard(child: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
         duration: const Duration(milliseconds: 750),
         curve: Curves.easeOutQuart,
@@ -312,7 +295,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 

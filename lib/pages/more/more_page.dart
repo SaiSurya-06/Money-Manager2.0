@@ -412,6 +412,8 @@ class _MorePageState extends ConsumerState<MorePage> {
                 _buildWideCard(context, allFeatures[7]), // Account comparison
                 const SizedBox(height: 12),
                 _buildWideCard(context, allFeatures[8]), // Partner sharing
+                const SizedBox(height: 12),
+                _buildWideCard(context, allFeatures[11]), // Budget Blueprint
               ],
               const SizedBox(height: 32),
             ],

@@ -1,3 +1,5 @@
+import '../../finance/ledger_rules.dart';
+import '../../../models/transaction.dart';
 import '../../../models/category.dart';
 import '../capability.dart';
 
@@ -99,8 +101,7 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
         orElse: () => Category(id: catId, name: 'Other', icon: 'payments', color: 'E53935', isDefault: true),
       );
 
-      // Find spent amount in expenseAnalysis
-      final spent = expenseAnalysis.spendByCategory[cat.name] ?? 0.0;
+      final spent = budgetSpentMinor(snapshot.transactions, catId, snapshot.selectedMonth) / 100;
       final remaining = limit - spent;
       final isOverspent = spent > limit;
       
@@ -141,4 +142,23 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
 
     return budgetAnalysis;
   }
+}
+
+/// Budget-eligible spending of one category in one 'YYYY-MM' month, in paise.
+/// Split parts count instead of their parent, under the parent's date and flag.
+int budgetSpentMinor(List<Transaction> transactions, int categoryId, String month) {
+  final byId = {for (final tx in transactions) if (tx.id != null) tx.id!: tx};
+  final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+  var total = 0;
+  for (final tx in transactions) {
+    if (splitParents.contains(tx.id) || tx.categoryId != categoryId) continue;
+    final owner = byId[tx.parentId] ?? tx;
+    if (owner.type != 'expense' || !owner.isBudgetIncluded ||
+        LedgerRules.isInternal(owner.type, owner.transferToAccountId, owner.note) ||
+        !owner.date.toIso8601String().startsWith(month)) {
+      continue;
+    }
+    total += tx.amountMinorUnits;
+  }
+  return total;
 }

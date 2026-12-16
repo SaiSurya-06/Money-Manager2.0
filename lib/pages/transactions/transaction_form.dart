@@ -531,9 +531,12 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
     if (confirmed == true && mounted) {
       final success = await ref.read(transactionsProvider.notifier).deleteTransaction(widget.transaction!);
-      if (success && mounted) {
+      if (!mounted) return;
+      if (success) {
         ToastNotification.show(context, 'Transaction deleted.');
         Navigator.pop(context); // Close TransactionForm
+      } else {
+        ToastNotification.show(context, ref.read(transactionsProvider).errorMessage ?? 'The transaction could not be deleted.', isError: true);
       }
     }
   }

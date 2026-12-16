@@ -1,3 +1,4 @@
+import '../finance/ledger_rules.dart';
 import '../database/database.dart';
 import 'execution_plan.dart';
 
@@ -161,7 +162,10 @@ class DatabaseRetriever {
     if (req.contains('budget') || plan.intent == 'budget') {
       final monthStr = "$targetYear-${(targetMonth ?? DateTime.now().month).toString().padLeft(2, '0')}";
       budgets = await db.rawQuery('''
-        SELECT b.limit_amount, c.name, b.category_id
+        SELECT b.limit_amount, c.name, b.category_id,
+          COALESCE((SELECT SUM(r.amount_minor) / 100.0 FROM ${LedgerRules.categoryRows} r
+            WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
+              AND strftime('%Y-%m', r.date) = b.month), 0) AS spent
         FROM budget b
         JOIN category c ON b.category_id = c.id
         WHERE b.month = ?

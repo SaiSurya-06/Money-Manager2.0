@@ -60,6 +60,7 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                 subtitle: const Text(
                     'A polished A4 table with health status and highlights.'),
                 onTap: () async {
+                  final messenger = ScaffoldMessenger.of(this.context);
                   Navigator.pop(context);
                   try {
                     await PdfReportHelper.generateAndShareBudgetReport(
@@ -67,16 +68,12 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                       spendings: spendings,
                       categories: categories,
                       monthStr: monthStr,
-                      currency: 'INR',
+                      currency: ref.read(authProvider).profile?.preferredCurrency ?? 'USD',
                     );
                   } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text('Failed to export PDF: $e'),
-                            backgroundColor: Colors.redAccent),
-                      );
-                    }
+                    messenger.showSnackBar(SnackBar(
+                        content: Text('Failed to export PDF: $e'),
+                        backgroundColor: Colors.redAccent));
                   }
                 },
               ),
@@ -86,6 +83,7 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                 subtitle: const Text(
                     'A plain CSV file compatible with Excel or Google Sheets.'),
                 onTap: () async {
+                  final messenger = ScaffoldMessenger.of(this.context);
                   Navigator.pop(context);
                   try {
                     await PdfReportHelper.generateAndShareBudgetCsv(
@@ -93,16 +91,12 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                       spendings: spendings,
                       categories: categories,
                       monthStr: monthStr,
-                      currency: 'INR',
+                      currency: ref.read(authProvider).profile?.preferredCurrency ?? 'USD',
                     );
                   } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text('Failed to export CSV: $e'),
-                            backgroundColor: Colors.redAccent),
-                      );
-                    }
+                    messenger.showSnackBar(SnackBar(
+                        content: Text('Failed to export CSV: $e'),
+                        backgroundColor: Colors.redAccent));
                   }
                 },
               ),

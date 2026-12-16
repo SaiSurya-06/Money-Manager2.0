@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show debugPrintStack;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/utils/app_logger.dart';
 import 'package:intl/intl.dart';
 import 'package:home_widget/home_widget.dart';
 import '../core/constants/app_constants.dart';
 import '../core/database/database.dart';
 import '../core/finance/ledger_rules.dart';
 import '../core/utils/currency_formatter.dart';
-import '../models/transaction.dart';
 import '../models/savings_goal.dart';
 import '../core/analytics/ai_analyst.dart';
 import '../core/analytics/health_score_service.dart';
@@ -82,6 +83,10 @@ class AnalyticsState {
   final List<AiGoalProjection> aiGoalProjections;
   final List<AiRecommendation> aiRecommendations;
   final bool isLoading;
+  /// Set when the last refresh failed. The other fields then hold the last
+  /// values that did load, or nothing if [hasData] is false.
+  final String? errorMessage;
+  final bool hasData;
 
   AnalyticsState({
     required this.monthlyData,
@@ -107,7 +112,82 @@ class AnalyticsState {
     this.aiGoalProjections = const [],
     this.aiRecommendations = const [],
     this.isLoading = false,
+    this.errorMessage,
+    this.hasData = false,
   });
+
+  AnalyticsState withStatus({required bool isLoading, String? errorMessage}) => AnalyticsState(
+        monthlyData: monthlyData,
+        categoryData: categoryData,
+        incomeCategoryData: incomeCategoryData,
+        personCategoryData: personCategoryData,
+        personIncomeCategoryData: personIncomeCategoryData,
+        netWorthData: netWorthData,
+        categoryTrends: categoryTrends,
+        totalBalance: totalBalance,
+        monthlyIncome: monthlyIncome,
+        monthlyExpenses: monthlyExpenses,
+        netSavings: netSavings,
+        todayIncome: todayIncome,
+        todayExpenses: todayExpenses,
+        todayMajorExpenseCategory: todayMajorExpenseCategory,
+        todayMajorExpenseAmount: todayMajorExpenseAmount,
+        todayMajorIncomeCategory: todayMajorIncomeCategory,
+        todayMajorIncomeAmount: todayMajorIncomeAmount,
+        healthScore: healthScore,
+        aiForecast: aiForecast,
+        aiAnomalies: aiAnomalies,
+        aiGoalProjections: aiGoalProjections,
+        aiRecommendations: aiRecommendations,
+        isLoading: isLoading,
+        errorMessage: errorMessage,
+        hasData: hasData,
+      );
+}
+
+/// Balance of all non-card accounts at the end of each of the last 31 days,
+/// oldest first, rebuilt backwards from [currentMinor] (#28). [rows] are
+/// top-level ledger rows.
+List<NetWorthPoint> netWorthSeries({
+  required DateTime now,
+  required int currentMinor,
+  required Set<int> cardAccountIds,
+  required List<Map<String, Object?>> rows,
+}) {
+  final changeByDay = <String, int>{};
+  for (final row in rows) {
+    final type = row['type'] as String;
+    final minor = row['amount_minor'] as int;
+    final account = row['account_id'] as int;
+    final to = LedgerRules.destinationOf(
+        type, row['transfer_to_account_id'] as int?, row['note'] as String?);
+    final sourceCounts = !cardAccountIds.contains(account);
+    var change = 0;
+    if (LedgerRules.isInternal(type, row['transfer_to_account_id'] as int?, row['note'] as String?)) {
+      if (to == null) continue;
+      if (sourceCounts) change -= minor;
+      if (!cardAccountIds.contains(to)) change += minor;
+    } else if (sourceCounts) {
+      change = type == 'income' ? minor : (type == 'expense' ? -minor : 0);
+    }
+    final day = (row['date'] as String).substring(0, 10);
+    changeByDay[day] = (changeByDay[day] ?? 0) + change;
+  }
+
+  String key(DateTime d) => d.toIso8601String().substring(0, 10);
+  final today = DateTime(now.year, now.month, now.day);
+  final points = [NetWorthPoint(date: now, amount: currentMinor / 100)];
+  // Rows dated after today are already in the current balance.
+  var balance = currentMinor;
+  changeByDay.forEach((day, change) {
+    if (day.compareTo(key(today)) > 0) balance -= change;
+  });
+  for (var i = 0; i < 30; i++) {
+    balance -= changeByDay[key(DateTime(today.year, today.month, today.day - i))] ?? 0;
+    points.add(NetWorthPoint(
+        date: DateTime(today.year, today.month, today.day - i - 1), amount: balance / 100));
+  }
+  return points.reversed.toList();
 }
 
 class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
@@ -146,27 +226,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
   Future<void> _executeRefresh() async {
     try {
-      state = AnalyticsState(
-        monthlyData: state.monthlyData,
-        categoryData: state.categoryData,
-        incomeCategoryData: state.incomeCategoryData,
-        netWorthData: state.netWorthData,
-        totalBalance: state.totalBalance,
-        monthlyIncome: state.monthlyIncome,
-        monthlyExpenses: state.monthlyExpenses,
-        netSavings: state.netSavings,
-        todayIncome: state.todayIncome,
-        todayExpenses: state.todayExpenses,
-        todayMajorExpenseCategory: state.todayMajorExpenseCategory,
-        todayMajorExpenseAmount: state.todayMajorExpenseAmount,
-        todayMajorIncomeCategory: state.todayMajorIncomeCategory,
-        todayMajorIncomeAmount: state.todayMajorIncomeAmount,
-        healthScore: state.healthScore,
-        aiForecast: state.aiForecast,
-        aiAnomalies: state.aiAnomalies,
-        aiGoalProjections: state.aiGoalProjections,
-        isLoading: true,
-      );
+      state = state.withStatus(isLoading: true);
 
       final db = await AppDatabase.instance.database;
       final now = DateTime.now();
@@ -178,7 +238,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final sixMonthsAgoStr = DateFormat('yyyy-MM-dd').format(sixMonthsAgo);
 
       final List<Map<String, dynamic>> txRows = await db.rawQuery('''
-        SELECT t.id, t.account_id, t.category_id, t.title, t.amount, t.type, t.date, t.note, t.recurrence, t.is_private, t.tags, t.parent_id, t.transfer_to_account_id, t.created_at,
+        SELECT t.id, t.account_id, t.category_id, t.title, ${LedgerRules.amountMinorSql('t')} / 100.0 AS amount, t.type, t.date, t.note, t.recurrence, t.is_private, t.tags, t.parent_id, t.transfer_to_account_id, t.created_at,
                c.name as category_name, c.color as category_color, c.type as category_type
         FROM transaction_log t
         INNER JOIN category c ON t.category_id = c.id
@@ -381,45 +441,25 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         ));
       }
 
-      // 4. Fetch Net Worth Trend Line (last 30 days)
-      final List<NetWorthPoint> netWorthData = [];
+      // 4. Net Worth Trend Line (last 30 days), from the database: the loaded
+      // transaction list also holds split parts.
       final transactions = _ref.read(transactionsProvider).transactions;
-
-      final creditCardAccountIds = accounts
-          .where((acc) => acc.type == 'Credit Card')
-          .map((acc) => acc.id)
-          .whereType<int>()
-          .toSet();
-
-      double runningNetWorth = totalBalance;
-      netWorthData.add(NetWorthPoint(date: now, amount: runningNetWorth));
-
-      final Map<String, List<Transaction>> txsByDate = {};
-      for (var tx in transactions) {
-        final dateKey = tx.date.toIso8601String().substring(0, 10);
-        txsByDate.putIfAbsent(dateKey, () => []).add(tx);
-      }
-
-      DateTime walkDate = DateTime.now();
-      for (int i = 0; i < 30; i++) {
-        walkDate = walkDate.subtract(const Duration(days: 1));
-        final dateKey = walkDate.toIso8601String().substring(0, 10);
-        
-        final daysTxs = txsByDate[dateKey] ?? [];
-        for (var tx in daysTxs) {
-          if (creditCardAccountIds.contains(tx.accountId)) {
-            continue;
-          }
-          if (tx.type == 'income') {
-            runningNetWorth -= tx.amount;
-          } else if (tx.type == 'expense') {
-            runningNetWorth += tx.amount;
-          }
-        }
-        netWorthData.add(NetWorthPoint(date: walkDate, amount: runningNetWorth));
-      }
-
-      final sortedNetWorth = netWorthData.reversed.toList();
+      final netWorthRows = await db.query('transaction_log',
+          columns: [
+            'account_id', 'type', 'date', 'note', 'transfer_to_account_id',
+            '${LedgerRules.amountMinorSql('transaction_log')} AS amount_minor',
+          ],
+          where: 'parent_id IS NULL AND date >= ?',
+          whereArgs: [DateTime(now.year, now.month, now.day - 31).toIso8601String().substring(0, 10)]);
+      final sortedNetWorth = netWorthSeries(
+        now: now,
+        currentMinor: (totalBalance * 100).round(),
+        cardAccountIds: {
+          for (final acc in accounts)
+            if (acc.type == 'Credit Card' && acc.id != null) acc.id!
+        },
+        rows: netWorthRows,
+      );
 
       // Update Home Screen Widget
       try {
@@ -469,14 +509,21 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       final Map<int, double> categoryHistoricalAverage = {};
       final Map<String, List<double>> categoryMonthlyHistories = {};
+      final Map<String, double> lastMonthByCategory = {};
 
+      final completedMonths = AiAnalyst.completedMonths(
+          txRows.map((r) => (r['date'] as String).substring(0, 7)), currentMonth);
       historyByCatAndMonth.forEach((catId, monthMap) {
         if (monthMap.isNotEmpty) {
           final sum = monthMap.values.reduce((a, b) => a + b);
           categoryHistoricalAverage[catId] = sum / monthMap.length;
-          
+
           final catName = categoryNamesMap[catId] ?? 'Category';
-          categoryMonthlyHistories[catName] = monthMap.values.toList();
+          final series = [for (final m in completedMonths) monthMap[m] ?? 0.0];
+          if (series.length >= 2) {
+            categoryMonthlyHistories[catName] = series;
+            lastMonthByCategory[catName] = series.last;
+          }
         }
       });
 
@@ -518,7 +565,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final currency = profile?.preferredCurrency ?? 'USD';
 
       // Compute AI/ML metrics
-      final aiForecast = AiAnalyst.calculateForecast(monthlyData, monthlyExpenses, categoryMonthlyHistories);
+      final completedHistory = monthlyData.sublist(monthlyData.length - 1 - completedMonths.length, monthlyData.length - 1);
+      final aiForecast = AiAnalyst.calculateForecast(completedHistory, categoryMonthlyHistories);
       final aiAnomalies = AiAnalyst.detectAnomalies(transactions, categoryNamesMap, currency);
 
       final List<Map<String, dynamic>> goalsData = await db.query('savings_goal');
@@ -543,8 +591,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final aiRecommendations = AiAnalyst.generateRecommendations(
         transactions, 
         aiForecast.categoryForecasts, 
-        monthlyIncome > 0 ? ((monthlyIncome - monthlyExpenses) / monthlyIncome * 100) : 0.0,
-        currency
+        monthlyIncome > 0 ? ((monthlyIncome - monthlyExpenses) / monthlyIncome * 100) : null,
+        currency,
+        lastMonthByCategory: lastMonthByCategory,
       );
 
       final anomalyCount = aiAnomalies.length;
@@ -554,13 +603,18 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan");
       final debtPayments = debtData.isNotEmpty ? (debtData.first['total'] as num?)?.toDouble() ?? 0.0 : 0.0;
 
-      final List<Map<String, dynamic>> budgetsData = await db.query('budget', where: 'month = ?', whereArgs: [currentMonth]);
+      final List<Map<String, dynamic>> budgetsData = await db.rawQuery('''
+        SELECT b.limit_amount, COALESCE((SELECT SUM(r.amount_minor) / 100.0
+          FROM ${LedgerRules.categoryRows} r
+          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
+            AND strftime('%Y-%m', r.date) = b.month), 0) AS spent
+        FROM budget b WHERE b.month = ?
+      ''', [currentMonth]);
       double totalBudgetLimits = 0.0;
       double exceededAmount = 0.0;
       for (var b in budgetsData) {
-        final catId = b['category_id'] as int;
         final limit = (b['limit_amount'] as num).toDouble();
-        final spend = currentMonthSpendMap[catId] ?? 0.0;
+        final spend = (b['spent'] as num).toDouble();
         totalBudgetLimits += limit;
         if (spend > limit) {
           exceededAmount += (spend - limit);
@@ -606,22 +660,14 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         aiGoalProjections: aiGoalProjections,
         aiRecommendations: aiRecommendations,
         isLoading: false,
+        hasData: true,
       );
-    } catch (e) {
-      state = AnalyticsState(
-        monthlyData: [],
-        categoryData: [],
-        incomeCategoryData: [],
-        personCategoryData: [],
-        personIncomeCategoryData: [],
-        netWorthData: [],
-        categoryTrends: [],
-        healthScore: 100.0,
-        aiAnomalies: [],
-        aiGoalProjections: [],
-        aiRecommendations: [],
-        isLoading: false,
-      );
+    } catch (e, stack) {
+      AppLogger.w('Analytics refresh failed', error: e, tag: 'Analytics');
+      debugPrintStack(stackTrace: stack, maxFrames: 8);
+      if (!mounted) return;
+      state = state.withStatus(
+          isLoading: false, errorMessage: 'Your figures could not be loaded.');
     }
   }
 }

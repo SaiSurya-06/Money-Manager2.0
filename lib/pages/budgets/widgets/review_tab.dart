@@ -203,30 +203,6 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             const SizedBox(height: 24),
           ],
 
-          // 3. Monthly carry-forward planning
-          Text('Monthly Carry-Forward Plan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
-          const SizedBox(height: 12),
-          
-          const GlassmorphismCard(
-            child: Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Next Month Strategy',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'When August starts, we will carry forward your unallocated leftovers (₹3,000) '
-                    'and auto-adjust your Wants categories based on your check-in notes to ensure comfortable saving.',
-                    style: TextStyle(color: Colors.grey, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-          ),
           const SizedBox(height: 30),
         ],
       ),

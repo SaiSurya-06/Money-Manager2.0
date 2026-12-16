@@ -46,8 +46,8 @@ void main() {
     await db.insert('report_history', legacy);
 
     final generated = await Future.wait([
-      service.generateReportsForMonth(1, '2026-05'),
-      service.generateReportsForMonth(1, '2026-05'),
+      service.generateReportsForMonth(1, '2026-05', currency: 'INR'),
+      service.generateReportsForMonth(1, '2026-05', currency: 'INR'),
     ]);
     expect(generated.first, hasLength(2));
     final first = generated.first.first;
@@ -61,7 +61,7 @@ void main() {
       BEGIN SELECT RAISE(ABORT, 'simulated failure'); END
     ''');
     await expectLater(
-      service.generateReportsForMonth(1, '2026-05', forceRegenerate: true),
+      service.generateReportsForMonth(1, '2026-05', forceRegenerate: true, currency: 'INR'),
       throwsA(isA<DatabaseException>()),
     );
 
@@ -81,12 +81,22 @@ void main() {
   });
 
   test('regeneration removes the superseded report folder (#77)', () async {
-    final first = (await service.generateReportsForMonth(1, '2026-05')).first;
-    final second = (await service.generateReportsForMonth(1, '2026-05', forceRegenerate: true)).first;
+    final first = (await service.generateReportsForMonth(1, '2026-05', currency: 'INR')).first;
+    final second = (await service.generateReportsForMonth(1, '2026-05', forceRegenerate: true, currency: 'INR')).first;
 
     expect(second.filePath, isNot(first.filePath));
     expect(File('${directory.path}/reports/monthly/${first.filePath}').existsSync(), isFalse);
     expect(await service.readReport(1, second), isNotEmpty);
+  });
+
+  test('#31 reports are made in the chosen currency and a cached pair in another one is replaced', () async {
+    final startup = await service.generateReportsForMonth(1, '2026-05', isAuto: true, currency: 'USD');
+    expect(startup.map((r) => r.currency), ['USD', 'USD']);
+    final same = await service.generateReportsForMonth(1, '2026-05', currency: 'USD');
+    expect(same.first.filePath, startup.first.filePath);
+    final changed = await service.generateReportsForMonth(1, '2026-05', currency: 'JPY');
+    expect(changed.first.filePath, isNot(startup.first.filePath));
+    expect(changed.map((r) => r.currency), ['JPY', 'JPY']);
   });
 
   test('v17 migration is additive and catalog key is unique', () async {

@@ -1,4 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
+import '../core/utils/money.dart';
+import 'transactions_provider.dart';
 import '../core/database/database.dart';
 import '../core/finance/ledger_rules.dart';
 import '../core/database/daos/budget_dao.dart';
@@ -54,6 +57,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
           isLoading: true,
         )) {
     loadBudgetsForMonth(state.selectedMonth);
+    // Every add, edit, delete, import and automatic posting replaces this list.
+    ref.listen(transactionsProvider.select((s) => s.transactions),
+        (_, __) => loadBudgetsForMonth(state.selectedMonth));
   }
 
   Future<void> loadBudgetsForMonth(String month) async {
@@ -105,40 +111,73 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     loadBudgetsForMonth(month);
   }
 
-  Future<bool> setBudget(
-    int categoryId,
-    double limitAmount, {
-    String recurrence = 'monthly',
-    String? groupName,
-  }) async {
+  /// Runs [body] in one database transaction and reloads once. False means
+  /// nothing was stored.
+  Future<bool> _write(Future<void> Function(DatabaseExecutor txn) body) async {
+    final month = state.selectedMonth;
     try {
-      final month = state.selectedMonth;
-      final existing = await _budgetDao.getBudgetForCategoryAndMonth(categoryId, month);
-
-      if (existing != null) {
-        final updated = existing.copyWith(
-          limitAmount: limitAmount,
-          recurrence: recurrence,
-          groupName: groupName,
-        );
-        await _budgetDao.updateBudget(updated);
-      } else {
-        final budget = Budget(
-          categoryId: categoryId,
-          month: month,
-          limitAmount: limitAmount,
-          recurrence: recurrence,
-          groupName: groupName,
-        );
-        await _budgetDao.insertBudget(budget);
-      }
-
-      await loadBudgetsForMonth(month);
-      return true;
+      final db = await AppDatabase.instance.database;
+      await db.transaction(body);
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to save budget: $e');
       return false;
     }
+    await loadBudgetsForMonth(month);
+    return true;
+  }
+
+  /// A null [recurrence] or [groupName] keeps what is already stored.
+  Future<bool> setBudget(
+    int categoryId,
+    double limitAmount, {
+    String? recurrence,
+    String? groupName,
+  }) =>
+      _write((txn) => BudgetDao.upsert(txn,
+          categoryId: categoryId,
+          month: state.selectedMonth,
+          limitMinor: Money.fromMajorUnits(limitAmount).minorUnits,
+          recurrence: recurrence,
+          groupName: groupName));
+
+  /// Stores several limits for [month] together: all of them, or none.
+  Future<bool> setBudgets(Map<int, int> limitsMinor, {required String month}) =>
+      _write((txn) async {
+        for (final e in limitsMinor.entries) {
+          await BudgetDao.upsert(txn,
+              categoryId: e.key, month: month, limitMinor: e.value);
+        }
+      });
+
+  /// Moves part of one budget's limit to another, atomically. Returns null on
+  /// success, otherwise the reason shown to the user.
+  Future<String?> transferBudget(int fromId, int toId, int amountMinor) async {
+    if (fromId == toId) return 'Choose two different categories.';
+    if (amountMinor <= 0) return 'Enter an amount above zero.';
+    String? refused;
+    final month = state.selectedMonth;
+    final ok = await _write((txn) async {
+      final rows = await txn.query('budget',
+          where: 'month = ? AND category_id IN (?, ?)',
+          whereArgs: [month, fromId, toId]);
+      final limits = {
+        for (final row in rows)
+          row['category_id'] as int: Budget.fromMap(row).limitAmountMinor,
+      };
+      final from = limits[fromId], to = limits[toId];
+      if (from == null || to == null) {
+        refused = 'One of these budgets no longer exists.';
+      } else if (from < amountMinor) {
+        refused = 'The amount is more than the source budget.';
+      } else {
+        await BudgetDao.upsert(txn,
+            categoryId: fromId, month: month, limitMinor: from - amountMinor);
+        await BudgetDao.upsert(txn,
+            categoryId: toId, month: month, limitMinor: to + amountMinor);
+      }
+    });
+    if (refused != null) return refused;
+    return ok ? null : 'The budgets could not be saved. Nothing was moved.';
   }
 
   Future<bool> deleteBudget(int id) async {
@@ -158,7 +197,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final List<Map<String, dynamic>> results = await db.rawQuery('''
       SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND strftime('%Y-%m', r.date) = ?
       GROUP BY r.category_id
     ''', [month]);
 
@@ -181,7 +220,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
         final result = await db.rawQuery('''
           SELECT SUM(r.amount_minor) / 100.0 as total
           FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND r.date >= ?
+          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ?
         ''', [budget.categoryId, startOfWeekStr]);
         return (result.first['total'] as num?)?.toDouble() ?? 0.0;
       } else if (budget.recurrence == 'bi-weekly') {
@@ -190,7 +229,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
         final result = await db.rawQuery('''
           SELECT SUM(r.amount_minor) / 100.0 as total
           FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND r.date >= ?
+          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ?
         ''', [budget.categoryId, startOfBiWeeklyStr]);
         return (result.first['total'] as num?)?.toDouble() ?? 0.0;
       }
@@ -200,7 +239,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
     ''', [budget.categoryId, selectedMonth]);
     
     double totalMonthSpent = (result.first['total'] as num?)?.toDouble() ?? 0.0;
@@ -220,7 +259,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
       SELECT r.id, r.account_id, r.category_id, r.title, r.amount_minor, r.type, r.date,
              r.is_private, r.is_budget_included, r.tags, r.created_at
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND strftime('%Y-%m', r.date) = ?
     ''', [month]);
 
     final byCategory = <int, List<Transaction>>{
@@ -252,6 +291,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
       'icon': 'monetization_on',
       'color': 'E53935',
       'is_default': 1,
+      'is_system': 1,
       'type': 'expense'
     });
   }
@@ -261,7 +301,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.totalRows} r
-      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id != ? AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id != ? AND strftime('%Y-%m', r.date) = ?
     ''', [totalBudgetCatId, month]);
     return (result.first['total'] as num?)?.toDouble() ?? 0.0;
   }
@@ -293,7 +333,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
 
   /// Checks if adding a new transaction triggers a budget threshold alert (80% or 100%).
   /// This fires immediately when a transaction is added.
-  Future<void> checkBudgetThreshold({
+  static Future<void> checkBudgetThreshold({
     required int categoryId,
     required double txAmount,
     required DateTime txDate,
@@ -302,7 +342,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     if (txType != 'expense') return; // Only expenses impact budget
 
     final month = txDate.toIso8601String().substring(0, 7);
-    final budget = await _budgetDao.getBudgetForCategoryAndMonth(categoryId, month);
+    final budget = await BudgetDao().getBudgetForCategoryAndMonth(categoryId, month);
     if (budget == null) return;
 
     final db = await AppDatabase.instance.database;
@@ -311,7 +351,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final List<Map<String, dynamic>> result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
     ''', [categoryId, month]);
 
     final double currentSpend = (result.first['total'] as num?)?.toDouble() ?? 0.0;
@@ -343,37 +383,12 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     else if (previousPercent < 100.0 && currentPercent >= 100.0) {
       await NotificationService.instance.showBudgetAlert(categoryName, 100.0);
     }
-
-    // Refresh budgets state to update UI
-    await loadBudgetsForCurrentMonth();
   }
 
-  Future<void> applyOptimizations(List<dynamic> suggestions) async {
-    try {
-      final month = state.selectedMonth;
-      for (var s in suggestions) {
-        final db = await AppDatabase.instance.database;
-        final catResult = await db.query(
-          'category',
-          columns: ['id'],
-          where: 'name = ?',
-          whereArgs: [s.categoryName],
-        );
-        if (catResult.isEmpty) continue;
-        final categoryId = catResult.first['id'] as int;
-
-        final existing = await _budgetDao.getBudgetForCategoryAndMonth(categoryId, month);
-        if (existing != null) {
-          final newLimit = (existing.limitAmount - s.reductionAmount).clamp(0.0, double.infinity);
-          final updated = existing.copyWith(limitAmount: newLimit);
-          await _budgetDao.updateBudget(updated);
-        }
-      }
-      await loadBudgetsForMonth(month);
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to apply optimizations: $e');
-    }
-  }
+  /// Lowers the limits in [newLimitsMinor] (category id -> new limit) in one
+  /// transaction. Returns false when nothing was stored.
+  Future<bool> applyOptimizations(Map<int, int> newLimitsMinor) =>
+      setBudgets(newLimitsMinor, month: state.selectedMonth);
 }
 
 final budgetsProvider = StateNotifierProvider<BudgetsNotifier, BudgetsState>((ref) {

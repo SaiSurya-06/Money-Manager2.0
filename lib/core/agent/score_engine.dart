@@ -26,10 +26,8 @@ class ScoreEngine implements FinancialEngine {
       for (var b in data.budgets) {
         totalLimit += (b['limit_amount'] as num).toDouble();
       }
-      for (var s in data.transactions) {
-        if (s['type'] == 'expense') {
-          totalSpent += (s['amount'] as num).toDouble();
-        }
+      for (var b in data.budgets) {
+        totalSpent += (b['spent'] as num?)?.toDouble() ?? 0.0;
       }
       if (totalLimit > 0) {
         final ratio = totalSpent / totalLimit;

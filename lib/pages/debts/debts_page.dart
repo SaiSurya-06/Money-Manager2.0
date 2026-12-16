@@ -1,3 +1,4 @@
+import '../../core/utils/money.dart';
 import 'package:flutter/material.dart';
 import '../../core/finance/input_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,15 +97,22 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                   return;
                 }
                 final acc = selected;
+                if (Money.fromMajorUnits(amt).minorUnits > Money.fromMajorUnits(debt.balance).minorUnits) {
+                  ToastNotification.show(context, 'You owe ${CurrencyFormatter.format(debt.balance, currency)}. Enter that amount or less.', isError: true);
+                  return;
+                }
                 if (acc.balance < amt) {
                   ToastNotification.show(context, 'Insufficient balance in selected account.', isError: true);
                   return;
                 }
 
                 final success = await ref.read(debtsProvider.notifier).recordPayment(debt.id!, amt, selected.id!);
-                if (success && mounted) {
+                if (!mounted) return;
+                if (success) {
                   ToastNotification.show(context, 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.');
                   Navigator.pop(context);
+                } else {
+                  ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The payment could not be saved.', isError: true);
                 }
               },
               child: const Text('Save'),
@@ -536,7 +544,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       controller: _originalAmountController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Original Debt', prefixIcon: Icon(Icons.money)),
-                      validator: (val) => val == null || double.tryParse(val) == null ? 'Invalid amount' : null,
+                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -545,7 +553,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       controller: _balanceController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Current Balance', prefixIcon: Icon(Icons.account_balance_wallet)),
-                      validator: (val) => val == null || double.tryParse(val) == null ? 'Invalid amount' : null,
+                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
                     ),
                   ),
                 ],
@@ -559,7 +567,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       controller: _interestController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Interest Rate %', prefixIcon: Icon(Icons.percent)),
-                      validator: (val) => val == null || double.tryParse(val) == null ? 'Invalid rate' : null,
+                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid rate' : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -568,7 +576,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       controller: _paymentController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Monthly Payment', prefixIcon: Icon(Icons.payment)),
-                      validator: (val) => val == null || double.tryParse(val) == null ? 'Invalid payment' : null,
+                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid payment' : null,
                     ),
                   ),
                 ],
@@ -632,7 +640,19 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
     final rate = widget.debt.interestRate / 100 / 12;
     final payment = widget.debt.monthlyPayment;
     
-    DateTime paymentDate = DateTime.now();
+    // A loan that has not started yet is scheduled from its start date (#61).
+    DateTime paymentDate = widget.debt.startDate.isAfter(DateTime.now())
+        ? widget.debt.startDate
+        : DateTime.now();
+    if (payment <= tempBalance * rate && tempBalance > 0) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          'The monthly payment does not cover the interest, so this debt will keep growing.',
+          style: TextStyle(fontSize: 12, color: Color(0xFFE53935)),
+        ),
+      );
+    }
 
     for (int i = 1; i <= 12; i++) {
       if (tempBalance <= 0) break;

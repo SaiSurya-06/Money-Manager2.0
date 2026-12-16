@@ -251,6 +251,28 @@ class TransactionDao {
     });
   }
 
+  static final _ownedNote = RegExp(
+      r'^(Contribution to savings goal|Withdrawal from savings goal|Payment towards debt/loan) "(.+)"\.$',
+      dotAll: true);
+
+  /// Goal and debt entries moved a goal or debt balance too, so changing them
+  /// from the ledger would count the money twice (#26). Entries whose goal or
+  /// debt no longer exists are free again.
+  Future<void> _refuseGoalOrDebtEntry(DatabaseExecutor txn, int id) async {
+    final rows = await txn.query('transaction_log',
+        columns: ['note'], where: 'id = ?', whereArgs: [id]);
+    final note = rows.isEmpty ? null : rows.single['note'] as String?;
+    final match = note == null ? null : _ownedNote.firstMatch(note);
+    if (match == null) return;
+    final isDebt = match.group(1)!.startsWith('Payment');
+    final owner = await txn.query(isDebt ? 'debt_loan' : 'savings_goal',
+        columns: ['id'], where: 'name = ?', whereArgs: [match.group(2)], limit: 1);
+    if (owner.isEmpty) return;
+    throw LinkedEntryException(isDebt
+        ? 'This is a payment towards "${match.group(2)}" and also changed that debt, so it cannot be edited or deleted here.'
+        : 'This entry belongs to the savings goal "${match.group(2)}", so it cannot be edited or deleted here. Use Contribute or Withdraw on the goal.');
+  }
+
   Future<int> updateTransaction(Transaction newTx, Transaction oldTx,
       {List<Map<String, dynamic>>? splits}) async {
     final db = await _dbProvider.database;
@@ -292,6 +314,7 @@ class TransactionDao {
     if (newTx.id == null || newTx.id != oldTx.id) {
       throw ArgumentError('An edit must reference the same saved transaction.');
     }
+    await _refuseGoalOrDebtEntry(txn, newTx.id!);
     final saved = await _getTransaction(txn, newTx.id!);
     if (saved == null) return 0;
 
@@ -355,7 +378,10 @@ class TransactionDao {
     if (id == null) return 0;
 
     final db = await _dbProvider.database;
-    return db.transaction((txn) => _deleteTransaction(txn, id));
+    return db.transaction((txn) async {
+      await _refuseGoalOrDebtEntry(txn, id);
+      return _deleteTransaction(txn, id);
+    });
   }
 
   /// Deletes an entry and returns it as stored, for Undo.
@@ -364,6 +390,7 @@ class TransactionDao {
     return db.transaction((txn) async {
       final rows = await txn.query('transaction_log', where: 'id = ?', whereArgs: [id]);
       if (rows.isEmpty) return null;
+      await _refuseGoalOrDebtEntry(txn, id);
       final parts = await txn.query('transaction_log',
           where: 'parent_id = ?', whereArgs: [id], orderBy: 'id ASC');
       await _deleteTransaction(txn, id);
@@ -559,8 +586,16 @@ class TransactionDao {
     final db = await _dbProvider.database;
     await db.transaction((txn) async {
       for (final id in txs.map((tx) => tx.id).whereType<int>().toSet()) {
+        await _refuseGoalOrDebtEntry(txn, id);
         await _deleteTransaction(txn, id);
       }
     });
   }
+}
+
+class LinkedEntryException implements Exception {
+  LinkedEntryException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }

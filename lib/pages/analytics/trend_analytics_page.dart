@@ -1,3 +1,5 @@
+import '../../widgets/common/analytics_load_guard.dart';
+import '../../providers/monthly_budget_summary_provider.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -143,7 +145,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   if (budgets.isNotEmpty) {
     int metBudgets = 0;
     for (var b in budgets) {
-      final spent = currentCategorySpends[b.categoryId] ?? 0.0;
+      final spent = budgetsState.categorySpendings[b.categoryId] ?? 0.0;
       if (spent <= b.limitAmount) {
         metBudgets++;
       }
@@ -190,18 +192,10 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double projectedMonthEndBalance = totalBalance - (dailyBurnRate * daysRemaining);
   final double runwayDays = dailyBurnRate > 0 ? (totalBalance / dailyBurnRate) : double.infinity;
 
-  double remainingBudgetTotal = 0.0;
-  if (budgets.isNotEmpty) {
-    double totalBudgetLimit = budgets.fold(0.0, (sum, b) => sum + b.limitAmount);
-    double totalSpentInBudgets = 0.0;
-    for (var b in budgets) {
-      totalSpentInBudgets += currentCategorySpends[b.categoryId] ?? 0.0;
-    }
-    remainingBudgetTotal = totalBudgetLimit - totalSpentInBudgets;
-  }
-  final double safeToSpendToday = daysRemaining > 0 
-      ? (remainingBudgetTotal > 0 ? remainingBudgetTotal / daysRemaining : 0.0) 
-      : 0.0;
+  // The same figure the Money Map shows for today, so both agree (#68).
+  final today = ref.watch(monthlyBudgetSummaryProvider(null)).today;
+  final double safeToSpendToday =
+      today == null || today.remainingMinor < 0 ? 0.0 : today.remainingMinor / 100;
 
   double velocity = 0.0;
   double acceleration = 0.0;
@@ -409,7 +403,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
           ],
         ),
       ),
-      body: PremiumBackground(
+      body: AnalyticsLoadGuard(child: PremiumBackground(
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 750),
@@ -519,7 +513,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 

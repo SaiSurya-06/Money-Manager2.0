@@ -278,7 +278,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
       // Check budget threshold alerts immediately if expense is budget-eligible
       if (type == 'expense' && isBudgetIncluded) {
-        await _ref.read(budgetsProvider.notifier).checkBudgetThreshold(
+        await BudgetsNotifier.checkBudgetThreshold(
           categoryId: categoryId,
           txAmount: amount,
           txDate: date,
@@ -384,7 +384,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       }
 
       if (type == 'expense' && isBudgetIncluded) {
-        await _ref.read(budgetsProvider.notifier).checkBudgetThreshold(
+        await BudgetsNotifier.checkBudgetThreshold(
           categoryId: categoryId,
           txAmount: amount,
           txDate: date,

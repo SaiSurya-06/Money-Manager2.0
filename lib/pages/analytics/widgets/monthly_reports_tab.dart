@@ -5,7 +5,6 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../core/analytics/monthly_report_generator.dart';
 import '../../../core/utils/pdf_report_helper.dart';
-import '../../../core/notifications/notification_service.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../providers/categories_provider.dart';
@@ -396,29 +395,6 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                         suggestion,
                         style: const TextStyle(fontSize: 12.5, height: 1.4, fontFamily: 'Inter'),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_alert, size: 18, color: Colors.blueAccent),
-                      onPressed: () async {
-                        try {
-                          await NotificationService.instance.showCustomAlert(
-                            "Monthly Report Reminder",
-                            suggestion,
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Report Alert Reminder Created!')),
-                            );
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed to set reminder: $e')),
-                            );
-                          }
-                        }
-                      },
-                      tooltip: 'Set Notification Reminder',
                     ),
                   ],
                 ),

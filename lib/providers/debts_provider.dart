@@ -114,8 +114,16 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
         );
         if (updated != 1) throw StateError('Select an active account.');
         // 2. Update debt balance
-        final remainingMinor = Money.fromMajorUnits(debt.balance).minorUnits - amountMinor;
-        final newBalanceMinor = remainingMinor < 0 ? 0 : remainingMinor;
+        // Checked against the stored balance; the throw rolls back the account too (#27).
+        final owed = await txn.query('debt_loan',
+            columns: ['balance', 'balance_minor'], where: 'id = ?', whereArgs: [id]);
+        if (owed.isEmpty) throw StateError('This debt no longer exists.');
+        final owedMinor = owed.single['balance_minor'] as int? ??
+            Money.fromMajorUnits((owed.single['balance'] as num).toDouble()).minorUnits;
+        if (amountMinor <= 0 || amountMinor > owedMinor) {
+          throw StateError('A payment must be above zero and no more than the amount owed.');
+        }
+        final newBalanceMinor = owedMinor - amountMinor;
         await txn.rawUpdate(
           'UPDATE debt_loan SET balance = ?, balance_minor = ? WHERE id = ?',
           [newBalanceMinor / 100, newBalanceMinor, id],

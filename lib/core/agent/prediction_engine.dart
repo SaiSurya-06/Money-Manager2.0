@@ -48,13 +48,10 @@ class PredictionEngine implements FinancialEngine {
       categoryNames[catId] = b['name']?.toString() ?? 'Other';
     }
 
-    final categorySpends = <int, double>{};
-    for (var tx in data.transactions) {
-      if (tx['type'] == 'expense' && tx['category_id'] != null) {
-        final catId = tx['category_id'] as int;
-        categorySpends[catId] = (categorySpends[catId] ?? 0.0) + (tx['amount'] as num).toDouble();
-      }
-    }
+    final categorySpends = <int, double>{
+      for (final b in data.budgets)
+        b['category_id'] as int: (b['spent'] as num?)?.toDouble() ?? 0.0,
+    };
 
     categorySpends.forEach((catId, spent) {
       final limit = budgetLimits[catId];

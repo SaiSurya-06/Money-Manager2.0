@@ -76,4 +76,8 @@ class LedgerRules {
       "$r.type = 'expense' AND $r.is_internal = 0";
 
   static String income(String r) => "$r.type = 'income'";
+
+  /// Spending that counts against a budget. Every budget comparison uses this (#20).
+  static String budgetSpending(String r) =>
+      '${spending(r)} AND $r.is_budget_included = 1';
 }

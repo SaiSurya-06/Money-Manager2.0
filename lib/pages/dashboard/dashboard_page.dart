@@ -1,3 +1,4 @@
+import '../../widgets/common/analytics_load_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,7 +100,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
         ),
       ),
-      body: SafeArea(
+      body: AnalyticsLoadGuard(child: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
             // Trigger state reload
@@ -262,7 +263,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

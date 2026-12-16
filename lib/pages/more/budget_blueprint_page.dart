@@ -7,7 +7,9 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:excel/excel.dart' hide Border;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import '../../core/database/database.dart';
+import '../../core/finance/ledger_rules.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/budgets_provider.dart';
@@ -23,9 +25,9 @@ class BudgetBlueprintPage extends ConsumerStatefulWidget {
 
 class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   final _formKey = GlobalKey<FormState>();
-  final _incomeController = TextEditingController(text: "50000");
-  final _fixedExpensesController = TextEditingController(text: "20000");
-  final _savingsGoalController = TextEditingController(text: "10000");
+  final _incomeController = TextEditingController();
+  final _fixedExpensesController = TextEditingController();
+  final _savingsGoalController = TextEditingController();
 
   // Custom Strategy percentages
   final _customNeedsController = TextEditingController(text: "50");
@@ -154,54 +156,17 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     // 2. Fetch Category data and historical spending from Database
     final db = await AppDatabase.instance.database;
 
-    // Load categories
-    final List<Map<String, dynamic>> cats = await db.query('category');
+    // Only categories a spending budget makes sense for (NEW-001).
+    final List<Map<String, dynamic>> cats = await db.query('category',
+        where: "type IN ('expense', 'both') AND is_system = 0 AND is_archived = 0 AND name != 'Total Budget'");
     final catTypes = <int, String>{};
     for (var c in cats) {
-      final id = c['id'] as int;
-      
-      // Classify category types
       final nameLower = (c['name'] as String).toLowerCase();
-      if (nameLower == 'rent' || nameLower == 'utilities' || nameLower == 'health' || nameLower == 'transport' || nameLower == 'credit card payment') {
-        catTypes[id] = 'needs';
-      } else if (nameLower == 'food' || nameLower == 'entertainment' || nameLower == 'other') {
-        catTypes[id] = 'wants';
-      } else {
-        catTypes[id] = 'wants'; // Default
-      }
+      const needs = {'rent', 'utilities', 'health', 'transport'};
+      catTypes[c['id'] as int] = needs.contains(nameLower) ? 'needs' : 'wants';
     }
 
-    // Load transaction spending for the last 3 months
-    final List<Map<String, dynamic>> txs = await db.rawQuery('''
-      SELECT category_id, amount, strftime('%Y-%m', date) as month
-      FROM transaction_log
-      WHERE type = 'expense'
-    ''');
-
-    // Group spending by month and category
-    final monthlySpending = <String, Map<int, double>>{};
-    final uniqueMonths = <String>{};
-
-    for (var tx in txs) {
-      final month = tx['month'] as String;
-      final catId = tx['category_id'] as int;
-      final amt = (tx['amount'] as num).toDouble();
-      
-      uniqueMonths.add(month);
-      monthlySpending.putIfAbsent(month, () => {});
-      monthlySpending[month]![catId] = (monthlySpending[month]![catId] ?? 0.0) + amt;
-    }
-
-    // Calculate average spending per category
-    final catAverages = <int, double>{};
-    final numMonths = uniqueMonths.isNotEmpty ? uniqueMonths.length : 1;
-
-    for (var month in uniqueMonths) {
-      final spendMap = monthlySpending[month]!;
-      for (var entry in spendMap.entries) {
-        catAverages[entry.key] = (catAverages[entry.key] ?? 0.0) + (entry.value / numMonths);
-      }
-    }
+    final catAverages = await blueprintMonthlyAverages(db, DateTime.now());
 
     // Sum actual average Needs and Wants
     double actualNeeds = 0.0;
@@ -261,44 +226,26 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         .map((e) => e.key)
         .toList();
 
-    Future<void> distribute(List<int> catIds, double totalTarget) async {
-      double totalActual = 0.0;
-      for (var id in catIds) {
-        totalActual += _categorySpendAverages[id] ?? 0.0;
-      }
+    final limits = {
+      ...blueprintLimitsMinor(needsCatIds, _targetNeeds, _categorySpendAverages),
+      ...blueprintLimitsMinor(wantsCatIds, _targetWants, _categorySpendAverages),
+    };
 
-      for (var id in catIds) {
-        double limitAmount;
-        if (totalActual > 0) {
-          final proportion = (_categorySpendAverages[id] ?? 0.0) / totalActual;
-          limitAmount = totalTarget * proportion;
-        } else {
-          limitAmount = totalTarget / catIds.length;
-        }
-
-        limitAmount = (limitAmount / 10).roundToDouble() * 10;
-        if (limitAmount < 10) limitAmount = 10;
-
-        await budgetsNotifier.setBudget(
-          id,
-          limitAmount,
-          recurrence: 'monthly',
-        );
-      }
+    final messenger = ScaffoldMessenger.of(context);
+    if (limits.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('No spending in the last three completed months to base budgets on. Nothing was changed.'),
+      ));
+      return;
     }
-
-    await distribute(needsCatIds, _targetNeeds);
-    await distribute(wantsCatIds, _targetWants);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Blueprint applied! budgets successfully created for $currentMonth."),
-          backgroundColor: Colors.green,
-        ),
-      );
-      Navigator.pop(context);
-    }
+    final saved = await budgetsNotifier.setBudgets(limits, month: currentMonth);
+    messenger.showSnackBar(SnackBar(
+      content: Text(saved
+          ? 'Blueprint applied: ${limits.length} budgets saved for $currentMonth.'
+          : 'The budgets could not be saved. Nothing was changed.'),
+      backgroundColor: saved ? Colors.green : Colors.redAccent,
+    ));
+    if (saved && mounted) Navigator.pop(context);
   }
 
   Future<void> _exportToPDF(String currencySymbol) async {
@@ -1024,4 +971,39 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ],
     );
   }
+}
+
+/// Average budget-eligible spending per category over the three completed
+/// months before [now], divided by the months that have any spending.
+Future<Map<int, double>> blueprintMonthlyAverages(
+    DatabaseExecutor db, DateTime now) async {
+  String day(DateTime d) => d.toIso8601String().substring(0, 10);
+  final rows = await db.rawQuery('''
+    SELECT r.category_id AS category_id, strftime('%Y-%m', r.date) AS month,
+           SUM(r.amount_minor) AS total
+    FROM ${LedgerRules.categoryRows} r
+    WHERE ${LedgerRules.budgetSpending('r')} AND r.date >= ? AND r.date < ?
+    GROUP BY 1, 2
+  ''', [day(DateTime(now.year, now.month - 3)), day(DateTime(now.year, now.month))]);
+  final months = {for (final row in rows) row['month']}.length;
+  final averages = <int, double>{};
+  for (final row in rows) {
+    final id = row['category_id'] as int;
+    averages[id] = (averages[id] ?? 0) + (row['total'] as int) / 100 / months;
+  }
+  return averages;
+}
+
+/// Splits [target] over [categoryIds] in proportion to their averages, rounded
+/// to 10 units. Categories with no spending get no budget at all.
+Map<int, int> blueprintLimitsMinor(
+    List<int> categoryIds, double target, Map<int, double> averages) {
+  final total = categoryIds.fold(0.0, (sum, id) => sum + (averages[id] ?? 0));
+  final limits = <int, int>{};
+  if (total <= 0) return limits;
+  for (final id in categoryIds) {
+    final units = (target * (averages[id] ?? 0) / total / 10).round() * 10;
+    if (units > 0) limits[id] = units * 100;
+  }
+  return limits;
 }

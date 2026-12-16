@@ -291,6 +291,12 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
         );
       } else {
         return PlanningWizard(
+          onCancel: () {
+            setState(() => _showWizard = false);
+            final notifier = ref.read(planningStateProvider.notifier);
+            notifier.resetPlan();
+            notifier.loadPlanningMeta();
+          },
           onCompleted: () {
             setState(() {
               _showWizard = false;

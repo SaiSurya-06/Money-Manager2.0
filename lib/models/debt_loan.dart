@@ -134,7 +134,15 @@ class DebtLoan {
   /// Calculates total interest paid over the payoff timeline
   double get totalInterestPaid {
     final int months = monthsToPayoff;
-    if (months <= 0) return 0.0;
-    return (monthlyPayment * months) - balance;
+    if (months <= 0 || interestRate <= 0) return 0.0;
+    // Month by month, because the last payment is usually smaller (#61).
+    final rate = interestRate / 100 / 12;
+    var owed = balance, total = 0.0;
+    for (var i = 0; i < months && owed > 0; i++) {
+      final interest = owed * rate;
+      total += interest;
+      owed = max(0.0, owed + interest - monthlyPayment);
+    }
+    return (total * 100).round() / 100;
   }
 }

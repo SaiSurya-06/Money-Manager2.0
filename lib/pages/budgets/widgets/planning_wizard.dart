@@ -10,7 +10,8 @@ import '../../../models/category.dart';
 
 class PlanningWizard extends ConsumerStatefulWidget {
   final VoidCallback onCompleted;
-  const PlanningWizard({super.key, required this.onCompleted});
+  final VoidCallback onCancel;
+  const PlanningWizard({super.key, required this.onCompleted, required this.onCancel});
 
   @override
   ConsumerState<PlanningWizard> createState() => _PlanningWizardState();
@@ -37,10 +38,9 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
   final Set<String> _deletedCategories = {};
 
   void _initializeCategories() {
-    if (_groupCategories.isNotEmpty) return;
-
+    // Rebuilt on every build, so categories that load late still appear (#57).
     final state = ref.read(planningStateProvider);
-    final dbCategories = ref.read(categoriesProvider).categories;
+    final dbCategories = ref.watch(categoriesProvider).selectableCategories;
 
     final Set<String> allNeeds = {};
     final Set<String> allWants = {};
@@ -49,7 +49,8 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
 
     // 1. Add categories from DB (Categories module)
     for (var cat in dbCategories) {
-      if (cat.type == 'income') continue;
+      if (cat.type == 'income' || cat.type == 'person' || cat.isSystem) continue;
+      if (_deletedCategories.contains(cat.name.toLowerCase())) continue;
       final group = state.customCategoryGroups[cat.name] ?? _classifyCategory(cat.name);
       if (group == 'Needs') allNeeds.add(cat.name);
       if (group == 'Wants') allWants.add(cat.name);
@@ -148,7 +149,11 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => notifier.setStep(state.currentStep - 1),
               )
-            : null,
+            : IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: 'Cancel planning',
+                onPressed: widget.onCancel,
+              ),
       ),
       body: SafeArea(
         child: Padding(
@@ -360,7 +365,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: totalPercent == 100.0 ? Colors.green : Colors.redAccent,
+            color: state.splitIsComplete ? Colors.green : Colors.redAccent,
           ),
         ),
         const SizedBox(height: 16),
@@ -910,26 +915,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   return;
                 }
 
-                // 1. Insert Category into DB
-                final newCat = Category(
-                  name: name,
-                  icon: 'account_balance_wallet',
-                  color: '607D8B',
-                  isDefault: false,
-                  type: 'expense',
-                );
-
-                final catId = await ref.read(categoriesProvider.notifier).addCategory(newCat);
-                if (catId == null) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Failed to add category to database.'), backgroundColor: Colors.redAccent),
-                    );
-                  }
-                  Navigator.pop(context);
-                  return;
-                }
-
+                // The category itself is created when the plan is saved (#57).
                 // 2. Add locally
                 setState(() {
                   _groupCategories[groupKey]?.add(name);
@@ -1032,13 +1018,12 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
   }
 
   Widget _buildNavigationButtons(PlanningState state, PlanningStateNotifier notifier) {
-    final totalPercent = state.needsPct + state.wantsPct + state.savingsPct + state.investmentsPct + state.emergencyPct;
     final totalIncome = state.salary + state.otherIncome;
 
     bool canProceed = true;
     if (state.currentStep == 0 && totalIncome <= 0.0) {
       canProceed = false;
-    } else if (state.currentStep == 2 && totalPercent != 100.0) {
+    } else if (state.currentStep == 2 && !state.splitIsComplete) {
       canProceed = false;
     }
 
@@ -1064,8 +1049,15 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
             onPressed: canProceed
                 ? () async {
                     if (isLastStep) {
-                      await notifier.commitPlanToDatabase();
-                      widget.onCompleted();
+                      final messenger = ScaffoldMessenger.of(context);
+                      if (await notifier.commitPlanToDatabase()) {
+                        widget.onCompleted();
+                      } else {
+                        messenger.showSnackBar(const SnackBar(
+                          content: Text('The plan could not be saved. Nothing was changed; your entries are still here.'),
+                          backgroundColor: Colors.redAccent,
+                        ));
+                      }
                     } else {
                       notifier.setStep(state.currentStep + 1);
                     }

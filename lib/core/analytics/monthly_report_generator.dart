@@ -146,7 +146,8 @@ class MonthlyReportGenerator {
     }
 
     // Generate anomalies based on the history up to the end of the report month
-    final allAnomalies = AiAnalyst.detectAnomalies(priorTransactions, categoryNamesMap);
+    final allAnomalies = AiAnalyst.detectAnomalies(
+        priorTransactions, categoryNamesMap, 'USD', DateTime(year, month, 1));
     // Filter to only anomalies occurring in the report month
     final monthStartStr = '$monthStr-01';
     final monthStart = DateTime.parse(monthStartStr);
@@ -186,17 +187,31 @@ class MonthlyReportGenerator {
       FROM ${LedgerRules.categoryRows} r
       WHERE ${LedgerRules.spending('r')} AND strftime('%Y-%m', r.date) < ?
       GROUP BY r.category_id, month
+      ORDER BY month
     ''', [monthStr]);
 
-    final Map<String, List<double>> categoryMonthlyHistories = {};
+    final byCategory = <int, Map<String, double>>{};
     for (var row in monthlyCategoryHistory) {
-      final catId = row['category_id'] as int;
-      final catName = categoryNamesMap[catId] ?? 'Category';
-      final total = (row['total'] as num).toDouble();
-      categoryMonthlyHistories.putIfAbsent(catName, () => []).add(total);
+      (byCategory[row['category_id'] as int] ??= {})[row['month'] as String] =
+          (row['total'] as num).toDouble();
     }
+    final earlierMonths = AiAnalyst.completedMonths(
+        byCategory.values.expand((months) => months.keys), monthStr);
+    final Map<String, List<double>> categoryMonthlyHistories = {
+      for (final e in byCategory.entries)
+        categoryNamesMap[e.key] ?? 'Category': [
+          for (final m in earlierMonths) e.value[m] ?? 0.0
+        ],
+    };
 
-    final forecast = AiAnalyst.calculateForecast(history, expense, categoryMonthlyHistories);
+    // A month that is still running is not comparable with finished ones.
+    final now = DateTime.now();
+    final completed = monthStr == DateFormat('yyyy-MM').format(now)
+        ? history.sublist(0, history.length - 1)
+        : history;
+    final firstActive = completed.indexWhere((m) => m.income != 0 || m.expense != 0);
+    final forecast = AiAnalyst.calculateForecast(
+        firstActive < 0 ? [] : completed.sublist(firstActive), categoryMonthlyHistories);
 
     // 5. Generate AI Suggestions / Recommendations
     final List<String> suggestions = [];

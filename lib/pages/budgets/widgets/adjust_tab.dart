@@ -115,24 +115,14 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                             final double reallocAmt = double.tryParse(_amountController.text) ?? 0.0;
                             if (reallocAmt <= 0) return;
 
-                            final sourceBudget = activeBudgets.firstWhere((b) => b.categoryId == _sourceCategoryId);
-                            final destBudget = activeBudgets.firstWhere((b) => b.categoryId == _destCategoryId);
-
-                            if (sourceBudget.limitAmount < reallocAmt) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Source category has insufficient funds!'), backgroundColor: Colors.redAccent),
-                              );
-                              return;
-                            }
-
-                            // Perform updates
-                            await ref.read(budgetsProvider.notifier).setBudget(_sourceCategoryId!, sourceBudget.limitAmount - reallocAmt);
-                            await ref.read(budgetsProvider.notifier).setBudget(_destCategoryId!, destBudget.limitAmount + reallocAmt);
-
-                            _amountController.clear();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Budget reallocated successfully!'), backgroundColor: Colors.green),
-                            );
+                            final messenger = ScaffoldMessenger.of(context);
+                            final error = await ref.read(budgetsProvider.notifier).transferBudget(
+                                _sourceCategoryId!, _destCategoryId!, (reallocAmt * 100).round());
+                            if (error == null) _amountController.clear();
+                            messenger.showSnackBar(SnackBar(
+                              content: Text(error ?? 'Budget reallocated successfully!'),
+                              backgroundColor: error == null ? Colors.green : Colors.redAccent,
+                            ));
                           }
                         : null,
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent),
@@ -297,15 +287,6 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Dismiss', style: TextStyle(color: Colors.grey)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Insight applied successfully!'), backgroundColor: Colors.green),
-              );
-            },
-            child: const Text('Apply Suggestion', style: TextStyle(color: Colors.blueAccent)),
           ),
         ],
       ),

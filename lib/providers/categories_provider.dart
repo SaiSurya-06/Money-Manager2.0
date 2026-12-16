@@ -19,7 +19,8 @@ class CategoriesState {
   /// way but remain in [categories] so history keeps resolving their names.
   List<Category> get selectableCategories => categories
       .where((c) => !c.isArchived && c.type != 'transfer' &&
-          !(c.isSystem && c.name == 'Uncategorized'))
+          !(c.isSystem && c.name == 'Uncategorized') &&
+          !((c.isSystem || c.isDefault) && c.name == 'Total Budget'))
       .toList();
 
   CategoriesState copyWith({

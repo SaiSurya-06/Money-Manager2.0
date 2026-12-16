@@ -1,0 +1,507 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
+import 'package:money_manager/core/analytics/ai_analyst.dart';
+import 'package:money_manager/core/analytics/analyzers/budget_analyzer.dart';
+import 'package:money_manager/core/analytics/daily_budget_calculator.dart';
+import 'package:money_manager/core/analytics/financial_engine.dart';
+import 'package:money_manager/core/database/daos/budget_dao.dart';
+import 'package:money_manager/core/database/daos/debt_loan_dao.dart';
+import 'package:money_manager/core/database/daos/savings_goal_dao.dart';
+import 'package:money_manager/core/database/daos/transaction_dao.dart';
+import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/core/finance/ledger_rules.dart';
+import 'package:money_manager/models/budget.dart';
+import 'package:money_manager/models/category.dart';
+import 'package:money_manager/models/debt_loan.dart';
+import 'package:money_manager/models/savings_goal.dart';
+import 'package:money_manager/models/transaction.dart';
+import 'package:money_manager/pages/more/budget_blueprint_page.dart';
+import 'package:money_manager/providers/analytics_provider.dart';
+import 'package:money_manager/providers/budgets_provider.dart';
+import 'package:money_manager/providers/categories_provider.dart';
+import 'package:money_manager/providers/debts_provider.dart';
+import 'package:money_manager/providers/planning_state_provider.dart';
+import 'package:money_manager/providers/transactions_provider.dart';
+
+/// Day 3: budgets, Money Map, savings, debts, dashboard and analytics.
+/// Disposable INR data; amounts are checked in paise.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Database db;
+  late ProviderContainer container;
+  late int food, rent, salary, friend;
+  late int bank, card;
+
+  final now = DateTime.now();
+  final month = now.toIso8601String().substring(0, 7);
+  final dao = TransactionDao();
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  Future<int> category(String name, String type, {int system = 0}) => db.insert('category', {
+        'name': name, 'icon': 'x', 'color': '000000', 'type': type,
+        'is_default': 0, 'is_system': system,
+      });
+
+  Future<int> account(String name, String type, int minor) => db.insert('account', {
+        'name': name, 'type': type, 'balance': minor / 100, 'balance_minor': minor,
+        'initial_balance': minor / 100, 'initial_balance_minor': minor,
+        'icon': 'x', 'color': '000000', 'created_at': now.toIso8601String(),
+      });
+
+  setUp(() async {
+    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    AppDatabase.setMockDatabase(db);
+    for (final sql in [
+      '''CREATE TABLE account (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
+        balance REAL NOT NULL DEFAULT 0.0, balance_minor INTEGER NOT NULL DEFAULT 0,
+        initial_balance REAL NOT NULL DEFAULT 0.0, initial_balance_minor INTEGER NOT NULL DEFAULT 0,
+        icon TEXT NOT NULL, color TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 1,
+        is_archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, recurrence_resume_after TEXT,
+        display_order INTEGER, billing_configuration TEXT,
+        billing_cycle_start_day INTEGER, statement_due_day INTEGER, minimum_due REAL,
+        minimum_due_minor INTEGER, limit_amount REAL, limit_amount_minor INTEGER,
+        created_at TEXT NOT NULL)''',
+      '''CREATE TABLE category (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
+        color TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL DEFAULT 'both', parent_id INTEGER, spending_limit REAL,
+        spending_limit_minor INTEGER, dark_color TEXT,
+        is_archived INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0)''',
+      '''CREATE TABLE transaction_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL,
+        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, date TEXT NOT NULL,
+        note TEXT, recurrence TEXT NOT NULL DEFAULT 'none', recurrence_end_date TEXT,
+        is_private INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
+        parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
+        subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
+        recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
+        recurrence_resume_after TEXT)''',
+      '''CREATE TABLE budget (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER NOT NULL, month TEXT NOT NULL,
+        limit_amount REAL NOT NULL, limit_amount_minor INTEGER NOT NULL DEFAULT 0,
+        recurrence TEXT NOT NULL DEFAULT 'monthly', group_name TEXT)''',
+      '''CREATE TABLE savings_goal (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, target_amount REAL NOT NULL,
+        target_amount_minor INTEGER NOT NULL DEFAULT 0, current_amount REAL NOT NULL DEFAULT 0.0,
+        current_amount_minor INTEGER NOT NULL DEFAULT 0, target_date TEXT,
+        color TEXT NOT NULL, icon TEXT NOT NULL, created_at TEXT NOT NULL)''',
+      '''CREATE TABLE debt_loan (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
+        balance REAL NOT NULL, balance_minor INTEGER NOT NULL DEFAULT 0,
+        original_amount REAL NOT NULL, original_amount_minor INTEGER NOT NULL DEFAULT 0,
+        interest_rate REAL NOT NULL, monthly_payment REAL NOT NULL,
+        monthly_payment_minor INTEGER NOT NULL DEFAULT 0, start_date TEXT NOT NULL,
+        created_at TEXT NOT NULL)''',
+      '''CREATE TABLE planning_meta (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL UNIQUE,
+        estimated_income REAL NOT NULL, estimated_income_minor INTEGER NOT NULL DEFAULT 0,
+        strategy TEXT NOT NULL, needs_pct REAL NOT NULL, wants_pct REAL NOT NULL,
+        savings_pct REAL NOT NULL, investments_pct REAL NOT NULL, emergency_pct REAL NOT NULL,
+        is_completed INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)''',
+    ]) {
+      await db.execute(sql);
+    }
+    food = await category('Food', 'expense');
+    rent = await category('Rent', 'expense');
+    salary = await category('Salary', 'income');
+    friend = await category('Asha', 'person');
+    await category('Other', 'both');
+    bank = await account('Bank', 'Bank', 5000000);
+    card = await account('Card', 'Credit Card', 0);
+    container = ProviderContainer();
+  });
+
+  tearDown(() async {
+    container.dispose();
+    // Let notifier loads that are still in flight finish before the db closes.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await db.close();
+  });
+
+  Transaction entry(double amount, {int? cat, String type = 'expense', DateTime? date,
+          int? to, bool budget = true, String? note, int? id, int? parent}) =>
+      Transaction(
+        id: id, parentId: parent,
+        accountId: bank, categoryId: cat ?? food, title: 'UAT', amount: amount, type: type,
+        date: date ?? DateTime(now.year, now.month, 1), note: note, transferToAccountId: to,
+        isBudgetIncluded: budget, recurrence: 'none', isPrivate: false, createdAt: now,
+      );
+
+  Future<void> eventually(bool Function() check, String what) async {
+    for (var i = 0; i < 100 && !check(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    expect(check(), isTrue, reason: what);
+  }
+
+  Future<Map<int, int>> limits() async => {
+        for (final b in await BudgetDao().getBudgetsForMonth(month)) b.categoryId: b.limitAmountMinor
+      };
+
+  Future<void> budget(int cat, int minor, {String? group}) => BudgetDao.upsert(db,
+      categoryId: cat, month: month, limitMinor: minor, groupName: group);
+
+  group('budgets', () {
+    test('#6 spending follows add, edit and delete through the loaded ledger', () async {
+      await budget(food, 500000);
+      final budgets = container.read(budgetsProvider.notifier);
+      final ledger = container.read(transactionsProvider.notifier);
+      double? spent() => container.read(budgetsProvider).categorySpendings[food];
+      await budgets.loadBudgetsForCurrentMonth();
+
+      final id = await dao.insertTransaction(entry(1234.56));
+      await ledger.loadTransactions();
+      await eventually(() => spent() == 1234.56, 'after add');
+
+      final saved = entry(1234.56, id: id);
+      await dao.updateTransaction(saved.copyWith(amount: 200.05), saved);
+      await ledger.loadTransactions();
+      await eventually(() => spent() == 200.05, 'after edit');
+
+      await dao.deleteTransaction(saved.copyWith(amount: 200.05));
+      await ledger.loadTransactions();
+      await eventually(() => (spent() ?? 0) == 0, 'after delete');
+    });
+
+    test('#19 a transfer keeps the total and the group', () async {
+      await budget(food, 500000, group: 'Wants');
+      await budget(rent, 1500000, group: 'Needs');
+      final notifier = container.read(budgetsProvider.notifier);
+      expect(await notifier.transferBudget(rent, food, 123456), isNull);
+      expect(await limits(), {food: 623456, rent: 1376544});
+      final groups = {for (final b in await BudgetDao().getBudgetsForMonth(month)) b.categoryId: b.groupName};
+      expect(groups, {food: 'Wants', rent: 'Needs'});
+    });
+
+    test('#19 same category, excess and zero are refused', () async {
+      await budget(food, 500000);
+      await budget(rent, 1500000);
+      final notifier = container.read(budgetsProvider.notifier);
+      expect(await notifier.transferBudget(food, food, 100), isNotNull);
+      expect(await notifier.transferBudget(food, rent, 500001), isNotNull);
+      expect(await notifier.transferBudget(food, rent, 0), isNotNull);
+      expect(await limits(), {food: 500000, rent: 1500000});
+    });
+
+    test('#19 a failure on the second write rolls back the first', () async {
+      await budget(food, 500000);
+      await budget(rent, 1500000);
+      await db.execute('''CREATE TRIGGER fail_food BEFORE UPDATE ON budget
+        WHEN NEW.category_id = $food BEGIN SELECT RAISE(ABORT, 'disk'); END''');
+      final notifier = container.read(budgetsProvider.notifier);
+      expect(await notifier.transferBudget(rent, food, 10000), isNotNull);
+      expect(await limits(), {food: 500000, rent: 1500000});
+    });
+
+    test('#62 approved reductions are applied together or not at all', () async {
+      await budget(food, 500000);
+      await budget(rent, 1500000);
+      final categories = [
+        Category(id: food, name: 'Food', icon: 'x', color: '0', isDefault: false),
+        Category(id: rent, name: 'Rent', icon: 'x', color: '0', isDefault: false),
+      ];
+      final changes = optimizationChanges([
+        OptimizationSuggestion(categoryName: 'Food', reductionAmount: 750.25),
+        OptimizationSuggestion(categoryName: 'No budget here', reductionAmount: 99),
+      ], [Budget(categoryId: food, month: month, limitAmount: 5000)], categories);
+      expect(changes, {food: 424975});
+
+      final notifier = container.read(budgetsProvider.notifier);
+      await db.execute('''CREATE TRIGGER fail_rent BEFORE UPDATE ON budget
+        WHEN NEW.category_id = $rent BEGIN SELECT RAISE(ABORT, 'disk'); END''');
+      expect(await notifier.applyOptimizations({food: 424975, rent: 1}), isFalse);
+      expect(await limits(), {food: 500000, rent: 1500000});
+      expect(await notifier.applyOptimizations(changes), isTrue);
+      expect(await limits(), {food: 424975, rent: 1500000});
+    });
+
+    test('#103 Total Budget is not offered in pickers, old or new', () {
+      final state = CategoriesState(categories: const [
+        Category(id: 1, name: 'Total Budget', icon: 'x', color: '0', isDefault: true),
+        Category(id: 2, name: 'Total Budget', icon: 'x', color: '0', isDefault: false, isSystem: true),
+        Category(id: 3, name: 'Food', icon: 'x', color: '0', isDefault: true),
+      ]);
+      expect(state.selectableCategories.map((c) => c.id), [3]);
+    });
+  });
+
+  group('#20 one eligibility rule', () {
+    test('SQL and in-memory spending agree on exclusions, splits, card payments and month edges', () async {
+      final last = DateTime(now.year, now.month + 1, 0).day;
+      await dao.insertTransaction(entry(100.10, date: DateTime(now.year, now.month, 1)));
+      await dao.insertTransaction(entry(50.05, date: DateTime(now.year, now.month, last, 23, 59)));
+      await dao.insertTransaction(entry(999, date: DateTime(now.year, now.month + 1, 1)));
+      await dao.insertTransaction(entry(60, budget: false));
+      await dao.insertTransaction(entry(700, to: card));
+      await dao.insertTransaction(entry(900), splits: [
+        {'categoryId': food, 'amount': 600.25},
+        {'categoryId': rent, 'amount': 299.75},
+      ]);
+      await dao.insertTransaction(entry(400, budget: false), splits: [
+        {'categoryId': food, 'amount': 200.0},
+        {'categoryId': rent, 'amount': 200.0},
+      ]);
+
+      const foodMinor = 10010 + 5005 + 60025;
+      final rows = await db.rawQuery('''
+        SELECT SUM(r.amount_minor) AS total FROM ${LedgerRules.categoryRows} r
+        WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ?
+          AND strftime('%Y-%m', r.date) = ?''', [food, month]);
+      expect(rows.single['total'], foodMinor);
+
+      final all = await dao.getAllTransactions();
+      expect(budgetSpentMinor(all, food, month), foodMinor);
+      expect(budgetSpentMinor(all, rent, month), 29975);
+    });
+  });
+
+  group('Money Map plan', () {
+    Future<void> savedPlan() => db.insert('planning_meta', {
+          'month': month, 'estimated_income': 80000.0, 'estimated_income_minor': 8000000,
+          'strategy': '50/30/20', 'needs_pct': 50, 'wants_pct': 30, 'savings_pct': 20,
+          'investments_pct': 0, 'emergency_pct': 0, 'updated_at': now.toIso8601String(),
+        });
+
+    test('#23 saved allocations load before any screen has loaded categories', () async {
+      await savedPlan();
+      await budget(food, 800000);
+      final notifier = container.read(planningStateProvider.notifier);
+      await notifier.loadPlanningMeta();
+      expect(container.read(planningStateProvider).categoryBudgets, {'Food': 8000.0});
+    });
+
+    test('#58 a category removed from the plan loses its budget on save, not before', () async {
+      await savedPlan();
+      await budget(food, 800000);
+      await budget(rent, 1500000);
+      final notifier = container.read(planningStateProvider.notifier);
+      await notifier.loadPlanningMeta();
+      notifier.removeCategoryBudget('Food');
+      expect((await limits()).keys, unorderedEquals([food, rent]));
+      expect(await notifier.commitPlanToDatabase(), isTrue);
+      expect(await limits(), {rent: 1500000});
+    });
+
+    test('#22 a failed save stores nothing and keeps the entries', () async {
+      final notifier = container.read(planningStateProvider.notifier);
+      await notifier.loadPlanningMeta();
+      notifier.updateSalary(80000);
+      notifier.updateCategoryBudget('Food', 8000);
+      notifier.updateCategoryBudget('Pet care', 1500);
+      final categoriesBefore = (await db.query('category')).length;
+      await db.execute('''CREATE TRIGGER fail_budget BEFORE INSERT ON budget
+        BEGIN SELECT RAISE(ABORT, 'disk'); END''');
+
+      expect(await notifier.commitPlanToDatabase(), isFalse);
+      expect(await db.query('planning_meta'), isEmpty);
+      expect(await db.query('budget'), isEmpty);
+      expect((await db.query('category')).length, categoriesBefore);
+      final state = container.read(planningStateProvider);
+      expect(state.categoryBudgets, {'Food': 8000.0, 'Pet care': 1500.0});
+      expect(state.errorMessage, isNotNull);
+
+      await db.execute('DROP TRIGGER fail_budget');
+      expect(await notifier.commitPlanToDatabase(), isTrue);
+      expect((await db.query('category')).length, categoriesBefore + 1);
+      expect((await db.query('budget')).length, 2);
+    });
+
+    test('#55 any split that totals 100 percent is complete', () {
+      PlanningState split(double n, double w, double s) => PlanningState(
+          selectedMonth: month, needsPct: n, wantsPct: w, savingsPct: s);
+      expect(split(33.33, 33.33, 33.34).splitIsComplete, isTrue);
+      expect(split(99.99999999999999, 0, 0).splitIsComplete, isTrue);
+      expect(split(50.1, 29.95, 19.95).splitIsComplete, isTrue);
+      expect(split(50, 30, 19.99).splitIsComplete, isFalse);
+      expect(split(50, 30, 20.01).splitIsComplete, isFalse);
+    });
+  });
+
+  group('NEW-001 blueprint', () {
+    test('averages use three completed months of budget-eligible spending only', () async {
+      DateTime back(int months) => DateTime(now.year, now.month - months, 10);
+      await dao.insertTransaction(entry(3000, date: back(1)));
+      await dao.insertTransaction(entry(1000, date: back(3)));
+      await dao.insertTransaction(entry(9999, date: back(4)));
+      await dao.insertTransaction(entry(7777));
+      await dao.insertTransaction(entry(5555, date: back(1), to: card));
+      await dao.insertTransaction(entry(4444, date: back(1), budget: false));
+      await dao.insertTransaction(entry(2222, date: back(1), type: 'income', cat: salary));
+      expect(await blueprintMonthlyAverages(db, now), {food: 2000.0});
+    });
+
+    test('categories without spending get no budget', () {
+      expect(blueprintLimitsMinor([food, rent, friend], 30000, {food: 2000, rent: 1000}),
+          {food: 2000000, rent: 1000000});
+      expect(blueprintLimitsMinor([food, rent], 30000, {}), isEmpty);
+    });
+  });
+
+  group('savings and debts', () {
+    test('#25 a goal under one month away gets advice instead of an exception', () {
+      final result = FinancialEngine.optimizeGoalSavings(
+        targetAmount: 10000, currentAmount: 9500, currentSavingsRate: 20000,
+        budgets: [], categories: [], categoryMonthlySpends: {},
+        monthsToReduce: 3, currencyCode: 'INR',
+      );
+      expect(result.recommendationText, contains('within a month'));
+      expect(result.suggestions, isEmpty);
+    });
+
+    test('#26 a contribution cannot be edited or deleted while its goal exists, even after a rename', () async {
+      final goals = SavingsGoalDao();
+      final goalId = await goals.insertSavingsGoal(SavingsGoal(
+          name: 'Trip', targetAmount: 50000, color: '0', icon: 'x', createdAt: now));
+      final id = await dao.insertTransaction(
+          entry(2500, note: 'Contribution to savings goal "Trip".'));
+      final row = entry(2500, id: id, note: 'Contribution to savings goal "Trip".');
+      int balance(List<Map<String, Object?>> rows) => rows.single['balance_minor'] as int;
+      Future<int> bankMinor() async =>
+          balance(await db.query('account', where: 'id = ?', whereArgs: [bank]));
+      final before = await bankMinor();
+
+      await expectLater(dao.deleteTransaction(row), throwsA(isA<LinkedEntryException>()));
+      await expectLater(dao.deleteCapturing(id), throwsA(isA<LinkedEntryException>()));
+      await expectLater(dao.bulkDeleteTransactions([row]), throwsA(isA<LinkedEntryException>()));
+      await expectLater(dao.updateTransaction(row.copyWith(amount: 1), row),
+          throwsA(isA<LinkedEntryException>()));
+      expect(await bankMinor(), before);
+
+      final goal = (await goals.getAllSavingsGoals()).single;
+      await goals.updateSavingsGoal(goal.copyWith(name: 'Goa'));
+      expect((await db.query('transaction_log')).single['note'],
+          'Contribution to savings goal "Goa".');
+      await expectLater(dao.deleteCapturing(id), throwsA(isA<LinkedEntryException>()));
+
+      await goals.deleteSavingsGoal(goalId);
+      expect(await dao.deleteCapturing(id), isNotNull);
+    });
+
+    test('#26 a debt payment is protected the same way; ordinary notes are not', () async {
+      final debts = DebtLoanDao();
+      await debts.insertDebtLoan(DebtLoan(name: 'Bike', type: 'loan', balance: 1000,
+          originalAmount: 5000, interestRate: 0, monthlyPayment: 500, startDate: now, createdAt: now));
+      final linked = await dao.insertTransaction(entry(500, note: 'Payment towards debt/loan "Bike".'));
+      final plain = await dao.insertTransaction(entry(500, note: 'Payment towards debt/loan "Bike". cash'));
+      await expectLater(dao.deleteCapturing(linked), throwsA(isA<LinkedEntryException>()));
+      expect(await dao.deleteCapturing(plain), isNotNull);
+    });
+
+    test('#27 a payment above the amount owed changes nothing', () async {
+      final id = await DebtLoanDao().insertDebtLoan(DebtLoan(name: 'Bike', type: 'loan',
+          balance: 1000.50, originalAmount: 5000, interestRate: 0, monthlyPayment: 500,
+          startDate: now, createdAt: now));
+      final notifier = container.read(debtsProvider.notifier);
+      await notifier.loadDebts();
+      Future<int> minor(String table, int row) async => (await db.query(table,
+          where: 'id = ?', whereArgs: [row])).single['balance_minor'] as int;
+
+      expect(await notifier.recordPayment(id, 1000.51, bank), isFalse);
+      expect(await minor('account', bank), 5000000);
+      expect(await minor('debt_loan', id), 100050);
+      expect(await db.query('transaction_log'), isEmpty);
+    });
+
+    test('#61 total interest is simulated month by month', () {
+      DebtLoan loan(double balance, double rate, double payment) => DebtLoan(
+          name: 'x', type: 'loan', balance: balance, originalAmount: balance,
+          interestRate: rate, monthlyPayment: payment, startDate: now, createdAt: now);
+      // 1% a month on 1,000 paying 600: interest 10.00, then 4.10 on the 410 left.
+      expect(loan(1000, 12, 600).totalInterestPaid, closeTo(14.10, 0.001));
+      expect(loan(1000, 0, 300).totalInterestPaid, 0);
+      expect(loan(100000, 24, 500).monthsToPayoff, -1);
+    });
+  });
+
+  group('dashboard and analytics', () {
+    test('#28 net worth history reverses card payments, splits and today', () {
+      Map<String, Object?> row(int account, String type, int minor, String date, {int? to}) => {
+            'account_id': account, 'type': type, 'amount_minor': minor,
+            'date': date, 'note': null, 'transfer_to_account_id': to,
+          };
+      final points = netWorthSeries(
+        now: DateTime(2026, 12, 16, 9),
+        currentMinor: 4000000,
+        cardAccountIds: {2},
+        rows: [
+          row(1, 'expense', 10000, '2026-12-16'),        // today
+          row(1, 'expense', 200050, '2026-12-14', to: 2), // card payment
+          row(2, 'expense', 77777, '2026-12-13'),        // card purchase
+          row(1, 'transfer', 30000, '2026-12-12', to: 3), // between counted accounts
+          row(1, 'income', 500000, '2026-12-10'),
+        ],
+      );
+      int at(int day) => (points.firstWhere((p) => p.date.day == day && p.date.month == 12).amount * 100).round();
+      expect(points, hasLength(31));
+      expect(at(16), 4000000);
+      expect(at(15), 4010000);
+      expect(at(14), 4010000);
+      expect(at(13), 4210050);
+      expect(at(10), 4210050);
+      expect(at(9), 3710050);
+    });
+
+    test('#29 a failed load is flagged and never published as data', () async {
+      await db.execute('DROP TABLE transaction_log');
+      container.read(analyticsProvider);
+      await eventually(() => container.read(analyticsProvider).errorMessage != null, 'error flag');
+      expect(container.read(analyticsProvider).hasData, isFalse);
+      expect(container.read(analyticsProvider).isLoading, isFalse);
+    });
+
+    test('#30 a rise needs a real increase and low savings needs a low rate', () {
+      List<String> titles(Map<String, double> forecasts, double? rate) =>
+          AiAnalyst.generateRecommendations([], forecasts, rate, 'INR',
+              lastMonthByCategory: {'Food': 8000}).map((r) => r.title).toList();
+      expect(titles({'Food': 8000}, 40), isEmpty);
+      expect(titles({'Food': 7000}, 30), isEmpty);
+      expect(titles({'Food': 9500}, 40), ['Upcoming Food Trend']);
+      expect(titles({'Unknown': 9500}, 40), isEmpty);
+      expect(titles({}, 12), ['Boost Savings Rate']);
+      expect(titles({}, null), isEmpty);
+    });
+
+    test('#64 anomalies can be found in a past month', () {
+      var id = 0;
+      final history = [
+        for (var week = 0; week < 12; week++)
+          entry(week == 2 ? 9000 : 100, id: ++id,
+              date: DateTime(2024, 1, 3).add(Duration(days: 7 * week))),
+      ];
+      expect(AiAnalyst.detectAnomalies(history, {}, 'INR'), isEmpty);
+      final found = AiAnalyst.detectAnomalies(history, {}, 'INR', DateTime(2024, 1, 1));
+      expect(found.map((a) => a.amount), [9000]);
+    });
+
+    test('#67 completed months are ordered, include gaps and exclude the running month', () {
+      expect(
+        AiAnalyst.completedMonths(['2026-12', '2026-10', '2026-07', '2026-10'], '2026-12'),
+        ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'],
+      );
+      expect(AiAnalyst.completedMonths(['2026-12'], '2026-12'), isEmpty);
+    });
+
+    test('#67 no trend is reported from a single month', () {
+      final one = AiAnalyst.calculateForecast(
+          [MonthlyComparison(month: 'Nov', income: 0, expense: 42000)], {});
+      expect(one.trendDirection, 'stable');
+      expect(one.changePercentage, 0);
+    });
+
+    test('#68 the daily figure on the last day is what is left of the month', () {
+      final summary = DailySpendingCalculator.calculate(
+        year: 2026, month: 12, monthlyBudgetMinor: 3100000,
+        transactions: [entry(30000, date: DateTime(2026, 12, 5))],
+        referenceDate: DateTime(2026, 12, 31),
+      );
+      expect(summary.today!.remainingMinor, 100000);
+    });
+  });
+}

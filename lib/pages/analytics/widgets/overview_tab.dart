@@ -5,7 +5,6 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
-import '../../../core/notifications/notification_service.dart';
 import '../trend_analytics_page.dart';
 
 class OverviewTab extends ConsumerStatefulWidget {
@@ -403,19 +402,6 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                           ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_alert, size: 18, color: Colors.blueAccent),
-                      onPressed: () async {
-                        await NotificationService.instance.showCustomAlert(
-                          rec.title,
-                          rec.description,
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Alert Reminder Created!')),
-                        );
-                      },
-                      tooltip: 'Set Notification Reminder',
                     ),
                   ],
                 ),
