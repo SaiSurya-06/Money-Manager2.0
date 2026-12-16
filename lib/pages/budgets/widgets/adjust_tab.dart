@@ -100,6 +100,8 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                   // Amount textfield
                   TextField(
                     controller: _amountController,
+                    // The confirm button is enabled by this text.
+                    onChanged: (_) => setState(() {}),
                     keyboardType: TextInputType.number,
                     style: TextStyle(color: textColor),
                     decoration: InputDecoration(

@@ -112,8 +112,9 @@ void main() {
     Widget home, {
     PlanningState? plan,
     List<Category> cats = const [testFood, _rent],
+    double width = 800,
   }) async {
-    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.physicalSize = Size(width, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
@@ -263,7 +264,9 @@ void main() {
   });
 
   testWidgets('#54 deleting from the edit screen offers the real choices', (tester) async {
-    await pump(tester, const Scaffold(body: CategoryForm(category: _rent)));
+    await pump(tester, const Scaffold(body: CategoryForm(category: _rent)),
+        // The test font is much wider than the app font.
+        width: 2000);
     await tester.pumpAndSettle();
     final delete = find.textContaining('Delete');
     await tester.ensureVisible(delete.last);
@@ -365,7 +368,7 @@ void main() {
         home: Scaffold(
           body: BudgetRecoveryIndicator(
             currency: 'JPY',
-            projection: BudgetRecoveryProjection(overspentMinor: 130000, daysToRecover: 4),
+            projection: BudgetRecoveryProjection(overspentMinor: 130000),
           ),
         ),
       ));
