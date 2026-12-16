@@ -118,7 +118,7 @@ void main() {
         engines: [
           MetricsEngine(),
           InsightEngine(),
-          ScoreEngine(),
+          ScoreEngine(healthScore: 72.5),
         ],
       );
 
@@ -128,7 +128,7 @@ void main() {
       expect(finalContext.metrics['totalExpense'], equals(6000.0));
       expect(finalContext.metrics['savingsRate'], equals(40.0));
       expect(finalContext.scores.savingsScore, equals(100.0));
-      expect(finalContext.scores.overallScore, isNotNull);
+      expect(finalContext.scores.overallScore, equals(72.5));
     });
   });
 

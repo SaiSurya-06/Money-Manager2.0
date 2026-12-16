@@ -19,6 +19,7 @@ class AnalyticsLoadGuard extends ConsumerWidget {
       child: ListTile(
         leading: const Icon(Icons.error_outline),
         title: Text(hasData ? '$error Showing the last figures that loaded.' : error),
+        subtitle: const Text('The health score is unavailable.'),
         trailing: TextButton(
           onPressed: () => ref.read(analyticsProvider.notifier).refreshAnalytics(),
           child: const Text('Retry'),

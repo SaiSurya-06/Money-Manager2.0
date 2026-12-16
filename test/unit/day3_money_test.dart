@@ -1,3 +1,6 @@
+import 'package:money_manager/core/agent/coaching_engine.dart';
+import 'package:money_manager/core/agent/ui_adapter.dart';
+import 'package:money_manager/core/finance/net_worth.dart';
 import 'package:money_manager/core/agent/financial_brain.dart' hide FinancialEngine;
 import 'package:money_manager/core/agent/execution_plan.dart';
 import 'package:money_manager/core/agent/retriever.dart';
@@ -485,8 +488,6 @@ void main() {
             'start_date': now.toIso8601String(), 'created_at': now.toIso8601String(),
           });
       final loan = await debt('UAT_CarLoan', 'loan', 4500010);
-      // The same card, also tracked on the Debts screen.
-      await debt('uat_card ', 'credit_card', 1876543);
       final goal = await db.insert('savings_goal', {
         'name': 'UAT_Goa', 'target_amount': 100000.0,
         'current_amount': 30000.25, 'current_amount_minor': 3000025,
@@ -551,6 +552,160 @@ void main() {
         type: 'expense', date: now, recurrence: 'none', isPrivate: false, createdAt: now,
       ));
       await allScreensShow(expected - 123456, 'after a card purchase');
+    });
+
+    Future<int> debtRow(String name, String type, int minor) => db.insert('debt_loan', {
+          'name': name, 'type': type, 'balance': minor / 100, 'balance_minor': minor,
+          'original_amount': minor / 100, 'original_amount_minor': minor,
+          'interest_rate': 10.0, 'monthly_payment': 5000.0,
+          'start_date': now.toIso8601String(), 'created_at': now.toIso8601String(),
+        });
+
+    test('#66 distinct debts that share a name are each counted', () async {
+      await db.delete('account');
+      await account('HDFC', 'Credit Card', -1000000);
+      expect((await NetWorth.load(db)).minor, -1000000);
+      await debtRow('HDFC', 'loan', 4500000);
+      expect((await NetWorth.load(db)).minor, -5500000);
+      await debtRow(' hdfc ', 'credit_card', 250000);
+      expect((await NetWorth.load(db)).minor, -5750000);
+      await debtRow('HDFC', 'loan', 100000);
+      expect((await NetWorth.load(db)).minor, -5850000);
+    });
+
+    test('#66 OPEN BLOCKER: with no stored link, one card entered twice is counted twice', () async {
+      await db.delete('account');
+      await account('Travel Visa', 'Credit Card', -1876543);
+      final id = await debtRow('ICICI dues', 'credit_card', 1876543);
+      // Not the desired figure (-1876543). The names must not change it either way.
+      expect((await NetWorth.load(db)).minor, -3753086);
+      await db.update('debt_loan', {'name': 'Travel Visa'}, where: 'id = ?', whereArgs: [id]);
+      expect((await NetWorth.load(db)).minor, -3753086);
+    });
+
+    test('#28 goal and debt rows on an archived account still move net worth', () {
+      Map<String, Object?> row(String type, int minor, String date, String note) => {
+            'account_id': 9, 'type': type, 'amount_minor': minor,
+            'date': date, 'note': note, 'transfer_to_account_id': null,
+          };
+      final points = netWorthSeries(
+        now: DateTime(2026, 12, 16, 9),
+        currentMinor: 1000000,
+        countedAccountIds: {1},
+        neutralNotes: {'contribute', 'withdraw', 'pay'},
+        rows: [
+          row('expense', 30000, '2026-12-14', 'contribute'),
+          row('income', 12000, '2026-12-12', 'withdraw'),
+          row('expense', 45000, '2026-12-10', 'pay'),
+        ],
+      );
+      int at(int day) => (points.firstWhere((p) => p.date.day == day && p.date.month == 12).amount * 100).round();
+      expect(at(14), 1000000);
+      expect(at(13), 970000);
+      expect(at(12), 970000);
+      expect(at(11), 982000);
+      expect(at(10), 982000);
+      expect(at(9), 937000);
+    });
+
+    group('#28 OPEN GAP: changes that leave no dated ledger row', () {
+      Future<List<int>> chart() async {
+        final notifier = container.read(analyticsProvider.notifier);
+        await notifier.loadHealthScore();
+        notifier.refreshAnalytics();
+        final expected = (await NetWorth.load(db)).minor;
+        await eventually(
+            () =>
+                container.read(analyticsProvider).hasData &&
+                (container.read(analyticsProvider).totalBalance * 100).round() == expected,
+            'chart reloaded');
+        return [
+          for (final p in container.read(analyticsProvider).netWorthData) (p.amount * 100).round()
+        ];
+      }
+
+      test('a debt added today is subtracted from days before it was recorded', () async {
+        final yesterday = (await NetWorth.load(db)).minor;
+        await debtRow('New loan', 'loan', 4500000);
+        final points = await chart();
+        expect(yesterday, 5000000);
+        expect(points[points.length - 2], 500000);
+      });
+
+      test('a debt balance edited today rewrites earlier days', () async {
+        final id = await debtRow('Car loan', 'loan', 4500000);
+        final yesterday = (await NetWorth.load(db)).minor;
+        await db.update('debt_loan', {'balance': 48000.0, 'balance_minor': 4800000},
+            where: 'id = ?', whereArgs: [id]);
+        final points = await chart();
+        expect(yesterday, 500000);
+        expect(points[points.length - 2], 200000);
+      });
+
+      test('deleting a goal rewrites the days it held money', () async {
+        final goal = await db.insert('savings_goal', {
+          'name': 'Goa', 'target_amount': 100000.0,
+          'current_amount': 8000.0, 'current_amount_minor': 800000,
+          'color': '000000', 'icon': 'x', 'created_at': now.toIso8601String(),
+        });
+        await db.update('account', {'balance': 42000.0, 'balance_minor': 4200000},
+            where: 'id = ?', whereArgs: [bank]);
+        await db.insert('transaction_log', {
+          'account_id': bank, 'category_id': food, 'title': 'Savings: Goa',
+          'amount': 8000.0, 'amount_minor': 800000, 'type': 'expense',
+          'date': DateTime(now.year, now.month, now.day - 5).toIso8601String().substring(0, 10),
+          'note': 'Contribution to savings goal "Goa".', 'created_at': now.toIso8601String(),
+        });
+        final whileItExisted = (await NetWorth.load(db)).minor;
+        expect(whileItExisted, 5000000);
+        var points = await chart();
+        expect(points[points.length - 3], whileItExisted);
+
+        await db.delete('savings_goal', where: 'id = ?', whereArgs: [goal]);
+        points = await chart();
+        expect(points[points.length - 3], 4200000);
+      });
+    });
+
+    test('#66 no score when there is nothing to score', () async {
+      expect(await container.read(analyticsProvider.notifier).loadHealthScore(), isNull);
+      expect(container.read(analyticsProvider).hasData, isTrue);
+    });
+
+    test('#66 unavailable analytics give no score anywhere, including after a good load', () async {
+      await dao.insertTransaction(entry(80000, cat: salary, type: 'income'));
+      final analytics = container.read(analyticsProvider.notifier);
+      expect(await analytics.loadHealthScore(), isNotNull);
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      await db.execute('ALTER TABLE transaction_log RENAME TO transaction_log_gone');
+      analytics.refreshAnalytics();
+      await eventually(() => container.read(analyticsProvider).errorMessage != null, 'error flag');
+      // The last load succeeded, so its number is still in state; it must not be shown.
+      expect(container.read(analyticsProvider).hasData, isTrue);
+      expect(container.read(analyticsProvider).displayedHealthScore, isNull);
+      expect(container.read(derivedAnalyticsProvider).healthScore, isNull);
+      final score = await analytics.loadHealthScore();
+      expect(score, isNull);
+
+      final plan = ExecutionPlan(
+        intent: 'search', responseType: 'financial_review',
+        requiredTools: const [], requiredStrategies: const [],
+        needsForecast: false, needsDecision: false, needsCoaching: true, confidence: 1,
+      );
+      var context = await ScoreEngine(healthScore: score)
+          .execute(FinancialContext.initial('health', plan, RetrievedData.empty()));
+      expect(context.scores.overallScore, isNull);
+      context = await CoachingEngine(useOnline: false).execute(context);
+      expect(context.coaching.summary, isNot(contains('Health Score is')));
+      expect(context.coaching.summary, isNot(contains('/100')));
+      final cards = UIAdapter.adapt(context)
+          .where((c) => c.type == UiComponentType.healthScore);
+      for (final card in cards) {
+        expect(card.data['overallScore'], isNull);
+      }
     });
 
     test('#66 every screen shows the FinancialHealthCalculator score', () async {

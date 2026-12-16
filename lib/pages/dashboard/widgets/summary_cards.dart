@@ -19,7 +19,7 @@ class SummaryCards extends ConsumerStatefulWidget {
   final double monthlyIncome;
   final double monthlyExpenses;
   final double netSavings;
-  final double healthScore;
+  final double? healthScore;
   final String currency;
   final bool isLoading;
 
@@ -89,7 +89,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     }
   }
 
-  Widget _buildHealthScoreGauge(double score) {
+  Widget _buildHealthScoreGauge(double? score) {
     final color = _getHealthScoreColor(score);
     return SizedBox(
       width: 48,
@@ -98,13 +98,13 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
         alignment: Alignment.center,
         children: [
           CircularProgressIndicator(
-            value: score / 100.0,
+            value: (score ?? 0) / 100.0,
             strokeWidth: 4.5,
             backgroundColor: color.withValues(alpha: 0.15),
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
           Text(
-            score.toStringAsFixed(0),
+            score?.toStringAsFixed(0) ?? '--',
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
@@ -116,14 +116,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     );
   }
 
-  String _getHealthScoreLabel(double score) {
+  String _getHealthScoreLabel(double? score) {
+    if (score == null) return 'Unavailable';
     if (score >= 85) return 'Excellent';
     if (score >= 70) return 'Good';
     if (score >= 50) return 'Fair';
     return 'Critical';
   }
 
-  Color _getHealthScoreColor(double score) {
+  Color _getHealthScoreColor(double? score) {
+    if (score == null) return Colors.grey;
     if (score >= 85) return Colors.greenAccent;
     if (score >= 70) return Colors.tealAccent;
     if (score >= 50) return Colors.orangeAccent;

@@ -53,7 +53,7 @@ void main() {
         engines: [
           MetricsEngine(),
           InsightEngine(),
-          ScoreEngine(),
+          ScoreEngine(healthScore: 72.5),
           DecisionEngine(),
           EvaluationEngine(),
         ],
@@ -71,7 +71,7 @@ void main() {
       expect(finalContext.metrics['savingsRate'], equals(80.0));
 
       // Verify Score Engine output
-      expect(finalContext.scores.overallScore, isNotNull);
+      expect(finalContext.scores.overallScore, equals(72.5));
 
       // Verify Decision Engine output
       expect(finalContext.decision.isDecisionQuery, isTrue);

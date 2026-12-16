@@ -215,7 +215,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     monthlyIncome: analyticsState.monthlyIncome,
                     monthlyExpenses: analyticsState.monthlyExpenses,
                     netSavings: analyticsState.netSavings,
-                    healthScore: analyticsState.healthScore,
+                    healthScore: analyticsState.displayedHealthScore,
                     currency: currency,
                     isLoading: analyticsState.isLoading,
                   ),

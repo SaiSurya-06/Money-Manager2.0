@@ -47,18 +47,18 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       width: 76,
                       height: 76,
                       child: CircularProgressIndicator(
-                        value: derivedValues.healthScore / 100.0,
+                        value: (derivedValues.healthScore ?? 0) / 100.0,
                         strokeWidth: 8,
                         backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          derivedValues.healthScore > 75 
+                          (derivedValues.healthScore ?? 0) > 75 
                               ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) 
-                              : (derivedValues.healthScore > 45 ? const Color(0xFFFFD700) : const Color(0xFFE53935)),
+                              : ((derivedValues.healthScore ?? 0) > 45 ? const Color(0xFFFFD700) : const Color(0xFFE53935)),
                         ),
                       ),
                     ),
                     Text(
-                      derivedValues.healthScore.toStringAsFixed(0),
+                      derivedValues.healthScore?.toStringAsFixed(0) ?? '--',
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
                     ),
                   ],
@@ -74,7 +74,9 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Based on Savings Rate, Budget Compliance (${derivedValues.budgetCompliance.toStringAsFixed(0)}%), DTI, Stability, and Anomalies.',
+                        derivedValues.healthScore == null
+                            ? 'The health score is unavailable right now.'
+                            : 'Based on Savings Rate, Budget Compliance (${derivedValues.budgetCompliance.toStringAsFixed(0)}%), DTI, Stability, and Anomalies.',
                         style: const TextStyle(color: Colors.grey, fontSize: 11, height: 1.3),
                       ),
                     ],

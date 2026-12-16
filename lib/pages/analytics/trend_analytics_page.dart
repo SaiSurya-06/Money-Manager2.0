@@ -35,7 +35,7 @@ import 'widgets/trends_tab.dart';
 import 'widgets/lifestyle_inflation_tab.dart';
 
 class DerivedAnalyticsValues {
-  final double healthScore;
+  final double? healthScore;
   final double dailyBurnRate;
   final double projectedMonthEndBalance;
   final double runwayDays;
@@ -192,7 +192,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   }
 
   // One health score for every screen (#66).
-  final healthScore = analyticsState.healthScore;
+  final healthScore = analyticsState.displayedHealthScore;
 
   final int daysElapsed = now.day;
   final int daysInMonth = DateTime(currentYear, currentMonth + 1, 0).day;

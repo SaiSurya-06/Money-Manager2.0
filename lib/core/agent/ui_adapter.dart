@@ -1,6 +1,10 @@
 import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
 
+/// Marks a score as coming from FinancialHealthCalculator. Saved chats from
+/// older builds lack it, so their scores are not shown.
+const financialHealthSource = 'financial_health';
+
 enum UiComponentType {
   healthScore,
   summary,
@@ -389,9 +393,7 @@ class UIAdapter {
           type: UiComponentType.healthScore,
           data: {
             'overallScore': scores.overallScore,
-            'savingsScore': scores.savingsScore,
-            'budgetScore': scores.budgetScore,
-            'emergencyScore': scores.emergencyScore,
+            'source': financialHealthSource,
           },
         ));
         components.add(UiComponent(

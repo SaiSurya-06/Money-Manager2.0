@@ -80,7 +80,8 @@ class AnalyticsState {
   final double todayMajorExpenseAmount;
   final String todayMajorIncomeCategory;
   final double todayMajorIncomeAmount;
-  final double healthScore;
+  /// From [FinancialHealthCalculator]; null when its inputs are unavailable.
+  final double? healthScore;
   final AiSpendingForecast? aiForecast;
   final List<AiAnomaly> aiAnomalies;
   final List<AiGoalProjection> aiGoalProjections;
@@ -109,7 +110,7 @@ class AnalyticsState {
     this.todayMajorExpenseAmount = 0.0,
     this.todayMajorIncomeCategory = 'None',
     this.todayMajorIncomeAmount = 0.0,
-    this.healthScore = 100.0,
+    this.healthScore,
     this.aiForecast,
     this.aiAnomalies = const [],
     this.aiGoalProjections = const [],
@@ -118,6 +119,9 @@ class AnalyticsState {
     this.errorMessage,
     this.hasData = false,
   });
+
+  /// The score a screen may show. A failed refresh leaves no score to show.
+  double? get displayedHealthScore => hasData && errorMessage == null ? healthScore : null;
 
   AnalyticsState withStatus({required bool isLoading, String? errorMessage}) => AnalyticsState(
         monthlyData: monthlyData,
@@ -170,8 +174,15 @@ List<NetWorthPoint> netWorthSeries({
       if (to == null) continue;
       if (sourceCounts) change -= minor;
       if (countedAccountIds.contains(to)) change += minor;
-    } else if (sourceCounts && !neutralNotes.contains(note)) {
-      change = type == 'income' ? minor : (type == 'expense' ? -minor : 0);
+    } else {
+      final signed = type == 'income' ? minor : (type == 'expense' ? -minor : 0);
+      if (neutralNotes.contains(note)) {
+        // The goal or debt side always counts, so the row only nets to zero
+        // while its account counts too.
+        if (!sourceCounts) change = -signed;
+      } else if (sourceCounts) {
+        change = signed;
+      }
     }
     final day = (row['date'] as String).substring(0, 10);
     changeByDay[day] = (changeByDay[day] ?? 0) + change;
@@ -216,8 +227,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
   /// The one health score every screen shows (#66), loading it first if needed.
   Future<double?> loadHealthScore() async {
-    if (!state.hasData) await _executeRefresh();
-    return state.hasData ? state.healthScore : null;
+    if (!state.hasData || state.errorMessage != null) await _executeRefresh();
+    return mounted ? state.displayedHealthScore : null;
   }
 
   void refreshAnalytics() {
@@ -628,7 +639,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
           ? ((totalBudgetLimits - exceededAmount) / totalBudgetLimits * 100).clamp(0.0, 100.0) 
           : 100.0;
 
-      final healthScore = FinancialHealthCalculator.calculate(
+      // Without a single income or expense entry there is nothing to score.
+      final healthScore = !txRows.any(countsTotal) ? null : FinancialHealthCalculator.calculate(
         monthlyIncome: monthlyIncome,
         monthlyExpense: monthlyExpenses,
         budgetCompliance: budgetCompliance,
@@ -638,7 +650,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         transactionCount: transactionCount,
       );
 
-      await HealthScoreService.instance.recordScore(healthScore);
+      if (healthScore != null) await HealthScoreService.instance.recordScore(healthScore);
 
       state = AnalyticsState(
         monthlyData: monthlyData,

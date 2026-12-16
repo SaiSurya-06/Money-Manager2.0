@@ -2,7 +2,7 @@ import 'financial_brain.dart';
 import 'analytics_engine.dart';
 
 class ScoreEngine implements FinancialEngine {
-  /// The shared health score (#66). When given it is the overall score.
+  /// The shared health score (#66). Null means unavailable; there is no other formula.
   final double? healthScore;
 
   ScoreEngine({this.healthScore});
@@ -55,15 +55,12 @@ class ScoreEngine implements FinancialEngine {
       emergencyScore = (emergencyMonths / 6.0 * 100).clamp(0.0, 100.0);
     }
 
-    final overallScore = healthScore ??
-        (savingsScore + budgetScore + spendingScore + emergencyScore) / 4.0;
-
     final scores = FinancialScores(
       savingsScore: savingsScore,
       budgetScore: budgetScore,
       spendingScore: spendingScore,
       emergencyScore: emergencyScore,
-      overallScore: overallScore,
+      overallScore: healthScore,
     );
 
     return context.copyWith(scores: scores);

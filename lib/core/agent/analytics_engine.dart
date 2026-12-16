@@ -6,14 +6,15 @@ class FinancialScores {
   final double budgetScore;
   final double spendingScore;
   final double emergencyScore;
-  final double overallScore;
+  /// From FinancialHealthCalculator; null when unavailable.
+  final double? overallScore;
 
   FinancialScores({
     required this.savingsScore,
     required this.budgetScore,
     required this.spendingScore,
     required this.emergencyScore,
-    required this.overallScore,
+    this.overallScore,
   });
 
   factory FinancialScores.empty() {
@@ -22,7 +23,6 @@ class FinancialScores {
       budgetScore: 100,
       spendingScore: 100,
       emergencyScore: 100,
-      overallScore: 100,
     );
   }
 }
@@ -199,8 +199,6 @@ class FinancialAnalyticsEngine {
       emergencyScore = (emergencyMonths / 6.0 * 100).clamp(0.0, 100.0);
     }
 
-    final overallScore = (savingsScore + budgetScore + spendingScore + emergencyScore) / 4.0;
-
     return AnalyticsResult(
       totalAmount: totalAmount,
       averageAmount: averageAmount,
@@ -222,7 +220,6 @@ class FinancialAnalyticsEngine {
         budgetScore: budgetScore,
         spendingScore: spendingScore,
         emergencyScore: emergencyScore,
-        overallScore: overallScore,
       ),
     );
   }

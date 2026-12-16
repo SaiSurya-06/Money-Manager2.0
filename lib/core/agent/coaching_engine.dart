@@ -139,7 +139,7 @@ ${jsonEncode(plan.toJson())}
 
 Grounded Metrics:
 - Target Month/Year: ${data.activeMonth}/${data.activeYear} ${data.fallbackMonthUsed ? '(Note: fell back to latest available active data)' : ''}
-- Score: ${scores.overallScore.toStringAsFixed(0)}/100 (Savings: ${scores.savingsScore.toStringAsFixed(0)}, Budget: ${scores.budgetScore.toStringAsFixed(0)}, Spending: ${scores.spendingScore.toStringAsFixed(0)}, Emergency: ${scores.emergencyScore.toStringAsFixed(0)})
+- Financial health score: ${scores.overallScore == null ? 'unavailable' : '${scores.overallScore!.toStringAsFixed(0)}/100'}. Never state any other score.
 - Monthly Income: ${CurrencyFormatter.symbol}${analytics['totalIncome']?.toStringAsFixed(0) ?? '0'}
 - Monthly Expense: ${CurrencyFormatter.symbol}${analytics['totalExpense']?.toStringAsFixed(0) ?? '0'}
 - Savings Rate: ${(analytics['savingsRate'] as num? ?? 0.0).toStringAsFixed(1)}%
@@ -486,7 +486,10 @@ Output JSON Schema:
         ? "No transactions found in this month. Showing your data from **$activeMonthName ${data.activeYear}** (your most recent active period): "
         : "Here is your computed financial brief for **$activeMonthName**: ";
 
-    String summary = "$fallbackText Your overall Health Score is **${scores.overallScore.toStringAsFixed(0)}/100**. ";
+    final overall = scores.overallScore;
+    String summary = overall == null
+        ? "$fallbackText The health score is unavailable right now. "
+        : "$fallbackText Your overall Health Score is **${overall.toStringAsFixed(0)}/100**. ";
     if (swiggySum > 0) {
       summary += "Our investigation shows Swiggy orders (scanned **$swiggyCount times**, totaling **${CurrencyFormatter.symbol}${swiggySum.toStringAsFixed(0)}**) are the primary driver of discretionary spending. ";
       summary += "This is actually reassuring—focusing on reducing food delivery frequency is much easier than restructuring all fixed utility budgets.";

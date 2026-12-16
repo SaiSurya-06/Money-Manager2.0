@@ -99,7 +99,7 @@
     "color": "0xFF1E88E5",
     "steps": [
       "Financial Health Score: A single score from 0 to 100 indicating financial safety.",
-      "How the Health Score works: It is calculated as: Health = 50% * SavingsRatio + 30% * BudgetCompliance - 10% * AnomalyDeductions + 10% * IncomeStability. A higher score means strong savings and strict budget compliance.",
+      "How the Health Score works: It is calculated as: 30% savings rate + 25% budget compliance + 20% debt-to-income + 15% income stability + 10% absence of unusual spending. A higher score is better. If there is no income or spending to score, or your figures cannot be loaded, the score is shown as unavailable.",
       "Trends & Forecasts: Uses Holt-Winters double exponential smoothing to predict next month's spending. A green percentage on a category means you spent less than your 6-month historical average, and red means you spent more.",
       "YoY (Year-over-Year): Compares income/expense for this month across current and past years. This filters out seasonal variations (like higher heating bills in winter).",
       "Compare Tab: Shows a direct side-by-side MoM comparison of current vs previous month category expenses."

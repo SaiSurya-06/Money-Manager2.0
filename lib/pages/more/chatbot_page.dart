@@ -1,3 +1,4 @@
+import 'widgets/health_score_component.dart';
 import '../../providers/analytics_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -206,6 +207,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           AppLogger.w('Failed rendering chatbot chart widget', error: e, tag: 'ChatbotPage');
         }
 
+        // Messages saved by older builds carry scores from other formulas.
+        if (!isMe && !(rows[i].toString().contains(financialHealthSource))) {
+          displayText = withoutLegacyScores(displayText);
+          for (final comp in uiComponents ?? const <UiComponent>[]) {
+            comp.data.updateAll((key, value) => value is String
+                ? withoutLegacyScores(value)
+                : value is List
+                    ? [for (final v in value) v is String ? withoutLegacyScores(v) : v]
+                    : value);
+          }
+        }
+
         loaded.add(ChatMessage(
           text: displayText,
           isMe: isMe,
@@ -259,7 +272,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       buffer.writeln(fallbackText);
       buffer.writeln("📊 **Financial Health Summary**:");
       buffer.writeln("- **Net Worth**: **$currencySymbol${fetched.netWorth.toStringAsFixed(2)}**");
-      buffer.writeln("- **Savings Rate**: ${finalContext.scores.savingsScore.toStringAsFixed(1)}%");
+      final savingsRate = (finalContext.metrics['savingsRate'] as num? ?? 0).toDouble();
+      buffer.writeln("- **Saved this month**: ${savingsRate.toStringAsFixed(1)}% of income");
       buffer.writeln("- **Cash Flow**: Income $currencySymbol${(finalContext.metrics['totalIncome'] as num).toDouble().toStringAsFixed(0)} / Expenses $currencySymbol${(finalContext.metrics['totalExpense'] as num).toDouble().toStringAsFixed(0)}");
       
       buffer.writeln("\n💡 **Impulse Habits & Proactive Alerts**:");
@@ -270,10 +284,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (finalContext.metrics['largestTransaction'] != null) {
         buffer.writeln("- **Largest expense**: '${finalContext.metrics['largestTransaction']!['title']}' ($currencySymbol${(finalContext.metrics['largestTransaction']!['amount'] as num).toDouble().toStringAsFixed(0)}).");
       }
-      if (finalContext.scores.savingsScore < 50 && (finalContext.metrics['totalIncome'] as num).toDouble() > 0) {
+      if (savingsRate < 20 && (finalContext.metrics['totalIncome'] as num).toDouble() > 0) {
         buffer.writeln("- ⚠️ **Savings Alert**: Your savings rate is below the recommended 20%. Try cutting back on discretionary spending.");
-      } else if (finalContext.scores.savingsScore >= 50) {
-        buffer.writeln("- 🎉 **Great Job!**: Your savings rate is healthy (${finalContext.scores.savingsScore.toStringAsFixed(1)}%).");
+      } else if (savingsRate >= 20) {
+        buffer.writeln("- 🎉 **Great Job!**: You are saving ${savingsRate.toStringAsFixed(1)}% of your income.");
       }
 
       buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
@@ -387,6 +401,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     // Persist structured widget package
     final structuredPacket = {
       'isStructured': true,
+      'scoreSource': financialHealthSource,
       'widgets': uiComponents.map((e) => {
         'type': e.type.index,
         'data': e.data,
@@ -1299,10 +1314,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         );
 
       case UiComponentType.healthScore:
-        final overall = comp.data['overallScore'] as double? ?? 0.0;
-        final savings = comp.data['savingsScore'] as double? ?? 0.0;
-        final budget = comp.data['budgetScore'] as double? ?? 0.0;
-        final emergency = comp.data['emergencyScore'] as double? ?? 0.0;
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
           child: GlassmorphismCard(
@@ -1310,15 +1321,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             blur: 15,
             color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
             padding: const EdgeInsets.all(12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildScoreCircular(overall, "Health Index", Colors.tealAccent),
-                _buildScoreCircular(savings, "Savings", Colors.blueAccent),
-                _buildScoreCircular(budget, "Budget", Colors.orangeAccent),
-                _buildScoreCircular(emergency, "Emergency", Colors.purpleAccent),
-              ],
-            ),
+            child: Center(child: HealthScoreComponent(data: comp.data)),
           ),
         );
       case UiComponentType.summary:
@@ -1382,43 +1385,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       case UiComponentType.followUps:
         return const SizedBox.shrink(); // follow-up chips are rendered floating at screen bottom instead
     }
-  }
-
-  Widget _buildScoreCircular(double score, String label, Color color) {
-    return Column(
-      children: [
-        SizedBox(
-          width: 32,
-          height: 32,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CircularProgressIndicator(
-                value: score / 100.0,
-                strokeWidth: 2,
-                backgroundColor: color.withValues(alpha: 0.1),
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-              Center(
-                child: Text(
-                  score.toStringAsFixed(0),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 8, color: Colors.grey, fontWeight: FontWeight.w600),
-        ),
-      ],
-    );
   }
 
   Widget _buildBulletSection(String title, List<String> items, Color accentColor) {
