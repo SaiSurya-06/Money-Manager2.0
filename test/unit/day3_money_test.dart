@@ -500,10 +500,11 @@ void main() {
     });
 
     test('#64 a report for a past month flags that month, in the report currency', () async {
+      // 12 Wednesdays ending 17 Jan 2024: the report only sees history up to its month end.
       final rows = <Transaction>[
         for (var week = 0; week < 12; week++)
-          entry(week == 2 ? 9000 : 100, id: week + 1,
-              date: DateTime(2024, 1, 3).add(Duration(days: 7 * week))),
+          entry(week == 9 ? 9000 : 100, id: week + 1,
+              date: DateTime(2023, 11, 1 + 7 * week)),
       ];
       final report = await MonthlyReportGenerator.generateReportForMonth('2024-01', rows, 'INR');
       expect(report.anomalies.map((a) => a.amount), [9000]);
