@@ -100,7 +100,7 @@ class _Analytics extends AnalyticsNotifier {
   void refreshAnalytics() => retries++;
 }
 
-const _rent = Category(id: 2, name: 'Rent', icon: 'home', color: '#1E88E5', isDefault: true);
+const _rent = Category(id: 2, name: 'Rent', icon: 'home', color: '1E88E5', isDefault: true);
 
 void main() {
   late _Budgets budgets;
@@ -272,7 +272,8 @@ void main() {
       if (!text.contains('overflowed by')) errors.add(text);
     };
     try {
-      await pump(tester, const Scaffold(body: CategoryForm(category: _rent)), width: 1000);
+      await pump(tester, const Scaffold(body: CategoryForm(category: _rent)),
+          cats: const [_rent], width: 1000);
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 200));
       }
