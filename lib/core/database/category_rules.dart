@@ -155,6 +155,51 @@ class CategoryRules {
     return ensureUncategorized(db, type == 'income' ? 'income' : 'expense');
   }
 
+  static final _generatedNote = RegExp(
+      r'^(Contribution to savings goal|Withdrawal from savings goal|Payment towards debt/loan) "(.+)"\.$',
+      dotAll: true);
+  static const _generatedRows = {
+    'Contribution to savings goal': (title: 'Savings: ', type: 'expense'),
+    'Withdrawal from savings goal': (title: 'Withdrawal: ', type: 'income'),
+    'Payment towards debt/loan': (title: 'Debt Payment: ', type: 'expense'),
+  };
+
+  /// Older builds filed goal and debt entries under category id 8, which is
+  /// Credit Card Payment (#24). Moves only rows that are exactly as the app
+  /// wrote them; anything edited, split, linked or merely similar is left alone.
+  /// Only `category_id` changes. Returns the number of rows moved.
+  static Future<int> refileGoalAndDebtEntries(DatabaseExecutor db) async {
+    if (!await _hasSystemColumns(db)) return 0;
+    final columns = await _columns(db, 'transaction_log');
+    if (!columns.containsAll(const [
+      'title', 'note', 'type', 'category_id', 'subcategory_id', 'parent_id', 'transfer_to_account_id',
+    ])) {
+      return 0;
+    }
+    final rows = await db.rawQuery('''
+      SELECT t.id, t.title, t.note, t.type FROM transaction_log t
+      JOIN category c ON c.id = t.category_id
+      WHERE c.is_system = 1 AND c.name = ? AND c.type = 'expense'
+        AND t.transfer_to_account_id IS NULL AND t.parent_id IS NULL AND t.subcategory_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id)
+    ''', [cardPaymentName]);
+    var moved = 0;
+    for (final row in rows) {
+      final match = _generatedNote.firstMatch(row['note'] as String? ?? '');
+      if (match == null) continue;
+      final expected = _generatedRows[match.group(1)]!;
+      if (row['type'] != expected.type) continue;
+      if (row['title'] != '${expected.title}${match.group(2)}') continue;
+      moved += await db.update(
+        'transaction_log',
+        {'category_id': await otherOrUncategorized(db, expected.type)},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+    return moved;
+  }
+
   /// Creates every protected category. Safe to call repeatedly.
   static Future<void> ensureSystemCategories(DatabaseExecutor db) async {
     if (!await _hasSystemColumns(db)) return;

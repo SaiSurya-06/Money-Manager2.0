@@ -8,7 +8,7 @@ import 'category_rules.dart';
 import '../finance/ledger_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 21;
+  static const schemaVersion = 22;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   Completer<void>? _replacement;
@@ -330,6 +330,12 @@ class AppDatabase {
     }
     if (oldVersion < 21 && newVersion >= 21) {
       await _migrateToV21(db);
+    }
+    if (oldVersion < 22 && newVersion >= 22 && await _hasTable(db, 'transaction_log')) {
+      // onOpen runs after this, so the card category may not be flagged yet.
+      await CategoryRules.ensureSystemCategories(db);
+      final moved = await CategoryRules.refileGoalAndDebtEntries(db);
+      if (moved > 0) debugPrint('[DB upgrade v22] refiled $moved goal and debt entries');
     }
   }
 
