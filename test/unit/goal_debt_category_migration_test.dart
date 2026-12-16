@@ -123,16 +123,42 @@ void main() {
     });
   }
 
-  test('without a usable Other category the rows go to Uncategorized', () async {
-    final db = await AppDatabase.instance.database;
-    bank = await account(db, 'UAT_Bank', 'Bank', 5000000);
-    cardCategory =
-        (await db.query('category', where: 'name = ?', whereArgs: ['Credit Card Payment']))
-            .single['id'] as int;
-    await db.update('category', {'is_archived': 1}, where: 'name = ?', whereArgs: ['Other']);
-    final id = await add(db, 'Savings: Goa trip', 'Contribution to savings goal "Goa trip".');
+  final unavailable = <String, Map<String, Object?>>{
+    'archived': {'is_archived': 1},
+    'renamed': {'name': 'Miscellaneous'},
+    'expense-only': {'type': 'expense'},
+  };
+  for (final entry in unavailable.entries) {
+    test('rows stay unchanged when Other is ${entry.key}', () async {
+      var db = await AppDatabase.instance.database;
+      bank = await account(db, 'UAT_Bank', 'Bank', 5000000);
+      cardCategory =
+          (await db.query('category', where: 'name = ?', whereArgs: ['Credit Card Payment']))
+              .single['id'] as int;
+      final other =
+          (await db.query('category', where: 'name = ?', whereArgs: ['Other'])).single['id'] as int;
+      final contribution =
+          await add(db, 'Savings: Goa trip', 'Contribution to savings goal "Goa trip".');
+      final payment = await add(db, 'Debt Payment: Car loan', 'Payment towards debt/loan "Car loan".');
+      final withdrawal = await add(
+          db, 'Withdrawal: Goa trip', 'Withdrawal from savings goal "Goa trip".',
+          type: 'income');
+      await db.update('category', entry.value, where: 'id = ?', whereArgs: [other]);
+      final rowsBefore = await ledger(db);
+      final balancesBefore = await balances(db);
 
-    expect(await CategoryRules.refileGoalAndDebtEntries(db), 1);
-    expect((await categories(db))[id], await CategoryRules.ensureUncategorized(db, 'expense'));
-  });
+      await db.setVersion(21);
+      await AppDatabase.instance.close();
+      db = await AppDatabase.instance.database;
+      expect(await db.getVersion(), 22);
+
+      // An expense-only Other still takes the two expenses, but not the withdrawal.
+      final expenseTarget = entry.key == 'expense-only' ? other : cardCategory;
+      expect(await categories(db),
+          {contribution: expenseTarget, payment: expenseTarget, withdrawal: cardCategory});
+      expect(await ledger(db), rowsBefore);
+      expect(await balances(db), balancesBefore);
+      expect(await CategoryRules.refileGoalAndDebtEntries(db), 0);
+    });
+  }
 }

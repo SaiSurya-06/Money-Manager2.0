@@ -142,18 +142,22 @@ class CategoryRules {
     }
   }
 
-  /// The user-facing "Other" category by name (ids differ between installs),
-  /// else the protected Uncategorized one (NEW-002).
-  static Future<int> otherOrUncategorized(DatabaseExecutor db, String type) async {
+  /// The user's active "Other" category for [type] (ids differ between
+  /// installs), or null when there is none.
+  static Future<int?> otherOrNull(DatabaseExecutor db, String type) async {
     final rows = await db.query('category',
         columns: ['id'],
         where: "LOWER(name) = 'other' AND is_archived = 0 AND is_system = 0 AND type IN (?, 'both')",
         whereArgs: [type == 'income' ? 'income' : 'expense'],
         orderBy: 'id ASC',
         limit: 1);
-    if (rows.isNotEmpty) return rows.single['id'] as int;
-    return ensureUncategorized(db, type == 'income' ? 'income' : 'expense');
+    return rows.isEmpty ? null : rows.single['id'] as int;
   }
+
+  /// [otherOrNull], else the protected Uncategorized category (NEW-002).
+  static Future<int> otherOrUncategorized(DatabaseExecutor db, String type) async =>
+      await otherOrNull(db, type) ??
+      await ensureUncategorized(db, type == 'income' ? 'income' : 'expense');
 
   static final _generatedNote = RegExp(
       r'^(Contribution to savings goal|Withdrawal from savings goal|Payment towards debt/loan) "(.+)"\.$',
@@ -166,7 +170,8 @@ class CategoryRules {
 
   /// Older builds filed goal and debt entries under category id 8, which is
   /// Credit Card Payment (#24). Moves only rows that are exactly as the app
-  /// wrote them; anything edited, split, linked or merely similar is left alone.
+  /// wrote them; anything edited, split, linked or merely similar is left alone,
+  /// and so is every row for which no active Other category exists.
   /// Only `category_id` changes. Returns the number of rows moved.
   static Future<int> refileGoalAndDebtEntries(DatabaseExecutor db) async {
     if (!await _hasSystemColumns(db)) return 0;
@@ -190,9 +195,11 @@ class CategoryRules {
       final expected = _generatedRows[match.group(1)]!;
       if (row['type'] != expected.type) continue;
       if (row['title'] != '${expected.title}${match.group(2)}') continue;
+      final other = await otherOrNull(db, expected.type);
+      if (other == null) continue;
       moved += await db.update(
         'transaction_log',
-        {'category_id': await otherOrUncategorized(db, expected.type)},
+        {'category_id': other},
         where: 'id = ?',
         whereArgs: [row['id']],
       );
