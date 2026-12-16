@@ -1,9 +1,10 @@
+import '../../providers/planning_state_provider.dart';
+import '../../core/database/database.dart';
 import '../../core/analytics/daily_budget_calculator.dart';
 import '../../core/analytics/analyzers/budget_analyzer.dart';
 import '../../core/database/daos/budget_dao.dart';
 import '../../models/budget.dart';
 import '../../widgets/common/analytics_load_guard.dart';
-import '../../providers/monthly_budget_summary_provider.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -86,10 +87,30 @@ class DerivedAnalyticsValues {
   });
 }
 
-/// This month's budgets, whatever month the Money Map is browsing.
-final currentMonthBudgetsProvider = FutureProvider<List<Budget>>((ref) {
+/// This month's budgets and spending limit, whatever month the Money Map is browsing.
+/// With no category budgets the limit is the plan's needs + wants share, as on the Money Map.
+final currentMonthBudgetsProvider =
+    FutureProvider<({List<Budget> budgets, int limitMinor})>((ref) async {
   ref.watch(budgetsProvider.select((s) => s.budgets));
-  return BudgetDao().getBudgetsForMonth(DateTime.now().toIso8601String().substring(0, 7));
+  ref.watch(planningStateProvider);
+  final month = DateTime.now().toIso8601String().substring(0, 7);
+  final budgets = await BudgetDao().getBudgetsForMonth(month);
+  if (budgets.isNotEmpty) {
+    return (
+      budgets: budgets,
+      limitMinor: budgets.fold<int>(0, (sum, b) => sum + b.limitAmountMinor),
+    );
+  }
+  final db = await AppDatabase.instance.database;
+  final rows = await db.query('planning_meta', where: 'month = ?', whereArgs: [month]);
+  if (rows.isEmpty) return (budgets: budgets, limitMinor: 0);
+  final row = rows.first;
+  final stored = row['estimated_income_minor'] as int? ?? 0;
+  final income =
+      stored != 0 ? stored : ((row['estimated_income'] as num) * 100).round();
+  final basisPoints =
+      (((row['needs_pct'] as num) + (row['wants_pct'] as num)) * 100).round();
+  return (budgets: budgets, limitMinor: (income * basisPoints + 5000) ~/ 10000);
 });
 
 final analyticsDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
@@ -97,13 +118,13 @@ final analyticsDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final analyticsState = ref.watch(analyticsProvider);
   final categoriesState = ref.watch(categoriesProvider);
-  final budgetsState = ref.watch(budgetsProvider);
   final transactionsState = ref.watch(transactionsProvider);
   final accountsState = ref.watch(accountsProvider);
   final selectedRange = ref.watch(analyticsDateRangeProvider);
 
   final transactions = transactionsState.transactions;
-  final budgets = ref.watch(currentMonthBudgetsProvider).valueOrNull ?? const <Budget>[];
+  final thisMonth = ref.watch(currentMonthBudgetsProvider).valueOrNull;
+  final budgets = thisMonth?.budgets ?? const <Budget>[];
   final categories = categoriesState.categories;
   final totalBalance = accountsState.accounts.fold(0.0, (sum, a) => sum + a.balance);
 
@@ -205,15 +226,12 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double runwayDays = dailyBurnRate > 0 ? (totalBalance / dailyBurnRate) : double.infinity;
 
   // The same figure the Money Map shows for today, so both agree (#68).
-  // With no category budgets the Money Map falls back to the plan's spending share.
-  final today = budgets.isEmpty && budgetsState.selectedMonth == now.toIso8601String().substring(0, 7)
-      ? ref.watch(monthlyBudgetSummaryProvider(null)).today
-      : DailySpendingCalculator.calculate(
-          year: currentYear,
-          month: currentMonth,
-          monthlyBudgetMinor: budgets.fold<int>(0, (sum, b) => sum + b.limitAmountMinor),
-          transactions: transactions,
-        ).today;
+  final today = DailySpendingCalculator.calculate(
+    year: currentYear,
+    month: currentMonth,
+    monthlyBudgetMinor: thisMonth?.limitMinor ?? 0,
+    transactions: transactions,
+  ).today;
   final double safeToSpendToday =
       today == null || today.remainingMinor < 0 ? 0.0 : today.remainingMinor / 100;
 

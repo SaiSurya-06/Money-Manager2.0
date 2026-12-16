@@ -470,7 +470,7 @@ void main() {
       await budgets.loadBudgetsForMonth('2001-01');
       container.listen(derivedAnalyticsProvider, (_, __) {});
       await eventually(
-          () => container.read(currentMonthBudgetsProvider).valueOrNull?.length == 1,
+          () => container.read(currentMonthBudgetsProvider).valueOrNull?.budgets.length == 1,
           'current month budgets');
 
       final expected = DailySpendingCalculator.calculate(
@@ -480,6 +480,33 @@ void main() {
       expect(container.read(budgetsProvider).selectedMonth, '2001-01');
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday,
           expected < 0 ? 0 : expected / 100);
+    });
+
+    test('#68 with only a plan, the limit is this month\'s plan share on any selected month', () async {
+      await db.insert('planning_meta', {
+        'month': month,
+        'estimated_income': 62000.0,
+        'estimated_income_minor': 6200000,
+        'strategy': 'custom',
+        'needs_pct': 30.0,
+        'wants_pct': 20.0,
+        'savings_pct': 50.0,
+        'investments_pct': 0.0,
+        'emergency_pct': 0.0,
+        'is_completed': 1,
+        'updated_at': now.toIso8601String(),
+      });
+      await container.read(budgetsProvider.notifier).loadBudgetsForMonth('2001-01');
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      await eventually(
+          () => container.read(currentMonthBudgetsProvider).valueOrNull?.limitMinor == 3100000,
+          'plan share');
+
+      final expected = DailySpendingCalculator.calculate(
+        year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
+        transactions: container.read(transactionsProvider).transactions,
+      ).today!.remainingMinor;
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
     });
 
     test('#67 the forecast does not move with spending in the unfinished month', () async {

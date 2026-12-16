@@ -400,7 +400,7 @@ void main() {
       expect(CurrencyFormatter.symbol, '₹');
     });
 
-    test('no screen or message builder writes a fixed rupee sign', () {
+    test('no screen or message builder writes a fixed rupee or dollar sign', () {
       final offenders = <String>[];
       for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
         final path = file.path.replaceAll('\\', '/');
@@ -414,7 +414,11 @@ void main() {
         }
         for (final line in file.readAsLinesSync()) {
           // Input parsers may still recognise a typed rupee sign.
-          if (line.contains('₹') && !line.contains(r'(?:')) offenders.add('$path: $line');
+          if ((line.contains('₹') && !line.contains(r'(?:')) ||
+              line.contains(r'\$$') ||
+              line.contains('Icons.attach_money')) {
+            offenders.add('$path: $line');
+          }
         }
       }
       expect(offenders, isEmpty);
