@@ -192,13 +192,19 @@ void main() {
       'Where did my money go in November?': {8000055, 515095},
     };
 
+    // Figures a card draws as numbers in addition to the ones in the text:
+    // the budget card heads its list with income, spending and the difference.
+    const onCardOnly = <String, Set<int>>{
+      'Budget status for November': {8000055, 515095, 7484960},
+    };
+
     for (final entry in expected.entries) {
       test('#9 "${entry.key}" shows only figures from the stored records', () async {
         await seed();
         final context = await ask(entry.key);
         final shown = paiseIn(textOf(context));
         expect(shown.difference(entry.value), isEmpty, reason: 'unexplained figures');
-        expect(cardPaise(context).difference({0, ...entry.value}), isEmpty,
+        expect(cardPaise(context).difference({0, ...entry.value, ...?onCardOnly[entry.key]}), isEmpty,
             reason: 'unexplained figures on a card');
         expect(shown, containsAll(entry.value.where((v) => v != 8175000)));
       });

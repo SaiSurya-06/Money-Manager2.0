@@ -5,7 +5,7 @@ abstract class Planner {
   Future<ExecutionPlan> plan(String query, ConversationMemory memory);
 }
 
-/// Amounts as people type them: 50000, 50,000, 1,50,000.50, ₹2.5k, Rs. 2 lakh.
+/// Amounts as people type them: 50000, 50,000, 1,50,000.50, 2.5k, Rs. 2 lakh.
 class AssistantAmounts {
   AssistantAmounts._();
 
