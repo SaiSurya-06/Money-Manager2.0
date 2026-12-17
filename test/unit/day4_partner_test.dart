@@ -12,6 +12,31 @@ import 'package:money_manager/providers/partner_sync_provider.dart';
 
 /// Day 4 (#37 #74 #108). Two synthetic profiles with INR data.
 void main() {
+  group('self-hosted sync token (NEW-024)', () {
+    const url = 'https://sync.example.test/?tenant=a';
+    String? token(String room, String? password, [String at = url]) =>
+        selfHostedSyncEndpoint(at, room, password).queryParameters['auth_token'];
+
+    test('both partners derive the same token from the invite', () {
+      expect(token('Ab12Cd', 'synthetic-secret'), matches(RegExp(r'^[a-f0-9]{64}$')));
+      expect(token('Ab12Cd', 'synthetic-secret'), token('Ab12Cd', 'synthetic-secret'));
+    });
+
+    test('the token depends on the room and the secret, and is not the secret', () {
+      final t = token('Ab12Cd', 'synthetic-secret');
+      expect(t, isNot(token('Zz98Yy', 'synthetic-secret')));
+      expect(t, isNot(token('Ab12Cd', 'another-secret')));
+      expect(selfHostedSyncEndpoint(url, 'Ab12Cd', 'synthetic-secret').toString(),
+          isNot(contains('synthetic-secret')));
+    });
+
+    test('existing query parameters stay, and Apps Script gets no token', () {
+      expect(selfHostedSyncEndpoint(url, 'Ab12Cd', 's').queryParameters['tenant'], 'a');
+      expect(token('Ab12Cd', 's', 'https://script.google.com/macros/s/x/exec'), isNull);
+      expect(token('Ab12Cd', null), isNull);
+    });
+  });
+
   final when = DateTime(2026, 12, 17);
 
   Account account(int id, String name, {required bool shared}) => Account(

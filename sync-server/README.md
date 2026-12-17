@@ -51,6 +51,8 @@ Rooms created by current app versions use the authorised snapshot protocol (v3) 
 - Apps Script: add the script property `ALLOW_LEGACY_WRITES` = `true` to keep an old room working after you deploy this template. Creating a new room in the app is the better fix.
 - Node server: a write needs an `auth_token` query parameter. The first token used for a key registers it. Set the environment variable `ALLOW_LEGACY_WRITES=true` to accept writes without one.
 
+The app sends that token on a self-hosted server, derived from the room's shared secret. Both partners need an app build that does this before this `server.js` goes live, because a room's first token locks out requests without it.
+
 ## Updating an existing Apps Script deployment
 
 Use **Deploy → Manage deployments → Edit → New version** to install the bundled template on your existing deployment URL. New clients use POST for writes when the server advertises support. Existing Apps Script deployments and apps continue using the legacy chunk requests.

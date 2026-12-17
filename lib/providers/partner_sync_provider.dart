@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -313,6 +314,21 @@ String? acceptPartnerSnapshotStamp(String? stored, String room, Object? sentAt) 
         'This partner snapshot is older than the one already received, so it was not applied. Ask your partner to sync again, and check the date on both phones.');
   }
   return '$prefix$sentAt';
+}
+
+/// A self-hosted sync server needs a token on every read and write of a room.
+/// Both partners must derive the same one: the first request carrying it, which
+/// may be the host polling for the guest, registers it for that key.
+@visibleForTesting
+Uri selfHostedSyncEndpoint(String webAppUrl, String room, String? password) {
+  final uri = Uri.parse(webAppUrl);
+  if (uri.host == 'script.google.com' || password == null || password.isEmpty) {
+    return uri;
+  }
+  final token = Hmac(sha256, utf8.encode(password))
+      .convert(utf8.encode('money-manager:self-hosted-v1:$room'))
+      .toString();
+  return uri.replace(queryParameters: {...uri.queryParameters, 'auth_token': token});
 }
 
 class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
@@ -925,7 +941,8 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     }
     if (await _supportsPostUploads(endpoint)) {
       state = state.copyWith(syncStatusMessage: 'Uploading partner snapshot...');
-      await _uploadSnapshot(endpoint, key, payload);
+      await _uploadSnapshot(
+          selfHostedSyncEndpoint(state.webAppUrl, state.roomCode, state.syncPassword), key, payload);
       await _verifyLegacyUpload(payload);
       return;
     }
@@ -1026,7 +1043,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
 
   Uri _snapshotUri(String slot) {
     final key = '${state.roomCode}__${slot}_data';
-    final baseUri = Uri.parse(state.webAppUrl);
+    final baseUri = selfHostedSyncEndpoint(state.webAppUrl, state.roomCode, state.syncPassword);
     final queryParams = Map<String, dynamic>.from(baseUri.queryParameters);
     queryParams['action'] = 'get';
     queryParams['key'] = key;

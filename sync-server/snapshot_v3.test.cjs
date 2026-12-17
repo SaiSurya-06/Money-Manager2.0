@@ -163,12 +163,15 @@ test('Apps Script accepts those writes only after the owner opts in', () => {
 function nodeServer(env = {}) {
   const files = new Map();
   const routes = {};
+  const middleware = [];
+  // As in Express, a route only sees the middleware registered before it.
   const register = (method) => (paths, handler) => {
-    for (const route of [].concat(paths)) routes[`${method} ${route}`] = handler;
+    const chain = [...middleware, handler];
+    for (const route of [].concat(paths)) routes[`${method} ${route}`] = chain;
   };
-  const app = { use() {}, get: register('GET'), post: register('POST'), listen() {} };
+  const app = { use(fn) { middleware.push(fn); }, get: register('GET'), post: register('POST'), listen() {} };
   const express = () => app;
-  express.text = () => () => {};
+  express.text = () => (req, res, next) => next();
   const fakeFs = {
     existsSync: (file) => files.has(file),
     readFileSync: (file) => files.get(file),
@@ -183,12 +186,15 @@ function nodeServer(env = {}) {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8'), scope);
   const call = (method, route, query, body) => {
-    const out = { status: 200, body: undefined };
+    const out = { status: 200, type: 'text/html', body: undefined };
     const res = {
+      type(value) { out.type = value; return this; },
       status(code) { out.status = code; return this; },
       send(value) { out.body = value; return this; },
     };
-    routes[`${method} ${route}`]({ query, body }, res);
+    const chain = routes[`${method} ${route}`];
+    const run = (i) => chain[i]({ query, body, ip: 'test', socket: {} }, res, () => run(i + 1));
+    run(0);
     return out;
   };
   return {
@@ -235,4 +241,35 @@ test('Node server verifies checksums and assembles chunks for an authorised writ
 test('Node server accepts writes without a token only when the owner opts in', () => {
   const server = nodeServer({ ALLOW_LEGACY_WRITES: 'true' });
   assert.equal(server.post({ key: 'room', action: 'set_snapshot' }).body, 'assembled');
+});
+
+test('Node server carries two partners in both directions on one room token', () => {
+  const server = nodeServer();
+  const t = { auth_token: 'room-token' };
+  const A = { key: 'Ab12Cd__A_data' }, B = { key: 'Ab12Cd__B_data' };
+  const put = (slot, body) => server.post({ ...slot, action: 'set_snapshot', ...t }, body).body;
+  assert.equal(put(A, 'HOST1'), 'assembled');
+  // The host polls for the guest first. That read registers the guest's key.
+  assert.equal(server.get({ ...B, ...t }).body, '404');
+  assert.equal(put(B, 'GUEST1'), 'assembled');
+  assert.equal(server.get({ ...A, ...t }).body, 'HOST1');
+  assert.equal(server.get({ ...B, ...t }).body, 'GUEST1');
+  assert.equal(put(A, 'HOST2'), 'assembled');
+  assert.equal(put(B, 'GUEST2'), 'assembled');
+  assert.equal(server.get({ ...A, ...t }).body, 'HOST2');
+  assert.equal(server.get({ ...B, ...t }).body, 'GUEST2');
+  for (const slot of [A, B]) {
+    assert.equal(server.get({ ...slot, auth_token: 'other' }).status, 401);
+    assert.equal(server.get(slot).status, 401);
+    assert.equal(server.post({ ...slot, action: 'set_snapshot' }, 'X').status, 401);
+  }
+});
+
+test('Node server labels its replies text/plain, which the app requires', () => {
+  const server = nodeServer();
+  assert.equal(server.root({ action: 'test', client: '2' }).type, 'text/plain');
+  assert.equal(server.get({ key: 'room' }).type, 'text/plain');
+  const refused = server.post({ key: 'room', action: 'set_snapshot' });
+  assert.equal(refused.status, 401);
+  assert.equal(refused.type, 'text/plain');
 });

@@ -32,6 +32,8 @@ function rateLimiter(req, res, next) {
   next();
 }
 
+// Express labels strings text/html by default, and the app rejects HTML replies.
+app.use((req, res, next) => { res.type('text/plain'); next(); });
 app.use(rateLimiter);
 app.use(express.text({ limit: '10mb' }));
 
