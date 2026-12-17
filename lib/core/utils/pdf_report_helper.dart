@@ -1,3 +1,4 @@
+import 'csv_safe.dart';
 import 'dart:io';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -532,8 +533,8 @@ class PdfReportHelper {
       final status = diff < 0 ? 'OVER BUDGET' : 'WITHIN BUDGET';
 
       csvRows.add([
-        cat.name,
-        b.groupName ?? 'General',
+        csvText(cat.name),
+        csvText(b.groupName ?? 'General'),
         limit.toStringAsFixed(2),
         actual.toStringAsFixed(2),
         diff.toStringAsFixed(2),

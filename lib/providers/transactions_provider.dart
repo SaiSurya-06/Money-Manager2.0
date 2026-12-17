@@ -1,10 +1,12 @@
+import '../core/finance/ledger_csv.dart';
 import '../core/utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, debugPrint, listEquals;
-import 'package:flutter/material.dart' show BuildContext;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:csv/csv.dart';
+import 'package:flutter/material.dart'
+    show AlertDialog, BuildContext, Navigator, SelectableText, SingleChildScrollView, Text, TextButton, showDialog;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -831,154 +833,15 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
   }) async {
     try {
       state = state.copyWith(isLoading: true);
-      final filterAccountId = state.filterAccountId;
-
       final db = await AppDatabase.instance.database;
-      
-      // Load accounts list
-      final accountsList = await db.query('account');
-      final Map<int, String> accountMap = {
-        for (var row in accountsList) row['id'] as int: row['name'] as String
-      };
-      final Map<int, double> accountBalances = {
-        for (var row in accountsList) row['id'] as int: (row['balance'] as num).toDouble()
-      };
-
-      // Load categories list
-      final categoriesList = await db.query('category');
-      final Map<int, String> categoryMap = {
-        for (var row in categoriesList) row['id'] as int: row['name'] as String
-      };
-
-      // Determine current balance based on account filter
-      double currentBalance = 0.0;
-      if (filterAccountId != null) {
-        currentBalance = accountBalances[filterAccountId] ?? 0.0;
-      } else {
-        currentBalance = accountBalances.values.fold(0.0, (sum, val) => sum + val);
-      }
-
-      // Get all transactions
-      final allTxs = await _transactionDao.getAllTransactions();
-      
-      // Filter transactions to export by account
-      List<Transaction> exportTxs = allTxs;
-      if (filterAccountId != null) {
-        exportTxs = exportTxs.where((tx) {
-          if (tx.type == 'transfer') {
-            final destId = tx.effectiveDestinationAccountId;
-            return tx.accountId == filterAccountId || (destId != null && destId == filterAccountId);
-          }
-          return tx.accountId == filterAccountId;
-        }).toList();
-      }
-
-      // Compute balances
-      double openingBalance = currentBalance;
-      double closingBalance = currentBalance;
-
-      if (dateRange != null) {
-        final startOfDay = DateTime(dateRange.start.year, dateRange.start.month, dateRange.start.day);
-        final endOfDay = DateTime(dateRange.end.year, dateRange.end.month, dateRange.end.day, 23, 59, 59, 999);
-
-        // Group A: net change during range (startOfDay <= date <= endOfDay)
-        double netChangeDuringRange = 0.0;
-        // Group B: net change after range (date > endOfDay)
-        double netChangeAfterRange = 0.0;
-
-        for (var tx in exportTxs) {
-          double txNet = 0.0;
-          if (tx.type == 'income') {
-            txNet = tx.amount;
-          } else if (tx.type == 'expense') {
-            txNet = -tx.amount;
-          } else if (tx.type == 'transfer') {
-            if (filterAccountId != null) {
-              final destId = tx.effectiveDestinationAccountId;
-              if (tx.accountId == filterAccountId) {
-                txNet = -tx.amount;
-              } else if (destId == filterAccountId) {
-                txNet = tx.amount;
-              }
-            } else {
-              txNet = 0.0; // Overall transfers sum to 0
-            }
-          }
-
-          if (tx.date.isBefore(startOfDay)) {
-            // Before range
-          } else if (tx.date.isAfter(endOfDay)) {
-            netChangeAfterRange += txNet;
-          } else {
-            netChangeDuringRange += txNet;
-          }
-        }
-
-        openingBalance = currentBalance - netChangeDuringRange - netChangeAfterRange;
-        closingBalance = currentBalance - netChangeAfterRange;
-
-        // Filter list to range
-        exportTxs = exportTxs.where((tx) {
-          return (tx.date.isAfter(startOfDay) || tx.date.isAtSameMomentAs(startOfDay)) &&
-                 (tx.date.isBefore(endOfDay) || tx.date.isAtSameMomentAs(endOfDay));
-        }).toList();
-      }
-
-      // Format balances
-      final opBalStr = openingBalance.toStringAsFixed(2);
-      final clBalStr = closingBalance.toStringAsFixed(2);
-
-      final List<List<dynamic>> csvData = [];
-      
-      // Metadata headers
-      csvData.add(['Report:', 'Transactions Export']);
-      csvData.add(['Date Range:', dateRangeStr ?? 'All-Time']);
-      csvData.add(['Opening Balance:', opBalStr]);
-      csvData.add(['Closing Balance:', clBalStr]);
-      csvData.add([]); // Blank line
-      
-      // Column Headers
-      csvData.add(['Date', 'Title', 'Amount', 'Type', 'Category', 'Account', 'Note', 'Recurrence', 'Recurrence End Date', 'Is Private']);
-
-      // Sort descending by date
-      exportTxs.sort((a, b) => b.date.compareTo(a.date));
-
-      for (var tx in exportTxs) {
-        final categoryName = categoryMap[tx.categoryId] ?? 'Other';
-        final sourceAccName = accountMap[tx.accountId] ?? 'Account';
-        String accNameStr = sourceAccName;
-        double displayAmount = tx.amount;
-
-        if (tx.type == 'transfer') {
-          final destId = tx.effectiveDestinationAccountId;
-          final destAccName = destId != null ? accountMap[destId] : null;
-          if (destAccName != null) {
-            accNameStr = '$sourceAccName ➔ $destAccName';
-          }
-          if (filterAccountId != null && destId == filterAccountId) {
-            displayAmount = tx.amount; // Credit (+)
-          } else {
-            displayAmount = -tx.amount; // Debit (-)
-          }
-        } else if (tx.type == 'expense') {
-          displayAmount = -tx.amount;
-        }
-
-        csvData.add([
-          tx.date.toIso8601String().substring(0, 10),
-          tx.title,
-          displayAmount,
-          tx.type,
-          categoryName,
-          accNameStr,
-          tx.note ?? '',
-          tx.recurrence,
-          tx.recurrenceEndDate?.toIso8601String().substring(0, 10) ?? '',
-          tx.isPrivate ? 'yes' : 'no',
-        ]);
-      }
-
-      final csvString = const ListToCsvConverter().convert(csvData);
+      // One read transaction, so balances and rows come from the same moment.
+      final csvString = await db.transaction((txn) => LedgerCsv.build(
+            txn,
+            accountId: state.filterAccountId,
+            from: dateRange?.start,
+            to: dateRange?.end,
+            rangeLabel: dateRangeStr,
+          ));
       final tempDir = await getTemporaryDirectory();
       final file = File('${tempDir.path}/money_manager_transactions.csv');
       await file.writeAsString(csvString);
@@ -1182,161 +1045,32 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
       state = state.copyWith(isLoading: true);
 
-      final file = File(pickerResult.files.single.path!);
-      final csvString = await file.readAsString();
-      final List<List<dynamic>> rows = const CsvToListConverter().convert(csvString);
-
-      if (rows.isEmpty) {
-        throw Exception('CSV file is empty');
-      }
-
-      // Dynamically scan to find the header row index (matches Date, Title)
-      int headerRowIndex = -1;
-      for (int i = 0; i < rows.length; i++) {
-        final row = rows[i];
-        if (row.length >= 6) {
-          final firstCol = row[0].toString().toLowerCase().trim();
-          final secondCol = row[1].toString().toLowerCase().trim();
-          if (firstCol == 'date' && secondCol == 'title') {
-            headerRowIndex = i;
-            break;
-          }
-        }
-      }
-
-      if (headerRowIndex == -1) {
-        throw Exception('Could not locate transaction header row (Date, Title, ...) in CSV file');
-      }
-
-      if (rows.length <= headerRowIndex + 1) {
-        throw Exception('CSV file contains no transaction data rows');
-      }
-
-      final db = await AppDatabase.instance.database;
-
-      // Fetch existing transactions to prevent duplicates
-      final existingTxs = await db.query('transaction_log');
-      final Set<String> existingTxKeys = existingTxs.map((tx) {
-        final dateVal = tx['date'].toString().substring(0, 10);
-        final titleVal = tx['title'].toString().toLowerCase().trim();
-        final amountVal = (tx['amount'] as num).toDouble().toStringAsFixed(2);
-        final typeVal = tx['type'].toString().toLowerCase().trim();
-        final accIdVal = tx['account_id'].toString();
-        final noteVal = tx['note']?.toString().toLowerCase().trim() ?? '';
-        return "${dateVal}_${titleVal}_${amountVal}_${typeVal}_${accIdVal}_$noteVal";
-      }).toSet();
-
-      // Read category mappings
-      final categoryList = await db.query('category');
-      final Map<String, int> categoryNameToId = {
-        for (var row in categoryList) (row['name'] as String).toLowerCase().trim(): row['id'] as int
-      };
-      
-      int otherCategoryId = categoryNameToId['other'] ?? 8;
-
-      // Read account mappings
-      final accountList = await db.query('account');
-      final Map<String, int> accountNameToId = {
-        for (var row in accountList) (row['name'] as String).toLowerCase().trim(): row['id'] as int
-      };
-
-      int importedCount = 0;
-
-      // Use a database transaction for batch insert
-      await db.transaction((txn) async {
-        for (int i = headerRowIndex + 1; i < rows.length; i++) {
-          final row = rows[i];
-          if (row.length < 6) continue; // Skip incomplete rows
-
-          final dateStr = row[0].toString().trim();
-          final title = row[1].toString().trim();
-          final amount = double.tryParse(row[2].toString()) ?? 0.0;
-          final type = row[3].toString().trim().toLowerCase();
-          final categoryName = row[4].toString().trim();
-          final accountName = row[5].toString().trim();
-          final note = row.length > 6 ? row[6].toString().trim() : '';
-          final recurrence = row.length > 7 ? row[7].toString().trim().toLowerCase() : 'none';
-          final recEndStr = row.length > 8 ? row[8].toString().trim() : '';
-          final isPrivateStr = row.length > 9 ? row[9].toString().trim().toLowerCase() : 'no';
-
-          if (title.isEmpty || amount <= 0 || !['income', 'expense', 'transfer'].contains(type)) {
-            continue; // Skip invalid entries
-          }
-
-          // Parse date
-          DateTime date;
-          try {
-            date = DateTime.parse(dateStr);
-          } catch (_) {
-            date = DateTime.now();
-          }
-
-          // Resolve category ID
-          int categoryId = categoryNameToId[categoryName.toLowerCase()] ?? otherCategoryId;
-
-          // Resolve account ID
-          int? accountId = accountNameToId[accountName.toLowerCase()];
-          if (accountId == null) {
-            // Automatically create missing account!
-            accountId = await txn.insert('account', {
-              'name': accountName,
-              'type': 'Bank',
-              'balance': 0.0,
-              'icon': 'account_balance',
-              'color': '1E88E5',
-              'is_shared': 1,
-              'created_at': DateTime.now().toIso8601String(),
-            });
-            accountNameToId[accountName.toLowerCase()] = accountId;
-          }
-
-          // Check for duplicate transaction
-          final dateVal = date.toIso8601String().substring(0, 10);
-          final titleVal = title.toLowerCase().trim();
-          final amountVal = amount.toStringAsFixed(2);
-          final typeVal = type.toLowerCase().trim();
-          final accIdVal = accountId.toString();
-          final noteVal = note.toLowerCase().trim();
-          final key = "${dateVal}_${titleVal}_${amountVal}_${typeVal}_${accIdVal}_$noteVal";
-          if (existingTxKeys.contains(key)) {
-            continue; // Skip duplicate transaction!
-          }
-
-          DateTime? recurrenceEndDate;
-          if (recurrence != 'none' && recEndStr.isNotEmpty) {
-            try {
-              recurrenceEndDate = DateTime.parse(recEndStr);
-            } catch (_) {}
-          }
-
-          final isPrivate = isPrivateStr == 'yes' || isPrivateStr == 'true' || isPrivateStr == '1';
-
-          await _transactionDao.insertInTransaction(txn, Transaction(
-            accountId: accountId,
-            categoryId: categoryId,
-            title: title,
-            amount: amount,
-            type: type,
-            date: date,
-            note: note.isEmpty ? null : note,
-            recurrence: recurrence,
-            recurrenceEndDate: recurrenceEndDate,
-            isPrivate: isPrivate,
-            createdAt: DateTime.now(),
-          ));
-          existingTxKeys.add(key);
-
-          importedCount++;
-        }
-      });
+      final csvString = await File(pickerResult.files.single.path!).readAsString();
+      final result = await LedgerCsv.import(
+          await AppDatabase.instance.database, csvString, _transactionDao);
 
       await loadTransactions();
       _ref.read(accountsProvider.notifier).loadAccounts();
 
       state = state.copyWith(isLoading: false);
 
-      if (context.mounted) {
-        ToastNotification.show(context, 'Imported $importedCount transactions successfully.');
+      if (!context.mounted) return;
+      if (result.skipped.isEmpty) {
+        ToastNotification.show(context, 'Imported ${result.imported} transactions successfully.');
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('Imported ${result.imported}, not imported ${result.skipped.length}'),
+            content: SingleChildScrollView(child: SelectableText(result.skipped.join('\n'))),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
       }
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: 'Import failed: $e');

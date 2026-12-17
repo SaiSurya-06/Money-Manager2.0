@@ -1,3 +1,4 @@
+import '../utils/csv_safe.dart';
 import '../utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -416,8 +417,20 @@ class BackupService {
         await txn.delete(table);
       }
       for (final entry in imported.entries) {
+        // Column names go into the SQL text, so only names this database has are used.
+        final columns = {
+          for (final c in await txn.rawQuery('PRAGMA table_info(${entry.key})')) c['name'] as String
+        };
         for (final row in entry.value) {
-          await txn.insert(entry.key, row);
+          final known = {
+            for (final cell in row.entries)
+              if (columns.contains(cell.key)) cell.key: cell.value
+          };
+          if (known.isEmpty) {
+            throw FormatException(
+                'This backup is not compatible: ${entry.key} has no columns this app recognises.');
+          }
+          await txn.insert(entry.key, known);
         }
       }
       // Replaced accounts can reuse ids, so links kept from this device no longer hold.
@@ -478,16 +491,16 @@ class BackupService {
 
       csvData.add([
         date,
-        title,
+        csvText(title),
         amount,
         type,
-        categoryName,
-        accountName,
-        note,
+        csvText(categoryName),
+        csvText(accountName),
+        csvText(note),
         recurrence,
         recEnd,
         isPrivate,
-        accountMap[destinationId] ?? '',
+        csvText(accountMap[destinationId] ?? ''),
         (tx['is_budget_included'] as int? ?? 1) == 1 ? 'yes' : 'no',
       ]);
     }
@@ -566,12 +579,12 @@ class BackupService {
         }
 
         final dateStr = row[0].toString().trim();
-        final title = row[1].toString().trim();
+        final title = csvUntext(row[1].toString().trim()).trim();
         final amount = double.tryParse(row[2].toString()) ?? 0.0;
         final type = row[3].toString().trim().toLowerCase();
-        final categoryName = row[4].toString().trim();
-        final accountName = row[5].toString().trim();
-        final note = row.length > 6 ? row[6].toString().trim() : '';
+        final categoryName = csvUntext(row[4].toString().trim()).trim();
+        final accountName = csvUntext(row[5].toString().trim()).trim();
+        final note = row.length > 6 ? csvUntext(row[6].toString().trim()).trim() : '';
         final recurrence = row.length > 7 ? row[7].toString().trim().toLowerCase() : 'none';
         final recEndStr = row.length > 8 ? row[8].toString().trim() : '';
         final isPrivateStr = row.length > 9 ? row[9].toString().trim().toLowerCase() : 'no';
@@ -588,7 +601,7 @@ class BackupService {
             await CategoryRules.existingOrUncategorized(txn, otherCategoryId, type);
 
         final accountId = await findOrCreateAccount(accountName);
-        final destinationName = row.length > 10 ? row[10].toString().trim() : '';
+        final destinationName = row.length > 10 ? csvUntext(row[10].toString().trim()).trim() : '';
         final destinationId = destinationName.isNotEmpty
             ? await findOrCreateAccount(destinationName)
             : AppDatabase.parseCreditCardTargetAccountId(note) ??
