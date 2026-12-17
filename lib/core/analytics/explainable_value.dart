@@ -4,6 +4,8 @@ class ExplainableValue<T> {
   final String dataUsed;
   final double confidence; // 0.0 to 1.0
   final List<String> limitations;
+  /// The number behind [value], when a later step needs to calculate with it.
+  final double? quantity;
 
   const ExplainableValue({
     required this.value,
@@ -11,6 +13,7 @@ class ExplainableValue<T> {
     this.dataUsed = '',
     this.confidence = 1.0,
     this.limitations = const [],
+    this.quantity,
   });
 
   ExplainableValue<T> copyWith({
@@ -26,6 +29,7 @@ class ExplainableValue<T> {
       dataUsed: dataUsed ?? this.dataUsed,
       confidence: confidence ?? this.confidence,
       limitations: limitations ?? this.limitations,
+      quantity: quantity,
     );
   }
 

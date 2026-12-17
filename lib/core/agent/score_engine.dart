@@ -49,9 +49,8 @@ class ScoreEngine implements FinancialEngine {
 
     // 4. Emergency Score (Liquid cash buffer)
     double emergencyScore = 0.0;
-    final avgExpense = expense > 0 ? expense : 2000.0;
-    if (data.netWorth > 0) {
-      final emergencyMonths = data.netWorth / avgExpense;
+    if (data.netWorth > 0 && expense > 0) {
+      final emergencyMonths = data.netWorth / expense;
       emergencyScore = (emergencyMonths / 6.0 * 100).clamp(0.0, 100.0);
     }
 

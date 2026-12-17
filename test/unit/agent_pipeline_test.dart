@@ -72,7 +72,7 @@ void main() {
         confidence: 1.0,
       );
 
-      final mergedFirst = memory.mergeNewPlan(firstPlan);
+      final mergedFirst = memory.mergeNewPlan(firstPlan, query: 'Swiggy in May');
       expect(mergedFirst.merchant, equals('Swiggy'));
       expect(mergedFirst.targetMonth, equals(5));
 
@@ -88,7 +88,7 @@ void main() {
         confidence: 1.0,
       );
 
-      final mergedSecond = memory.mergeNewPlan(followUpPlan);
+      final mergedSecond = memory.mergeNewPlan(followUpPlan, query: 'what about June?');
       expect(mergedSecond.merchant, equals('Swiggy'));
       expect(mergedSecond.targetMonth, equals(6));
     });
@@ -212,7 +212,8 @@ void main() {
       final finalContext = await engine.execute(initialContext);
 
       expect(finalContext.scenario.isScenarioQuery, isTrue);
-      expect(finalContext.scenario.scenarioSummary, contains('Food Delivery'));
+      expect(finalContext.scenario.scenarioSummary, contains('Food'));
+      expect(finalContext.scenario.scenarioSummary, isNot(contains('Delivery')));
       expect(finalContext.scenario.projections.length, equals(3));
       expect(finalContext.scenario.projections[0], contains('+₹12000'));
     });

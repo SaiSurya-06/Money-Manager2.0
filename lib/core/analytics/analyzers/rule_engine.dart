@@ -30,7 +30,10 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
     // Rule 1: Emergency runway check
     final risk = context.risk;
     if (risk != null) {
-      if (risk.cashRunwayMonths < 1.0) {
+      final runway = risk.cashRunwayMonths;
+      if (runway == null) {
+        // Unknown runway produces no insight.
+      } else if (runway < 1.0) {
         ruleInsights.add(const FinancialInsight(
           type: 'alert',
           priority: 'high',
@@ -39,12 +42,12 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
           action: 'Create a dedicated Emergency savings goal and save 10% of income.',
           confidence: 0.98,
         ));
-      } else if (risk.cashRunwayMonths < 3.0) {
+      } else if (runway < 3.0) {
         ruleInsights.add(FinancialInsight(
           type: 'warning',
           priority: 'medium',
           title: 'Low Cash Runway',
-          description: 'Your cash reserves cover ${risk.cashRunwayMonths.toStringAsFixed(1)} months of spending. 3-6 months is recommended.',
+          description: 'Your cash reserves cover ${runway.toStringAsFixed(1)} months of spending. 3-6 months is recommended.',
           action: 'Increase your monthly savings allocation to build cash buffers.',
           confidence: 0.90,
         ));

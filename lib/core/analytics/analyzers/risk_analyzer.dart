@@ -33,7 +33,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
         .fold(0.0, (sum, acc) => sum + acc.balance);
 
     // 2. Cash Runway (in months)
-    final double runway = monthlyExpense > 0 ? totalBalance / monthlyExpense : 12.0;
+    final double? runway = monthlyExpense > 0 ? totalBalance / monthlyExpense : null;
 
     // 3. DTI
     final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
@@ -76,7 +76,9 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     final List<String> factors = [];
     String level = 'Low';
 
-    if (runway < 1.0) {
+    if (runway == null) {
+      // Nothing to divide by: no runway claim either way.
+    } else if (runway < 1.0) {
       factors.add('Runway: Emergency reserves cover less than 1 month of spending.');
       level = 'High';
     } else if (runway < 3.0) {
@@ -107,7 +109,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     }
 
     final reason = 'Financial risk is evaluated as $level. '
-        'Your cash runway is ${runway.toStringAsFixed(1)} months, '
+        '${runway == null ? 'No spending is recorded this month, so cash runway is unknown' : 'Your cash runway is ${runway.toStringAsFixed(1)} months'}, '
         'and Debt-To-Income ratio is ${(dti * 100).toStringAsFixed(0)}%.';
 
     return FinancialRisk(

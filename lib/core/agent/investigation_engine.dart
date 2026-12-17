@@ -1,4 +1,5 @@
-import '../utils/currency_formatter.dart';
+import 'coaching_engine.dart';
+import 'metrics_engine.dart';
 import 'financial_brain.dart';
 import 'execution_plan.dart';
 import 'retriever.dart';
@@ -59,77 +60,28 @@ class InvestigationEngine implements FinancialEngine {
 
     final compData = await DatabaseRetriever.retrieve(compPlan);
 
-    double currentTotal = 0.0;
-    final currentCatGroup = <String, double>{};
-    final currentMerchGroup = <String, double>{};
+    // Both months go through the same ledger rules as every other total.
+    Future<Map<String, dynamic>> metricsFor(ExecutionPlan p, RetrievedData d) async =>
+        (await MetricsEngine().execute(FinancialContext.initial(context.query, p, d))).metrics;
+    final current = await metricsFor(plan, context.rawData);
+    final previous = await metricsFor(compPlan, compData);
 
-    for (var r in context.rawData.transactions) {
-      final amt = (r['amount'] as num).toDouble();
-      currentTotal += amt;
-      final cat = r['category']?.toString() ?? 'Other';
-      currentCatGroup[cat] = (currentCatGroup[cat] ?? 0.0) + amt;
-
-      final title = r['title']?.toString() ?? '';
-      currentMerchGroup[title] = (currentMerchGroup[title] ?? 0.0) + amt;
-    }
-
-    double compTotal = 0.0;
-    final compCatGroup = <String, double>{};
-    final compMerchGroup = <String, double>{};
-
-    for (var r in compData.transactions) {
-      final amt = (r['amount'] as num).toDouble();
-      compTotal += amt;
-      final cat = r['category']?.toString() ?? 'Other';
-      compCatGroup[cat] = (compCatGroup[cat] ?? 0.0) + amt;
-
-      final title = r['title']?.toString() ?? '';
-      compMerchGroup[title] = (compMerchGroup[title] ?? 0.0) + amt;
-    }
-
-    final double absDiff = currentTotal - compTotal;
-    final double pctDiff = compTotal > 0 ? (absDiff / compTotal * 100) : 0.0;
+    final currentMinor = ((current['totalExpense'] as num) * 100).round();
+    final previousMinor = ((previous['totalExpense'] as num) * 100).round();
+    final absDiff = (currentMinor - previousMinor) / 100;
+    final double pctDiff = previousMinor > 0 ? ((currentMinor - previousMinor) / previousMinor * 100) : 0.0;
 
     final causes = <String>[];
     final anomalies = <String>[];
 
-    // Category difference tracking
-    final catDiffs = <String, double>{};
-    currentCatGroup.forEach((cat, amt) {
-      final compAmt = compCatGroup[cat] ?? 0.0;
-      final diff = amt - compAmt;
-      if (diff > 0) {
-        catDiffs[cat] = diff;
-      }
-    });
-
-    final sortedCatDiffs = catDiffs.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    for (var entry in sortedCatDiffs) {
-      causes.add("${entry.key} spending increased by +${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}");
-      if (entry.value > 1000) {
-        anomalies.add("⚠️ **Anomaly**: Spikes in **${entry.key}** spending (+${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}) compared to comparison month.");
-      }
-    }
-
-    // Merchant difference tracking
-    final merchDiffs = <String, double>{};
-    currentMerchGroup.forEach((merch, amt) {
-      final compAmt = compMerchGroup[merch] ?? 0.0;
-      final diff = amt - compAmt;
-      if (diff > 150) {
-        merchDiffs[merch] = diff;
-      }
-    });
-
-    final sortedMerchDiffs = merchDiffs.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    for (var entry in sortedMerchDiffs.take(3)) {
-      if (entry.value > 500) {
-        anomalies.add("🚨 **Habit alert**: Spending at **${entry.key}** went up by +${CurrencyFormatter.symbol}${entry.value.toStringAsFixed(0)}.");
-      }
+    final previousShares = previous['categoryShares'] as Map<String, double>;
+    final catDiffs = [
+      for (final e in (current['categoryShares'] as Map<String, double>).entries)
+        if (e.value > (previousShares[e.key] ?? 0))
+          MapEntry(e.key, ((e.value - (previousShares[e.key] ?? 0)) * 100).round() / 100)
+    ]..sort((a, b) => b.value.compareTo(a.value));
+    for (final entry in catDiffs) {
+      causes.add("${entry.key} spending increased by +${CoachingEngine.money(entry.value)}");
     }
 
     final result = InvestigationResult(

@@ -1,5 +1,6 @@
-import '../utils/currency_formatter.dart';
+import 'coaching_engine.dart';
 import 'financial_brain.dart';
+import 'planner.dart';
 
 class ScenarioResult {
   final bool isScenarioQuery;
@@ -28,84 +29,81 @@ class ScenarioEngine implements FinancialEngine {
   @override
   Future<FinancialContext> execute(FinancialContext context) async {
     final query = context.query.toLowerCase();
-    
-    // Check if it is a what-if query
-    final isWhatIf = query.contains("what if") || query.contains("simulate") || query.contains("suppose");
-    if (!isWhatIf) {
+    if (!RegExp(r'\b(what if|simulate|suppose)\b').hasMatch(query)) {
       return context.copyWith(scenario: ScenarioResult.empty());
     }
 
-    double monthlyBooster = 0.0;
-    double incomePercent = 0.0;
-    String cutTarget = "";
-    double cutValue = 0.0;
+    ScenarioResult only(String summary) => ScenarioResult(
+        isScenarioQuery: true, scenarioSummary: summary, projections: [], advice: '');
 
-    // 1. Check for discretionary expense cuts, e.g. "stop ordering food", "no swiggy"
-    if (query.contains("food") || query.contains("swiggy") || query.contains("dining")) {
-      cutTarget = "Food Delivery";
-      cutValue = (context.metrics['categoryShares']['Food'] as num? ?? 3000.0).toDouble();
-    } else if (query.contains("entertainment") || query.contains("netflix") || query.contains("subscriptions")) {
-      cutTarget = "Entertainment & Subscriptions";
-      cutValue = (context.metrics['categoryShares']['Entertainment'] as num? ?? 1500.0).toDouble();
+    String money(num v) => CoachingEngine.money(v);
+    final period = context.rawData.period;
+
+    String? cutTarget;
+    if (RegExp(r'\b(food|swiggy|zomato|dining)\b').hasMatch(query)) {
+      cutTarget = 'Food';
+    } else if (RegExp(r'\b(entertainment|netflix|subscriptions?)\b').hasMatch(query)) {
+      cutTarget = 'Entertainment';
+    }
+    var cutValue = 0.0;
+    if (cutTarget != null) {
+      cutValue = ((context.metrics['categoryShares'] as Map?)?[cutTarget] as num? ?? 0).toDouble();
+      if (cutValue <= 0) {
+        return context.copyWith(
+            scenario: only('No spending in the $cutTarget category is recorded for $period, so there is nothing to simulate.'));
+      }
     }
 
-    // 2. Check for savings booster, e.g. "save 5000 more"
-    final saveReg = RegExp(r'(?:save|invest|add|booster)\s*(?:rs\.?|₹)?\s*(\d+)');
-    final saveMatch = saveReg.firstMatch(query);
-    if (saveMatch != null) {
-      monthlyBooster = double.tryParse(saveMatch.group(1)!) ?? 0.0;
+    var monthlyBooster = 0.0;
+    final save = RegExp(r'\b(?:save|invest|add)\s*(?=(?:₹|rs\b\.?|inr\b)?\s*\d)').firstMatch(query);
+    if (save != null) {
+      monthlyBooster = AssistantAmounts.first(query.substring(save.end)) ?? 0;
     }
 
-    // 3. Check for salary/income increase, e.g. "salary increases by 15%"
-    final salReg = RegExp(r'(?:salary|income)\s*(?:increases|goes up|up|raise)\s*(?:by)?\s*(\d+)\s*%');
-    final salMatch = salReg.firstMatch(query);
-    if (salMatch != null) {
-      incomePercent = double.tryParse(salMatch.group(1)!) ?? 0.0;
+    var incomePercent = 0.0;
+    final raise = RegExp(r'(?:salary|income)\s*(?:increases|goes up|up|raise)\s*(?:by)?\s*(\d+(?:\.\d+)?)\s*%')
+        .firstMatch(query);
+    if (raise != null) {
+      incomePercent = double.tryParse(raise.group(1)!) ?? 0.0;
     }
 
     if (cutValue <= 0 && monthlyBooster <= 0 && incomePercent <= 0) {
       return context.copyWith(
-        scenario: ScenarioResult(
-          isScenarioQuery: true,
-          scenarioSummary: "I recognized your simulation request, but couldn't parse the specific parameters.",
-          projections: [],
-          advice: "Try asking: 'What if I stop ordering food?' or 'What if I save ${CurrencyFormatter.symbol}5,000 more monthly?'",
-        ),
-      );
+          scenario: only("I recognized your simulation request, but couldn't read what to change. "
+              "Try naming a category to cut, an amount to save, or a percentage change in income."));
     }
 
-    double totalMonthlySavings = monthlyBooster;
-    String summary = "";
-
+    var total = monthlyBooster;
+    var summary = '';
     if (cutValue > 0) {
-      totalMonthlySavings += cutValue;
-      summary += "Simulating cutting **$cutTarget** expenses (saving **${CurrencyFormatter.symbol}${cutValue.toStringAsFixed(0)}/month**). ";
+      total += cutValue;
+      summary += 'Simulating cutting all **$cutTarget** spending (**${money(cutValue)}** in $period). ';
     }
     if (incomePercent > 0) {
-      final currentIncome = (context.metrics['totalIncome'] as num? ?? 50000.0).toDouble();
-      final extraIncome = currentIncome * (incomePercent / 100.0);
-      totalMonthlySavings += extraIncome;
-      summary += "Simulating a **${incomePercent.toStringAsFixed(0)}% salary increase** (+${CurrencyFormatter.symbol}${extraIncome.toStringAsFixed(0)}/month). ";
+      final income = (context.metrics['totalIncome'] as num? ?? 0).toDouble();
+      if (income <= 0) {
+        return context.copyWith(
+            scenario: only('No income is recorded for $period, so I cannot simulate a raise.'));
+      }
+      final extra = income * incomePercent / 100;
+      total += extra;
+      summary += 'Simulating a **${incomePercent.toStringAsFixed(0)}% income increase** (+${money(extra)}/month). ';
     }
-    if (monthlyBooster > 0 && cutValue == 0 && incomePercent == 0) {
-      summary += "Simulating saving an extra **${CurrencyFormatter.symbol}${monthlyBooster.toStringAsFixed(0)}/month**. ";
+    if (monthlyBooster > 0) {
+      summary += 'Simulating saving an extra **${money(monthlyBooster)}/month**. ';
     }
 
     final projections = [
-      "📈 Cumulative Savings in **3 months**: +${CurrencyFormatter.symbol}${(totalMonthlySavings * 3).toStringAsFixed(0)}",
-      "📈 Cumulative Savings in **6 months**: +${CurrencyFormatter.symbol}${(totalMonthlySavings * 6).toStringAsFixed(0)}",
-      "📈 Cumulative Savings in **12 months**: +${CurrencyFormatter.symbol}${(totalMonthlySavings * 12).toStringAsFixed(0)}",
+      for (final months in const [3, 6, 12])
+        '📈 Cumulative Savings in **$months months**: +${money(total * months)}',
     ];
-
-    String advice = "This extra buffer could pay off your credit card balances faster, or secure your emergency fund target earlier.";
-
-    final result = ScenarioResult(
-      isScenarioQuery: true,
-      scenarioSummary: summary,
-      projections: projections,
-      advice: advice,
+    return context.copyWith(
+      scenario: ScenarioResult(
+        isScenarioQuery: true,
+        scenarioSummary: '$summary\n\n${projections.join('\n')}',
+        projections: projections,
+        advice: '',
+      ),
     );
-
-    return context.copyWith(scenario: result);
   }
 }

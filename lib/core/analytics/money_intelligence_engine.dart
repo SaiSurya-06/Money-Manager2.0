@@ -97,7 +97,7 @@ class MoneyIntelligenceOrchestrator {
       await SpendingPredictor().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in SpendingPredictor: $e');
-      context.velocity = const SpendingVelocity(dailyBurnRate: 0.0, weeklyBurnRate: 0.0, expectedDailyPace: 2000.0, isAheadOfPace: false, paceDriftPercentage: 0.0, statusDescription: 'On Pace');
+      context.velocity = const SpendingVelocity(dailyBurnRate: 0.0, weeklyBurnRate: 0.0, expectedDailyPace: 0.0, isAheadOfPace: false, paceDriftPercentage: 0.0, statusDescription: 'Unavailable');
     }
 
     try {
@@ -117,14 +117,14 @@ class MoneyIntelligenceOrchestrator {
       context.health = await HealthCalculator().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in HealthCalculator: $e');
-      context.health = const BudgetHealth(score: 70.0, rating: 'Good', positiveFactors: [], warningFactors: []);
+      context.health = const BudgetHealth(score: 0.0, rating: 'Unavailable', positiveFactors: [], warningFactors: []);
     }
 
     try {
       context.risk = await RiskAnalyzer().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in RiskAnalyzer: $e');
-      context.risk = const FinancialRisk(cashRunwayMonths: 12.0, debtToIncomeRatio: 0.0, overspendingProbability: 0.0, budgetCollapseProbability: 0.0, riskLevel: 'Low', riskFactors: []);
+      context.risk = const FinancialRisk(cashRunwayMonths: null, debtToIncomeRatio: 0.0, overspendingProbability: 0.0, budgetCollapseProbability: 0.0, riskLevel: 'Unavailable', riskFactors: []);
     }
 
     // 5. Stage 3 & 4: Decisions, Advisors & Insights
@@ -132,7 +132,7 @@ class MoneyIntelligenceOrchestrator {
       await PurchaseAdvisor().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in PurchaseAdvisor: $e');
-      context.purchase = const PurchaseDecision(purchaseAmount: 0.0, isApproved: true, postPurchaseEmergencyFund: 0.0, isSavingsGoalAffected: false, budgetRecoveryDays: 0, confidenceScore: 1.0, explanation: 'Error evaluating purchase.');
+      context.purchase = const PurchaseDecision(purchaseAmount: 0.0, isApproved: false, postPurchaseEmergencyFund: 0.0, isSavingsGoalAffected: false, budgetRecoveryDays: 0, confidenceScore: 1.0, explanation: 'Error evaluating purchase.');
     }
 
     try {

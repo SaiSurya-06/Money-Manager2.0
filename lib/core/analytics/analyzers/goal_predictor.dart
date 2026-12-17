@@ -32,9 +32,8 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
     // Monthly net savings velocity
     double monthlySavings = income - expense;
     if (monthlySavings <= 0) {
-      // Fallback to historical stability base expected income minus expense, or 5000/month minimum
       final double histInc = context.stability?.baseExpectedMonthlyIncome ?? 0.0;
-      monthlySavings = histInc > expense ? histInc - expense : 5000.0;
+      monthlySavings = histInc > expense ? histInc - expense : 0.0;
     }
 
     for (var goal in context.snapshot.goals) {
@@ -54,7 +53,16 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
       final activeGoalsCount = context.snapshot.goals.where((g) => g.currentAmount < g.targetAmount).length;
       final shareOfSavings = monthlySavings / (activeGoalsCount > 0 ? activeGoalsCount : 1);
 
-      final double monthsNeeded = remaining / (shareOfSavings > 0 ? shareOfSavings : 1000.0);
+      if (shareOfSavings <= 0) {
+        forecasts[goalId] = const ExplainableValue<String>(
+          value: 'Not enough data',
+          reason: 'No savings are recorded, so a completion date cannot be estimated.',
+          confidence: 0.0,
+        );
+        continue;
+      }
+
+      final double monthsNeeded = remaining / shareOfSavings;
       final int daysNeeded = (monthsNeeded * 30.43).round();
 
       final projectedDate = now.add(Duration(days: daysNeeded));
@@ -70,6 +78,7 @@ class GoalPredictor implements Capability<Map<int, ExplainableValue<String>>> {
 
       forecasts[goalId] = ExplainableValue<String>(
         value: dateStr,
+        quantity: monthsNeeded,
         reason: reason,
         confidence: confidence,
         dataUsed: 'Remaining: ${CurrencyFormatter.symbol}${remaining.toStringAsFixed(0)}, Share: ${CurrencyFormatter.symbol}${shareOfSavings.toStringAsFixed(0)}/mo',

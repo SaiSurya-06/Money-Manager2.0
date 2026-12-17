@@ -1,5 +1,5 @@
 class FinancialRisk {
-  final double cashRunwayMonths; // Number of months of spending emergency fund covers
+  final double? cashRunwayMonths; // Months of spending that cash covers; null without recorded spending
   final double debtToIncomeRatio; // DTI ratio
   final double overspendingProbability; // Probability of exceeding overall budget limit (0.0 to 1.0)
   final double budgetCollapseProbability; // Probability of exhausting all remaining cash before month end

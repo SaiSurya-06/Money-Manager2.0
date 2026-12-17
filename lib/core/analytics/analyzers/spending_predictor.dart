@@ -34,15 +34,17 @@ class SpendingPredictor implements Capability<SpendingVelocity> {
     final double weeklyBurnRate = dailyBurnRate * 7.0;
 
     // Expected daily speed based on budget caps
-    final double expectedDailyPace = totalLimits > 0 ? totalLimits / totalDays : 2000.0; // Fallback2,000/day
+    final double expectedDailyPace = totalLimits > 0 ? totalLimits / totalDays : 0.0;
 
-    final bool isAhead = dailyBurnRate > expectedDailyPace;
+    final bool isAhead = expectedDailyPace > 0 && dailyBurnRate > expectedDailyPace;
     final double drift = expectedDailyPace > 0
         ? ((dailyBurnRate - expectedDailyPace) / expectedDailyPace * 100.0)
         : 0.0;
 
     String status = 'On Pace';
-    if (drift > 10.0) {
+    if (expectedDailyPace <= 0) {
+      status = 'No budget set';
+    } else if (drift > 10.0) {
       status = 'Ahead of Pace ⚠';
     } else if (drift < -10.0) {
       status = 'Behind Pace ✔';

@@ -9,7 +9,8 @@ class RetrievedData {
   final List<Map<String, dynamic>> goals;
   final List<Map<String, dynamic>> balances;
   final double netWorth;
-  final bool fallbackMonthUsed;
+  /// Stored recurring expense rules, for bill and subscription answers.
+  final List<Map<String, dynamic>> recurring;
   final int? activeMonth;
   final int? activeYear;
 
@@ -19,10 +20,22 @@ class RetrievedData {
     required this.goals,
     required this.balances,
     required this.netWorth,
-    this.fallbackMonthUsed = false,
+    this.recurring = const [],
     this.activeMonth,
     this.activeYear,
   });
+
+  static const _monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  static String periodName(int? month, int? year) => month == null
+      ? (year == null ? 'all recorded dates' : '$year')
+      : '${_monthNames[month - 1]} $year';
+
+  /// The period these rows were read for. Every answer names it.
+  String get period => periodName(activeMonth, activeYear);
 
   factory RetrievedData.empty() {
     return RetrievedData(
@@ -43,40 +56,20 @@ class DatabaseRetriever {
     List<Map<String, dynamic>> budgets = [];
     List<Map<String, dynamic>> goals = [];
     List<Map<String, dynamic>> balances = [];
+    List<Map<String, dynamic>> recurring = [];
     double netWorth = 0.0;
 
-    int? targetMonth = plan.targetMonth;
-    int? targetYear = plan.targetYear;
-    bool fallbackMonthUsed = false;
+    // An empty month stays empty. It is never replaced by another month.
+    final targetMonth = plan.targetMonth;
+    final targetYear = plan.targetYear;
 
     final req = plan.requiredTools;
 
-    // 1. Check if the database has any transactions at all, and find the latest month if target is empty
     if (req.contains('transaction') || plan.intent == 'search' || plan.intent == 'compare') {
-      if (targetMonth != null) {
-        final checkRows = await db.rawQuery('''
-          SELECT date FROM transaction_log
-          WHERE strftime('%Y-%m', date) = ?
-          LIMIT 1
-        ''', ["$targetYear-${targetMonth.toString().padLeft(2, '0')}"]);
-
-        if (checkRows.isEmpty) {
-          // Fallback check: find the absolute latest transaction date in db
-          final latestRow = await db.rawQuery('SELECT date FROM transaction_log ORDER BY date DESC LIMIT 1');
-          if (latestRow.isNotEmpty) {
-            final latestDateStr = latestRow.first['date'] as String;
-            try {
-              final dt = DateTime.parse(latestDateStr);
-              targetMonth = dt.month;
-              targetYear = dt.year;
-              fallbackMonthUsed = true;
-            } catch (_) {}
-          }
-        }
-      }
-
       String sql = '''
-        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id
+        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id,
+          ${LedgerRules.amountMinorSql('t')} AS amount_minor,
+          EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts
         FROM transaction_log t
         LEFT JOIN category c ON t.category_id = c.id
         LEFT JOIN account a ON t.account_id = a.id
@@ -112,10 +105,6 @@ class DatabaseRetriever {
         final tf = plan.timeFilter!.toLowerCase();
         if (tf == 'weekend') {
           conditions.add("strftime('%w', t.date) IN ('0', '6')");
-        } else if (tf == 'night') {
-          conditions.add("cast(strftime('%H', t.date) as integer) >= 20");
-        } else if (tf == 'evening') {
-          conditions.add("cast(strftime('%H', t.date) as integer) >= 17");
         }
       }
 
@@ -188,13 +177,30 @@ class DatabaseRetriever {
       netWorth = (await NetWorth.load(db)).minor / 100;
     }
 
+    if (req.contains('subscription')) {
+      final rules = await db.rawQuery('''
+        SELECT title, amount, type, recurrence, note, transfer_to_account_id
+        FROM transaction_log
+        WHERE parent_id IS NULL AND type = 'expense'
+          AND recurrence != 'none' AND recurrence_template_id IS NULL
+          AND (recurrence_end_date IS NULL OR date(recurrence_end_date) >= date('now', 'localtime'))
+        ORDER BY title
+      ''');
+      recurring = [
+        for (final r in rules)
+          if (!LedgerRules.isInternal(
+              r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?))
+            r
+      ];
+    }
+
     return RetrievedData(
       transactions: txs,
       budgets: budgets,
       goals: goals,
       balances: balances,
       netWorth: netWorth,
-      fallbackMonthUsed: fallbackMonthUsed,
+      recurring: recurring,
       activeMonth: targetMonth,
       activeYear: targetYear,
     );

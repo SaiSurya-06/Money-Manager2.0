@@ -1,3 +1,5 @@
+import 'planner.dart';
+
 class ExecutionPlan {
   final String intent; // 'search', 'compare', 'balance', 'budget', 'advice', 'forecast'
   final String responseType; // 'largest_transaction', 'comparison', 'budget_status', 'goal_progress', 'affordability', 'financial_review'
@@ -147,55 +149,42 @@ class ConversationMemory {
     shortMemory.clear();
   }
 
-  ExecutionPlan mergeNewPlan(ExecutionPlan newPlan) {
-    if (shortMemory.lastPlan == null) {
-      shortMemory.lastPlan = newPlan;
-      return newPlan;
-    }
+  static final _followUpCue = RegExp(
+      r'^\s*(and|also|what about|how about|only|just|same)\b|\b(of those|of them)\b');
 
-    final isFollowUp = newPlan.intent == 'compare' || 
-                       newPlan.intent == 'advice' || 
-                       newPlan.intent == 'forecast' ||
-                       newPlan.intent == 'decision' ||
-                       (newPlan.merchant == null && newPlan.category == null && newPlan.minAmount == null && newPlan.maxAmount == null);
+  /// Earlier filters apply only when [query] is worded as a follow-up.
+  ExecutionPlan mergeNewPlan(ExecutionPlan newPlan, {required String query}) {
+    final last = shortMemory.lastPlan;
+    final isFollowUp = last != null &&
+        newPlan.intent != 'decision' &&
+        _followUpCue.hasMatch(query.toLowerCase());
 
     if (!isFollowUp) {
       shortMemory.lastPlan = newPlan;
       return newPlan;
     }
 
-    final mergedMerchant = newPlan.merchant ?? shortMemory.lastPlan!.merchant;
-    final mergedCategory = newPlan.category ?? shortMemory.lastPlan!.category;
-    final mergedMinAmount = newPlan.minAmount ?? shortMemory.lastPlan!.minAmount;
-    final mergedMaxAmount = newPlan.maxAmount ?? shortMemory.lastPlan!.maxAmount;
-    final mergedTargetMonth = newPlan.targetMonth ?? shortMemory.lastPlan!.targetMonth;
-    final mergedTargetYear = newPlan.targetYear ?? shortMemory.lastPlan!.targetYear;
-    final mergedPaymentMethod = newPlan.paymentMethod ?? shortMemory.lastPlan!.paymentMethod;
-    final mergedTimeFilter = newPlan.timeFilter ?? shortMemory.lastPlan!.timeFilter;
-    final mergedTargetType = newPlan.targetType ?? shortMemory.lastPlan!.targetType;
-
-    final mergedCompMonth = newPlan.comparisonMonth ?? shortMemory.lastPlan!.comparisonMonth;
-    final mergedCompYear = newPlan.comparisonYear ?? shortMemory.lastPlan!.comparisonYear;
-
+    final newEntity = newPlan.merchant != null || newPlan.category != null;
+    final keepPeriod = !RulePlanner.namesPeriod(query);
     final merged = ExecutionPlan(
-      intent: newPlan.intent != 'search' ? newPlan.intent : shortMemory.lastPlan!.intent,
-      responseType: newPlan.responseType != 'financial_review' ? newPlan.responseType : shortMemory.lastPlan!.responseType,
-      merchant: mergedMerchant,
-      category: mergedCategory,
-      minAmount: mergedMinAmount,
-      maxAmount: mergedMaxAmount,
-      targetMonth: mergedTargetMonth,
-      targetYear: mergedTargetYear,
-      comparisonMonth: mergedCompMonth,
-      comparisonYear: mergedCompYear,
-      paymentMethod: mergedPaymentMethod,
-      timeFilter: mergedTimeFilter,
-      targetType: mergedTargetType,
-      requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : shortMemory.lastPlan!.requiredTools,
-      requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : shortMemory.lastPlan!.requiredStrategies,
-      needsForecast: newPlan.needsForecast || shortMemory.lastPlan!.needsForecast,
-      needsDecision: newPlan.needsDecision || shortMemory.lastPlan!.needsDecision,
-      needsCoaching: newPlan.needsCoaching || shortMemory.lastPlan!.needsCoaching,
+      intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
+      responseType: newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType,
+      merchant: newEntity ? newPlan.merchant : last.merchant,
+      category: newEntity ? newPlan.category : last.category,
+      minAmount: newPlan.minAmount ?? last.minAmount,
+      maxAmount: newPlan.maxAmount ?? last.maxAmount,
+      targetMonth: keepPeriod ? last.targetMonth : newPlan.targetMonth,
+      targetYear: keepPeriod ? last.targetYear : newPlan.targetYear,
+      comparisonMonth: newPlan.comparisonMonth,
+      comparisonYear: newPlan.comparisonYear,
+      paymentMethod: newPlan.paymentMethod ?? last.paymentMethod,
+      timeFilter: newPlan.timeFilter ?? last.timeFilter,
+      targetType: newPlan.targetType ?? last.targetType,
+      requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : last.requiredTools,
+      requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : last.requiredStrategies,
+      needsForecast: newPlan.needsForecast || last.needsForecast,
+      needsDecision: newPlan.needsDecision,
+      needsCoaching: newPlan.needsCoaching || last.needsCoaching,
       confidence: newPlan.confidence,
     );
 

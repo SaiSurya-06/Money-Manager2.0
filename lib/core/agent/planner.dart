@@ -1,305 +1,244 @@
-import 'dart:convert';
-import 'agent_service.dart';
+import '../finance/input_rules.dart';
 import 'execution_plan.dart';
 
 abstract class Planner {
   Future<ExecutionPlan> plan(String query, ConversationMemory memory);
 }
 
-class GeminiPlanner implements Planner {
-  @override
-  Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final plannerPrompt = '''
-You are the Planner AI for a Financial Assistant.
-Your only job is to analyze the user's natural language question and current conversation memory, and generate a structured JSON Execution Plan conforming to the schema.
+/// Amounts as people type them: 50000, 50,000, 1,50,000.50, ₹2.5k, Rs. 2 lakh.
+class AssistantAmounts {
+  AssistantAmounts._();
 
-Execution Plan Schema:
-{
-  "intent": "search" | "compare" | "balance" | "budget" | "advice" | "forecast" | "decision" | "merchant_search" | "category_spending",
-  "responseType": "largest_transaction" | "comparison" | "budget_status" | "goal_progress" | "affordability" | "financial_review" | "account_balance" | "recent_transactions" | "merchant_search" | "category_spending" | "bills_due" | "income_summary" | "subscription_summary",
-  "merchant": String (null if not specifying a merchant name like Swiggy, Zomato, Amazon, Netflix, Domino's, Starbucks, etc.),
-  "category": String (null if not specifying a category like Food, Rent, Salary, Transport, Entertainment, Utilities, etc.),
-  "minAmount": double (null if not specifying a minimum transaction value),
-  "maxAmount": double (null if not specifying a maximum transaction value),
-  "targetMonth": int (1 to 12. Defaults to current month if not specified),
-  "targetYear": int (e.g. 2026. Defaults to current year if not specified),
-  "comparisonMonth": int (1 to 12. Set if user is comparing target month to another month),
-  "comparisonYear": int (e.g. 2026. Set if user is comparing),
-  "paymentMethod": "upi" | "cash" | "card" | null,
-  "timeFilter": "weekend" | "night" | "evening" | null,
-  "requiredTools": ["transaction", "budget", "goal", "account", "subscription"],
-  "requiredStrategies": ["comparison", "anomaly", "trend", "root_cause"],
-  "needsForecast": bool,
-  "needsDecision": bool,
-  "needsCoaching": bool,
-  "confidence": double
-}
+  static final _amount = RegExp(
+      r'(₹|\brs\b\.?|\binr\b|\brupees\b)?\s*(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d{1,2})?(?:\s*(k|lakhs?|lacs?)\b)?',
+      caseSensitive: false);
 
-Current Conversation Memory (Previous active plan):
-${memory.lastPlan == null ? 'No previous context' : jsonEncode(memory.lastPlan!.toJson())}
+  static double? _value(RegExpMatch m) {
+    final minor = InputRules.minorUnits(
+        '${m.group(2)!.replaceAll(',', '')}${m.group(3) ?? ''}');
+    if (minor == null) return null;
+    final unit = (m.group(4) ?? '').toLowerCase();
+    final times = unit.isEmpty ? 1 : (unit == 'k' ? 1000 : 100000);
+    return minor * times / 100;
+  }
 
-User Question: "$query"
+  static double? first(String text) {
+    final m = _amount.firstMatch(text);
+    return m == null ? null : _value(m);
+  }
 
-Instructions:
-1. Ensure the output is strictly valid JSON conforming to the schema above.
-2. Return ONLY the JSON object. Do not include markdown wraps (like ```json), commentary, or extra text.
-3. Be precise with dates. Today is $today in the device’s local timezone.
-4. Correctly classify entity-focused questions:
-   - If the user asks for balance, account balance, total cash, or net worth, set responseType to "account_balance" and requiredTools to include ["account"].
-   - If they ask for recent transactions, transaction history, or last payments, set responseType to "recent_transactions".
-   - If they search for a specific merchant (e.g., Domino's, Swiggy, Uber), extract the merchant name and set responseType to "merchant_search".
-   - If they search for a category (e.g., Food, Travel), set responseType to "category_spending".
-   - If they ask about bills, rent due, electricity bills, or upcoming payments, set responseType to "bills_due".
-   - If they ask about income, salary, or earnings, set responseType to "income_summary".
-   - If they ask about netflix, spotify, or subscriptions, set responseType to "subscription_summary".
-''';
-
-    final rawResponse = await AgentService.sendMessage(plannerPrompt);
-    final cleanedJson = rawResponse.replaceAll(RegExp(r'```(json)?'), '').trim();
-    final decoded = jsonDecode(cleanedJson) as Map<String, dynamic>;
-    return ExecutionPlan.fromJson(decoded);
+  /// The price in a question: the first amount marked as money, otherwise the
+  /// largest number, so "iPhone 15 for 80,000" is 80,000.
+  static double? price(String text) {
+    double? largest;
+    for (final m in _amount.allMatches(text)) {
+      final v = _value(m);
+      if (v == null) continue;
+      if (m.group(1) != null) return v;
+      if (largest == null || v > largest) largest = v;
+    }
+    return largest;
   }
 }
 
 class RulePlanner implements Planner {
+  final DateTime Function() now;
+
+  RulePlanner({DateTime Function()? now}) : now = now ?? DateTime.now;
+
+  static const _months = {
+    'january': 1, 'jan': 1,
+    'february': 2, 'feb': 2,
+    'march': 3, 'mar': 3,
+    'april': 4, 'apr': 4,
+    'may': 5,
+    'june': 6, 'jun': 6,
+    'july': 7, 'jul': 7,
+    'august': 8, 'aug': 8,
+    'september': 9, 'sept': 9, 'sep': 9,
+    'october': 10, 'oct': 10,
+    'november': 11, 'nov': 11,
+    'december': 12, 'dec': 12,
+  };
+
+  static final _monthWord = RegExp(
+      '\\b(${_months.keys.join('|')})\\b(?:\\s+(20\\d{2}))?');
+
+  static bool _isModalMay(String clean, RegExpMatch m) =>
+      m.group(1) == 'may' &&
+      m.group(2) == null &&
+      (RegExp(r'\b(i|we|it|you|this|that|they)\s+$').hasMatch(clean.substring(0, m.start)) ||
+          RegExp(r'^\s+(i|we|be|have|need)\b').hasMatch(clean.substring(m.end)));
+
+  static List<RegExpMatch> _monthMatches(String clean) => [
+        for (final m in _monthWord.allMatches(clean))
+          if (!_isModalMay(clean, m)) m
+      ];
+
+  /// Whether the question itself names a period.
+  static bool namesPeriod(String query) {
+    final clean = query.toLowerCase();
+    return _monthMatches(clean).isNotEmpty ||
+        RegExp(r'\b(this|last) month\b').hasMatch(clean);
+  }
+
+  static bool _has(String clean, String words) =>
+      RegExp('\\b(?:$words)\\b').hasMatch(clean);
+
   @override
   Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
     final clean = query.toLowerCase();
+    final today = now();
 
-    // Context Parsing logic
-    final now = DateTime.now();
-    int? targetMonth;
-    int? targetYear;
+    // A month later than the current one, with no year typed, is last year's.
+    (int, int) resolve(RegExpMatch m) {
+      final month = _months[m.group(1)]!;
+      final typed = m.group(2);
+      return (month, typed != null ? int.parse(typed) : (month > today.month ? today.year - 1 : today.year));
+    }
+
+    final named = _monthMatches(clean);
+    final isComparison = _has(clean, 'compare|compared|comparison|vs|versus') ||
+        (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased'));
+
+    int targetMonth = today.month;
+    int targetYear = today.year;
     int? comparisonMonth;
     int? comparisonYear;
+
+    final lastMonth = DateTime(today.year, today.month - 1);
+    if (named.isNotEmpty) {
+      (targetMonth, targetYear) = resolve(named.first);
+    } else if (_has(clean, 'last month') && !isComparison) {
+      targetMonth = lastMonth.month;
+      targetYear = lastMonth.year;
+    }
+
+    if (isComparison) {
+      if (named.length > 1) {
+        (comparisonMonth, comparisonYear) = resolve(named[1]);
+      } else {
+        final before = DateTime(targetYear, targetMonth - 1);
+        comparisonMonth = before.month;
+        comparisonYear = before.year;
+      }
+    }
+
     double? minAmount;
     double? maxAmount;
-    String? category;
-    String? merchant;
-    String? paymentMethod;
-    String? targetType;
-
-    final monthsMap = {
-      'january': 1, 'jan': 1,
-      'february': 2, 'feb': 2,
-      'march': 3, 'mar': 3,
-      'april': 4, 'apr': 4,
-      'may': 5,
-      'june': 6, 'jun': 6,
-      'july': 7, 'jul': 7,
-      'august': 8, 'aug': 8,
-      'september': 9, 'sep': 9,
-      'october': 10, 'oct': 10,
-      'november': 11, 'nov': 11,
-      'december': 12, 'dec': 12,
-    };
-
-    for (var entry in monthsMap.entries) {
-      if (clean.contains(entry.key)) {
-        if (clean.contains("compare") || clean.contains("vs")) {
-          if (targetMonth != null) {
-            comparisonMonth = entry.value;
-            comparisonYear = now.year;
-          } else {
-            targetMonth = entry.value;
-            targetYear = now.year;
-          }
-        } else {
-          targetMonth = entry.value;
-          targetYear = now.year;
-        }
-      }
-    }
-
-    if (clean.contains("this month")) {
-      targetMonth = now.month;
-      targetYear = now.year;
-    } else if (clean.contains("last month")) {
-      final prev = DateTime(now.year, now.month - 1);
-      targetMonth = prev.month;
-      targetYear = prev.year;
-    }
-
-    if (targetMonth == null && targetYear == null) {
-      targetMonth = now.month;
-      targetYear = now.year;
-    }
-
-    if (clean.contains("compare") || clean.contains("vs")) {
-      if (comparisonMonth == null && targetMonth != null) {
-        final compDate = DateTime(targetYear ?? now.year, targetMonth - 1);
-        comparisonMonth = compDate.month;
-        comparisonYear = compDate.year;
-      }
-    }
-
-    final amountReg = RegExp(
-        r'(above|below|more than|less than|greater than|over|under|>|<|>=|<=)\s*(?:rs\.?|rs|rupees|inr|₹)?\s*(\d+)');
-    final match = amountReg.firstMatch(clean);
-    if (match != null) {
-      final op = match.group(1)!;
-      final val = double.tryParse(match.group(2)!) ?? 0.0;
-      if (op.contains("above") || op.contains("more") || op.contains("greater") || op.contains("over") || op.contains(">")) {
-        minAmount = val;
+    final bound = RegExp(
+            r'(?:\b(above|below|more than|less than|greater than|over|under)\b|(>=|<=|>|<))\s*(?=(?:₹|rs\b\.?|inr\b|rupees\b)?\s*\d)')
+        .firstMatch(clean);
+    if (bound != null) {
+      final value = AssistantAmounts.first(clean.substring(bound.end));
+      final op = bound.group(1) ?? bound.group(2)!;
+      if (const {'above', 'more than', 'greater than', 'over', '>', '>='}.contains(op)) {
+        minAmount = value;
       } else {
-        maxAmount = val;
+        maxAmount = value;
       }
     }
 
-    if (clean.contains("spend") || clean.contains("spent") || clean.contains("expense") || clean.contains("paid")) {
+    String? targetType;
+    if (_has(clean, 'spend|spent|expense|expenses|paid')) {
       targetType = 'expense';
-    } else if (clean.contains("got") || clean.contains("received") || clean.contains("income") || clean.contains("salary")) {
-      targetType = 'income';
     }
 
-    if (clean.contains("upi")) {
-      paymentMethod = 'upi';
-    } else if (clean.contains("cash")) {
-      paymentMethod = 'cash';
-    } else if (clean.contains("card")) {
-      paymentMethod = 'card';
+    String? paymentMethod;
+    for (final method in const ['upi', 'cash', 'card']) {
+      if (_has(clean, method)) {
+        paymentMethod = method;
+        break;
+      }
     }
 
-    final semanticSynonyms = {
+    const semanticSynonyms = {
       'Transport': ['goa', 'vacation', 'holiday', 'trip', 'fuel', 'flight', 'hotel', 'train', 'bus', 'uber', 'ola', 'travel', 'transport'],
       'Food': ['coffee', 'cafe', 'latte', 'starbucks', 'ccd', 'barista', 'swiggy', 'zomato', 'pizza', 'kfc', 'mcdonalds', 'burger', 'dining', 'restaurant', 'food', 'delivery', "domino's", 'dominos'],
       'Utilities': ['electricity', 'water', 'gas', 'power', 'internet', 'wifi', 'recharge', 'bill', 'utilities'],
       'Entertainment': ['netflix', 'spotify', 'movie', 'cinema', 'youtube', 'prime', 'game', 'playstation', 'entertainment']
     };
 
-    String? matchedCategory;
-    for (var entry in semanticSynonyms.entries) {
-      for (var syn in entry.value) {
-        if (clean.contains(syn)) {
-          matchedCategory = entry.key;
-          break;
-        }
+    String? category;
+    for (final entry in semanticSynonyms.entries) {
+      if (_has(clean, '(?:${entry.value.map(RegExp.escape).join('|')})s?')) {
+        category = entry.key;
+        break;
       }
-      if (matchedCategory != null) break;
     }
 
-    if (matchedCategory != null) {
-      category = matchedCategory;
-    }
-
-    // Specific merchant name extraction (e.g. Domino's, Swiggy)
-    final merchantNames = ["domino's", 'domino', 'swiggy', 'zomato', 'netflix', 'spotify', 'starbucks', 'amazon', 'uber', 'ola'];
-    for (var m in merchantNames) {
-      if (clean.contains(m)) {
+    String? merchant;
+    for (final m in const ["domino's", 'domino', 'swiggy', 'zomato', 'netflix', 'spotify', 'starbucks', 'amazon', 'uber', 'ola']) {
+      if (_has(clean, RegExp.escape(m))) {
         merchant = m;
+        // A named merchant is searched by name, whatever category it was filed under.
+        category = null;
         break;
       }
     }
 
     if (merchant == null && category == null) {
-      final words = clean.split(RegExp(r'\s+'));
-      final stopWords = {
-        'how', 'much', 'did', 'i', 'get', 'got', 'in', 'the', 'month', 'of', 'on', 'at',
-        'for', 'show', 'list', 'my', 'me', 'what', 'was', 'were', 'spend', 'spent',
-        'salary', 'income', 'expense', 'expenses', 'balance', 'balances', 'account', 'accounts',
-        'this', 'last', 'interest', 'money', 'transaction', 'transactions', 'to', 'from',
-        'where', 'which', 'who', 'why', 'when', 'most', 'highest', 'least', 'lowest', 'total',
-        'sum', 'all', 'any', 'average', 'avg', 'many', 'more', 'less', 'category', 'catagoy',
-        'catagory', 'recent', 'save', 'saving', 'savings', 'tip', 'tips', 'blueprint',
-        'only', 'compare', 'vs', 'comparison', 'above', 'below', 'waste', 'wasted',
-        ...monthsMap.keys
+      // Only a name introduced by "at", "from" or "on" is a search term.
+      const notNames = {
+        'the', 'my', 'this', 'last', 'all', 'each', 'every', 'average', 'month',
+        'account', 'accounts', 'weekends', 'weekend', 'upi', 'cash', 'card',
+        'salary', 'income', 'what', 'which',
       };
-
-      final candidates = words.where((w) => !stopWords.contains(w) && w.length > 2).toList();
-      if (candidates.isNotEmpty) {
-        final name = candidates.first;
-        final knownCategories = ['food', 'rent', 'salary', 'transport', 'entertainment', 'health', 'utilities', 'credit card payment', 'other'];
-        if (knownCategories.contains(name)) {
-          category = name;
+      for (final m in RegExp(r"\b(?:at|from|on)\s+([a-z][a-z0-9'&]*)").allMatches(clean)) {
+        final word = m.group(1)!;
+        if (notNames.contains(word) || _months.containsKey(word)) continue;
+        if (const {'rent', 'health', 'other'}.contains(word)) {
+          category = word;
         } else {
-          merchant = name;
+          merchant = word;
         }
+        break;
       }
     }
-
-    // Keyword conditions for intents
-    bool isBalance = clean.contains("balance") || 
-                     clean.contains("available cash") || 
-                     clean.contains("money left") || 
-                     clean.contains("wallet") || 
-                     clean.contains("bank") ||
-                     clean.contains("checking") ||
-                     clean.contains("savings account") ||
-                     clean.contains("how much do i have") ||
-                     clean.contains("how much money") ||
-                     clean.contains("account balances");
-
-    bool isRecent = clean.contains("recent") || 
-                    clean.contains("latest") || 
-                    clean.contains("last payments") || 
-                    clean.contains("history") ||
-                    clean.contains("transaction log") ||
-                    clean.contains("past transactions") ||
-                    clean.contains("last transaction");
-
-    bool isBills = clean.contains("bill") || 
-                   clean.contains("bills") || 
-                   clean.contains("due") || 
-                   clean.contains("upcoming");
-
-    bool isIncome = clean.contains("salary") || 
-                    clean.contains("income") || 
-                    clean.contains("earned") || 
-                    clean.contains("received") || 
-                    clean.contains("got");
-
-    bool isSubscription = clean.contains("subscription") || 
-                          clean.contains("netflix") || 
-                          clean.contains("spotify") || 
-                          clean.contains("recurring");
 
     String intent = 'search';
     String responseType = 'financial_review';
 
-    if (clean.contains("compare") || clean.contains("vs")) {
+    if (_has(clean, 'what if|simulate|suppose')) {
+      intent = 'forecast';
+    } else if (isComparison) {
       intent = 'compare';
       responseType = 'comparison';
-    } else if (clean.contains("budget")) {
+    } else if (_has(clean, 'budget|budgets')) {
       intent = 'budget';
       responseType = 'budget_status';
-    } else if (clean.contains("goal") || clean.contains("save") || clean.contains("saving") || clean.contains("how to save")) {
-      intent = 'budget';
-      responseType = 'goal_progress';
-    } else if (clean.contains("afford") || clean.contains("buy")) {
+    } else if (_has(clean, 'afford|buy')) {
       intent = 'decision';
       responseType = 'affordability';
-    } else if (clean.contains("big") || clean.contains("large") || clean.contains("max") || clean.contains("highest") || clean.contains("most expensive")) {
-      intent = 'search';
+      // A purchase question is about all of the user's money, not about rows
+      // that happen to match the item or its price.
+      merchant = category = paymentMethod = targetType = null;
+      minAmount = maxAmount = null;
+    } else if (_has(clean, 'goal|goals|save|saving|savings(?! account)')) {
+      intent = 'budget';
+      responseType = 'goal_progress';
+    } else if (_has(clean, 'big|biggest|large|largest|max|highest|most expensive')) {
       responseType = 'largest_transaction';
-    } else if (isBalance) {
+    } else if (_has(clean, 'balance|balances|available cash|money left|wallet|bank|checkings?|savings account|how much do i have|how much money')) {
       intent = 'balance';
       responseType = 'account_balance';
-    } else if (isRecent) {
-      intent = 'search';
+    } else if (_has(clean, 'recent|latest|last payments|history|transaction log|past transactions|last transaction')) {
       responseType = 'recent_transactions';
-    } else if (isBills) {
-      intent = 'search';
+    } else if (_has(clean, 'bill|bills|due|upcoming')) {
       responseType = 'bills_due';
-    } else if (isIncome) {
-      intent = 'search';
+      merchant = category = targetType = null;
+    } else if (_has(clean, 'salary|income|earned|received|got')) {
       responseType = 'income_summary';
-    } else if (isSubscription) {
-      intent = 'search';
+      merchant = category = targetType = null;
+    } else if (_has(clean, 'subscription|subscriptions|netflix|spotify|recurring')) {
       responseType = 'subscription_summary';
+      merchant = category = targetType = null;
     } else if (merchant != null) {
       intent = 'merchant_search';
       responseType = 'merchant_search';
     } else if (category != null) {
       intent = 'category_spending';
       responseType = 'category_spending';
-    }
-
-    final finalRequiredTools = <String>[];
-    if (responseType == 'account_balance') {
-      finalRequiredTools.add('account');
-    } else {
-      finalRequiredTools.addAll(['transaction', 'budget', 'goal', 'account', 'subscription']);
     }
 
     return ExecutionPlan(
@@ -314,9 +253,12 @@ class RulePlanner implements Planner {
       comparisonMonth: comparisonMonth,
       comparisonYear: comparisonYear,
       paymentMethod: paymentMethod,
-      timeFilter: clean.contains("weekend") ? "weekend" : (clean.contains("night") ? "night" : null),
+      // Records have dates but no reliable time of day, so there is no night filter.
+      timeFilter: _has(clean, 'weekend|weekends') ? 'weekend' : null,
       targetType: targetType,
-      requiredTools: finalRequiredTools,
+      requiredTools: responseType == 'account_balance'
+          ? ['account']
+          : ['transaction', 'budget', 'goal', 'account', 'subscription'],
       requiredStrategies: ['comparison', 'anomaly'],
       needsForecast: true,
       needsDecision: intent == 'decision',

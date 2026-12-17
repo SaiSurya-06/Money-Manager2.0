@@ -1,4 +1,4 @@
-import '../utils/currency_formatter.dart';
+import 'coaching_engine.dart';
 import 'financial_brain.dart';
 
 class ForecastResult {
@@ -36,6 +36,9 @@ class PredictionEngine implements FinancialEngine {
     final now = DateTime.now();
     final currentDay = now.day;
     final totalDays = DateTime(now.year, now.month + 1, 0).day;
+    // A run-rate only means something for the month that is still running.
+    final running = (data.activeMonth ?? now.month) == now.month &&
+        (data.activeYear ?? now.year) == now.year;
 
     final burnRateAlerts = <String>[];
     final goalAccelerationTips = <String>[];
@@ -59,10 +62,10 @@ class PredictionEngine implements FinancialEngine {
       final name = categoryNames[catId] ?? 'Category';
       if (limit != null && limit > 0) {
         if (spent >= limit) {
-          burnRateAlerts.add("🚨 **Limit exceeded**: Your **$name** budget is fully depleted ($spent/$limit).");
+          burnRateAlerts.add("🚨 **Limit exceeded**: Your **$name** budget is fully depleted (${CoachingEngine.money(spent)} of ${CoachingEngine.money(limit)}).");
         } else {
           final dailyRate = spent / currentDay;
-          if (dailyRate > 0) {
+          if (running && dailyRate > 0) {
             final projectedTotal = dailyRate * totalDays;
             final remainingDays = (limit - spent) / dailyRate;
 
@@ -86,15 +89,7 @@ class PredictionEngine implements FinancialEngine {
       final needed = target - current;
 
       if (needed > 0 && netSavings > 0) {
-        final monthsToTarget = needed / netSavings;
-        
-        const addedSavings = 1500.0;
-        final acceleratedMonths = needed / (netSavings + addedSavings);
-        final diff = monthsToTarget - acceleratedMonths;
-
-        if (diff > 0.5) {
-          goalAccelerationTips.add("🎯 **Goal Accelerate**: Saving an extra **${CurrencyFormatter.symbol}${addedSavings.toStringAsFixed(0)}/month** gets you to your **'$name'** goal **${diff.toStringAsFixed(1)} months** earlier!");
-        }
+        goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(netSavings)} left over in ${data.period}, your **'$name'** goal needs about **${(needed / netSavings).ceil()} months** more.");
       }
     }
 

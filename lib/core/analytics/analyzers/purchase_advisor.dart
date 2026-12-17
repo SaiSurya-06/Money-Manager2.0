@@ -1,7 +1,6 @@
 import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/purchase_decision.dart';
-import '../../../../models/savings_goal.dart';
 
 class PurchaseAdvisor implements Capability<PurchaseDecision> {
   @override
@@ -44,18 +43,10 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
         .fold(0.0, (sum, acc) => sum + acc.balance);
 
     // 2. Find emergency fund target and current savings
-    final emergencyGoal = context.snapshot.goals.firstWhere(
-      (g) => g.name.toLowerCase().contains('emergency'),
-      orElse: () => SavingsGoal(
-        id: -99,
-        name: 'Emergency Fund',
-        targetAmount: 20000.0,
-        currentAmount: 15000.0,
-        color: '00ACC1',
-        icon: 'savings',
-        createdAt: DateTime.now(),
-      ),
-    );
+    final emergencyGoal = context.snapshot.goals
+        .where((g) => g.name.toLowerCase().contains('emergency'))
+        .firstOrNull;
+    final double emergencySaved = emergencyGoal?.currentAmount ?? 0.0;
 
     // 3. Monthly savings rate
     final double income = context.incomeAnalysis?.totalIncome ?? 0.0;
@@ -63,16 +54,19 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
     double netSavings = income - expense;
     if (netSavings <= 0) {
       final double histInc = context.stability?.baseExpectedMonthlyIncome ?? 0.0;
-      netSavings = histInc > expense ? histInc - expense : 5000.0;
+      netSavings = histInc > expense ? histInc - expense : 0.0;
     }
 
     // 4. Calculate Recovery Days
     final double dailySavings = netSavings / 30.43;
-    final int recoveryDays = (amount / (dailySavings > 0 ? dailySavings : 100.0)).round();
+    final int recoveryDays = dailySavings > 0 ? (amount / dailySavings).round() : 0;
+    final String recovery = dailySavings > 0
+        ? ' Budget recovery time: $recoveryDays days.'
+        : ' No savings are recorded, so a recovery time cannot be estimated.';
 
     // 5. Evaluate Decision
     final double remainingCash = totalBalance - amount;
-    final bool dipsIntoEmergency = remainingCash < emergencyGoal.currentAmount;
+    final bool dipsIntoEmergency = emergencyGoal != null && remainingCash < emergencySaved;
     final bool isApproved = remainingCash >= 0 && !dipsIntoEmergency;
 
     // 6. Confidence Score based on stability
@@ -82,23 +76,23 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
     String explanation = '';
     if (isApproved) {
       explanation = 'Yes! Buying this still leaves ${CurrencyFormatter.symbol}${remainingCash.toStringAsFixed(0)} cash, '
-          'leaving your emergency fund (${CurrencyFormatter.symbol}${emergencyGoal.currentAmount.toStringAsFixed(0)}) untouched. '
-          'Your savings goals are unaffected. Budget recovery time: $recoveryDays days.';
+          '${emergencyGoal == null ? 'You have no emergency fund goal recorded.' : 'leaving your emergency fund (${CurrencyFormatter.symbol}${emergencySaved.toStringAsFixed(0)}) untouched.'}'
+          '$recovery';
     } else if (remainingCash >= 0) {
       explanation = 'Warning: Buying this will dip into your emergency fund by '
-          '${CurrencyFormatter.symbol}${(emergencyGoal.currentAmount - remainingCash).toStringAsFixed(0)}. '
-          'While you have enough cash today, your emergency cushion is compromised. '
-          'Budget recovery time: $recoveryDays days.';
+          '${CurrencyFormatter.symbol}${(emergencySaved - remainingCash).toStringAsFixed(0)}. '
+          'While you have enough cash today, your emergency cushion is compromised.'
+          '$recovery';
     } else {
       explanation = 'No: Buying this exceeds your total cash balance today by '
           '${CurrencyFormatter.symbol}${(amount - totalBalance).toStringAsFixed(0)}. This purchase is unsafe and '
-          'would result in immediate cash depletion. Budget recovery time: $recoveryDays days.';
+          'would result in immediate cash depletion.$recovery';
     }
 
     final decision = PurchaseDecision(
       purchaseAmount: amount,
       isApproved: isApproved,
-      postPurchaseEmergencyFund: remainingCash > 0 ? remainingCash.clamp(0.0, emergencyGoal.currentAmount) : 0.0,
+      postPurchaseEmergencyFund: remainingCash > 0 ? remainingCash.clamp(0.0, emergencySaved) : 0.0,
       isSavingsGoalAffected: dipsIntoEmergency,
       budgetRecoveryDays: recoveryDays,
       confidenceScore: confidence,

@@ -1,5 +1,5 @@
-import '../utils/currency_formatter.dart';
 import 'financial_brain.dart';
+import 'retriever.dart';
 
 /// Marks a score as coming from FinancialHealthCalculator. Saved chats from
 /// older builds lack it, so their scores are not shown.
@@ -59,8 +59,8 @@ class UIAdapter {
         type: UiComponentType.scopeCard,
         data: {
           'transactions': coaching.scopeDetails['transactionsScanned'] ?? data.transactions.length,
-          'accounts': coaching.scopeDetails['accountsChecked'] ?? 3,
-          'dateRange': coaching.scopeDetails['dateRange'] ?? "${data.activeMonth ?? 3}/${data.activeYear ?? 2026}",
+          'accounts': coaching.scopeDetails['accountsChecked'] ?? data.balances.length,
+          'dateRange': coaching.scopeDetails['dateRange'] ?? data.period,
           'confidence': plan.confidence,
         },
       ));
@@ -84,8 +84,6 @@ class UIAdapter {
               'name': b['name'] ?? 'Account',
               'balance': (b['balance'] as num? ?? 0.0).toDouble(),
             }).toList(),
-            'upcomingBills': 22300.0,
-            'buffer': data.netWorth - 22300.0,
           },
         ));
         components.add(UiComponent(
@@ -98,7 +96,7 @@ class UIAdapter {
         components.add(UiComponent(
           type: UiComponentType.recentTransactionsCard,
           data: {
-            'transactions': data.transactions.take(5).map((t) => {
+            'transactions': data.transactions.where((t) => t['parent_id'] == null).take(5).map((t) => {
               'title': t['title'] ?? 'Transaction',
               'amount': (t['amount'] as num? ?? 0.0).toDouble(),
               'date': t['date'] ?? '',
@@ -114,92 +112,10 @@ class UIAdapter {
         break;
 
       case 'merchant_search':
-        final merchantQuery = plan.merchant ?? '';
-        final matches = data.transactions.where((t) {
-          final title = (t['title'] ?? '').toString().toLowerCase();
-          return title.contains(merchantQuery.toLowerCase());
-        }).toList();
-        final totalSpent = matches.fold(0.0, (sum, t) => sum + (t['amount'] as num? ?? 0.0).toDouble());
-        if (matches.isNotEmpty) {
-          components.add(UiComponent(
-            type: UiComponentType.aiInsightCard,
-            data: {
-              'cardType': 'habit',
-              'title': '🍔 Spending Habit',
-              'detail': "You ordered from ${plan.merchant} ${matches.length} times this month, totaling ${CurrencyFormatter.symbol}${totalSpent.toStringAsFixed(0)}.",
-            },
-          ));
-        }
-        components.add(UiComponent(
-          type: UiComponentType.summary,
-          data: {'text': coaching.summary},
-        ));
-        break;
-
       case 'category_spending':
-        final categoryQuery = plan.category ?? '';
-        final matches = data.transactions.where((t) {
-          final cat = (t['category'] ?? '').toString().toLowerCase();
-          return cat.contains(categoryQuery.toLowerCase());
-        }).toList();
-        final totalSpent = matches.fold(0.0, (sum, t) => sum + (t['amount'] as num? ?? 0.0).toDouble());
-        final totalExpense = (metrics['totalExpense'] as num? ?? 1.0).toDouble();
-        final pct = totalExpense > 0 ? (totalSpent / totalExpense * 100) : 0.0;
-        if (matches.isNotEmpty) {
-          components.add(UiComponent(
-            type: UiComponentType.aiInsightCard,
-            data: {
-              'cardType': 'insight',
-              'title': '💡 Category Insight',
-              'detail': "Spending on ${plan.category} makes up ${pct.toStringAsFixed(0)}% of your monthly outflows (${CurrencyFormatter.symbol}${totalSpent.toStringAsFixed(0)}).",
-            },
-          ));
-        }
-        components.add(UiComponent(
-          type: UiComponentType.summary,
-          data: {'text': coaching.summary},
-        ));
-        break;
-
       case 'bills_due':
-        components.add(UiComponent(
-          type: UiComponentType.aiInsightCard,
-          data: {
-            'cardType': 'risk',
-            'title': '⚠️ Upcoming Obligations',
-            'detail': "You have ${CurrencyFormatter.symbol}22,300 in utilities and fixed payments due in the next 10 days.",
-          },
-        ));
-        components.add(UiComponent(
-          type: UiComponentType.summary,
-          data: {'text': coaching.summary},
-        ));
-        break;
-
       case 'income_summary':
-        components.add(UiComponent(
-          type: UiComponentType.aiInsightCard,
-          data: {
-            'cardType': 'win',
-            'title': '🎉 Outflow/Inflow Gap',
-            'detail': "Your inflows reached ${CurrencyFormatter.symbol}${income.toStringAsFixed(0)} this month. Positive inflow of ${CurrencyFormatter.symbol}${(income - expense).toStringAsFixed(0)}.",
-          },
-        ));
-        components.add(UiComponent(
-          type: UiComponentType.summary,
-          data: {'text': coaching.summary},
-        ));
-        break;
-
       case 'subscription_summary':
-        components.add(UiComponent(
-          type: UiComponentType.aiInsightCard,
-          data: {
-            'cardType': 'insight',
-            'title': '💡 Subscriptions Detail',
-            'detail': "You have 3 active subscriptions costing ${CurrencyFormatter.symbol}1,499/month in total.",
-          },
-        ));
         components.add(UiComponent(
           type: UiComponentType.summary,
           data: {'text': coaching.summary},
@@ -246,6 +162,8 @@ class UIAdapter {
             'absoluteIncrease': context.investigation.absoluteIncrease,
             'percentageIncrease': context.investigation.percentageIncrease,
             'causes': context.investigation.spendingCauses,
+            'period': data.period,
+            'comparisonPeriod': RetrievedData.periodName(plan.comparisonMonth, plan.comparisonYear),
           },
         ));
         if (coaching.chartType != 'NONE') {
@@ -296,7 +214,6 @@ class UIAdapter {
             'income': income,
             'expense': expense,
             'savings': income > expense ? income - expense : 0.0,
-            'freeMoney': income > expense ? (income - expense) * 0.4 : 0.0,
             'budgets': budgetList,
           },
         ));
@@ -350,7 +267,7 @@ class UIAdapter {
         components.add(UiComponent(
           type: UiComponentType.decisionCard,
           data: {
-            'isAffordable': decision.decisionText.toLowerCase().contains("comfortable") || decision.decisionText.toLowerCase().contains("comfortably"),
+            'isAffordable': decision.isComfortable,
             'price': decision.purchaseAmount,
             'decisionText': decision.decisionText,
             'recommendationText': decision.recommendationText,
@@ -370,21 +287,10 @@ class UIAdapter {
 
       case 'financial_review':
       default:
-        // What-if simulated state result highlights
         if (context.scenario.isScenarioQuery) {
           components.add(UiComponent(
-            type: UiComponentType.largestTransactionCard,
-            data: {
-              'title': "Simulated Savings Rate: ${(context.forecast.projectedSavingsRate + 15).toStringAsFixed(0)}%",
-              'amount': 0.0,
-              'date': "12 months forecast",
-              'category': "Scenario Analysis",
-              'pctOfMonthly': 0.0,
-            },
-          ));
-          components.add(UiComponent(
             type: UiComponentType.summary,
-            data: {'text': "${context.scenario.scenarioSummary}\n\n${context.scenario.projections.join('\n')}\n\n${context.scenario.advice}"},
+            data: {'text': coaching.summary},
           ));
           break;
         }

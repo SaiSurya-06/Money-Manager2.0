@@ -19,6 +19,7 @@ import '../../core/agent/evaluation_engine.dart';
 import '../../core/agent/coaching_engine.dart';
 import '../../core/agent/ui_adapter.dart';
 import '../../core/agent/analytics_engine.dart';
+import '../../core/agent/assistant_history.dart';
 import '../../core/agent/scenario_engine.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/premium_background.dart';
@@ -59,7 +60,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   final ScrollController _scrollController = ScrollController();
   final ConversationMemory _conversationMemory = ConversationMemory();
   bool _isTyping = false;
-  bool _useOnlineAI = false;
 
   @override
   void initState() {
@@ -123,6 +123,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
         List<UiComponent>? uiComponents;
         String displayText = rawText;
+        if (!isMe && isOutdatedAssistantAnswer(rawText)) {
+          loaded.add(ChatMessage(text: outdatedAnswerNote, isMe: false, timestamp: timestamp));
+          continue;
+        }
 
         try {
           if (rawText.startsWith('{') && rawText.endsWith('}')) {
@@ -155,19 +159,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             final plan = await planner.plan(userQuery, _conversationMemory);
             final fetched = await DatabaseRetriever.retrieve(plan);
             if (chartType == 'pie' || chartType == 'PIE') {
-              final shares = <String, double>{};
-              for (var tx in fetched.transactions) {
-                final cat = tx['category']?.toString() ?? 'Other';
-                shares[cat] = (shares[cat] ?? 0.0) + (tx['amount'] as num).toDouble();
-              }
+              final shares = (await MetricsEngine().execute(
+                      FinancialContext.initial(userQuery, plan, fetched)))
+                  .metrics['categoryShares'] as Map<String, double>;
               if (shares.isNotEmpty) {
                 chartWidget = ChatPieChart(categoryShares: shares, currencySymbol: currencySymbol);
               }
             } else if (chartType == 'bar' || chartType == 'BAR') {
-              double totalAmount = 0.0;
-              for (var tx in fetched.transactions) {
-                totalAmount += (tx['amount'] as num).toDouble();
-              }
+              final totalAmount = (await MetricsEngine().execute(
+                      FinancialContext.initial(userQuery, plan, fetched)))
+                  .metrics['totalExpense'] as double;
               double comparisonTotal = 0.0;
               if (plan.comparisonMonth != null) {
                 final compContext = ExecutionPlan(
@@ -190,9 +191,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   confidence: plan.confidence,
                 );
                 final compRows = await DatabaseRetriever.retrieve(compContext);
-                for (var tx in compRows.transactions) {
-                  comparisonTotal += (tx['amount'] as num).toDouble();
-                }
+                comparisonTotal = (await MetricsEngine().execute(
+                        FinancialContext.initial(userQuery, compContext, compRows)))
+                    .metrics['totalExpense'] as double;
               }
               chartWidget = ChatBarChart(
                 val1: totalAmount,
@@ -264,32 +265,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final finalContext = await orchestrator.orchestrate(initialContext);
 
       final buffer = StringBuffer();
-      final activeMonthName = _getMonthName(fetched.activeMonth ?? now.month);
-      final fallbackText = fetched.fallbackMonthUsed 
-          ? "No transactions found in this month. Showing your data from **$activeMonthName ${fetched.activeYear}** (your most recent active period):\n"
-          : "Hi! I am your AI Financial Advisor. I've compiled your **Proactive Insights Dashboard** for **$activeMonthName**:\n";
-      
-      buffer.writeln(fallbackText);
+      buffer.writeln("Hi! I am your Financial Assistant. Here is **${fetched.period}** so far:\n");
       buffer.writeln("📊 **Financial Health Summary**:");
       buffer.writeln("- **Net Worth**: **$currencySymbol${fetched.netWorth.toStringAsFixed(2)}**");
-      final savingsRate = (finalContext.metrics['savingsRate'] as num? ?? 0).toDouble();
-      buffer.writeln("- **Saved this month**: ${savingsRate.toStringAsFixed(1)}% of income");
+      buffer.writeln(savedLine(finalContext.metrics));
       buffer.writeln("- **Cash Flow**: Income $currencySymbol${(finalContext.metrics['totalIncome'] as num).toDouble().toStringAsFixed(0)} / Expenses $currencySymbol${(finalContext.metrics['totalExpense'] as num).toDouble().toStringAsFixed(0)}");
       
-      buffer.writeln("\n💡 **Impulse Habits & Proactive Alerts**:");
-      final foodSpent = finalContext.metrics['categoryShares']['Food'] ?? 0.0;
-      if (foodSpent > 0) {
-        buffer.writeln("- **Food Delivery**: You spent **$currencySymbol${foodSpent.toStringAsFixed(0)}** on food delivery. Reducing this by 30% could save you **$currencySymbol${(foodSpent * 0.3).toStringAsFixed(0)}**.");
-      }
-      if (finalContext.metrics['largestTransaction'] != null) {
-        buffer.writeln("- **Largest expense**: '${finalContext.metrics['largestTransaction']!['title']}' ($currencySymbol${(finalContext.metrics['largestTransaction']!['amount'] as num).toDouble().toStringAsFixed(0)}).");
-      }
-      if (savingsRate < 20 && (finalContext.metrics['totalIncome'] as num).toDouble() > 0) {
-        buffer.writeln("- ⚠️ **Savings Alert**: Your savings rate is below the recommended 20%. Try cutting back on discretionary spending.");
-      } else if (savingsRate >= 20) {
-        buffer.writeln("- 🎉 **Great Job!**: You are saving ${savingsRate.toStringAsFixed(1)}% of your income.");
-      }
-
+      buffer.write(welcomeHighlights(finalContext.metrics, currencySymbol));
       buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
 
       final welcomeText = buffer.toString();
@@ -337,23 +319,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     });
     _scrollToBottom();
 
-    final useOnlineForRequest = _useOnlineAI;
     await _saveMessageToDb(text, true, null);
 
-    ExecutionPlan? parsedPlan;
-    bool isFallback = false;
-
-    final Planner planner = useOnlineForRequest && _useOnlineAI && mounted
-        ? GeminiPlanner()
-        : RulePlanner();
-    try {
-      parsedPlan = await planner.plan(text, _conversationMemory);
-    } catch (e) {
-      parsedPlan = await RulePlanner().plan(text, _conversationMemory);
-      isFallback = true;
-    }
-
-    final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan);
+    final parsedPlan = await RulePlanner().plan(text, _conversationMemory);
+    final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
 
     // 2. safe SQL tool registry data fetch
     final fetched = await DatabaseRetriever.retrieve(mergedPlan);
@@ -370,9 +339,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         DecisionEngine(),
         ScenarioEngine(),
         EvaluationEngine(),
-        CoachingEngine(
-          useOnline: useOnlineForRequest && _useOnlineAI && mounted && !isFallback,
-        ),
+        CoachingEngine(),
       ],
     );
 
@@ -390,8 +357,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       chartWidget = ChatPieChart(categoryShares: Map<String, double>.from(finalContext.metrics['categoryShares'] as Map), currencySymbol: currencySymbol);
     } else if (finalContext.coaching.chartType == 'BAR' && mergedPlan.comparisonMonth != null) {
       chartWidget = ChatBarChart(
-        val1: (finalContext.metrics['totalAmount'] as num).toDouble(),
-        val2: (finalContext.metrics['totalAmount'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
+        val1: (finalContext.metrics['totalExpense'] as num).toDouble(),
+        val2: (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
         label1: _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
         label2: _getMonthName(mergedPlan.comparisonMonth!),
         currencySymbol: currencySymbol,
@@ -401,6 +368,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     // Persist structured widget package
     final structuredPacket = {
       'isStructured': true,
+      'answerVersion': assistantAnswerVersion,
       'scoreSource': financialHealthSource,
       'widgets': uiComponents.map((e) => {
         'type': e.type.index,
@@ -426,7 +394,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             text: finalContext.coaching.summary,
             isMe: false,
             timestamp: DateTime.now(),
-            isSystemError: isFallback && !_useOnlineAI,
             chartWidget: chartWidget,
             uiComponents: uiComponents,
             scores: finalContext.scores,
@@ -448,39 +415,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return '';
   }
 
-  Future<void> _setOnlineMode(bool enabled) async {
-    if (enabled) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Use cloud assistant?'),
-          content: const Text(
-            'Gemini may receive your question and relevant financial data, '
-            'including transaction dates, titles, amounts, and categories. '
-            'Cloud mode is enabled only while this screen stays open.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Stay offline'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Enable cloud mode'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || confirmed != true) return;
-    }
-    setState(() => _useOnlineAI = enabled);
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : const Color(0xFF1F2833);
-    final isOffline = !_useOnlineAI;
 
     return Scaffold(
       appBar: AppBar(
@@ -504,15 +442,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Container(
                   width: 6,
                   height: 6,
-                  decoration: BoxDecoration(
-                    color: isOffline ? Colors.orangeAccent : Colors.tealAccent,
+                  decoration: const BoxDecoration(
+                    color: Colors.orangeAccent,
                     shape: BoxShape.circle,
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  isOffline ? "Offline assistant" : "Gemini cloud assistant",
-                  style: const TextStyle(
+                const Text(
+                  "Offline assistant",
+                  style: TextStyle(
                     fontSize: 10,
                     color: Colors.grey,
                   ),
@@ -531,22 +469,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               _conversationMemory.clear();
               await _loadWelcomeDashboard();
             },
-          ),
-          Row(
-            children: [
-              Text(
-                "Cloud",
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isDark ? Colors.white70 : Colors.black87,
-                ),
-              ),
-              Switch(
-                value: _useOnlineAI,
-                onChanged: _setOnlineMode,
-                activeColor: Colors.tealAccent,
-              ),
-            ],
           ),
         ],
       ),
@@ -669,7 +591,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       case UiComponentType.accountBalanceCard:
         final total = (comp.data['totalBalance'] as num? ?? 0.0).toDouble();
         final list = comp.data['accounts'] as List? ?? [];
-        final buffer = (comp.data['buffer'] as num? ?? 0.0).toDouble();
         return Padding(
           padding: const EdgeInsets.only(bottom: 12.0),
           child: GlassmorphismCard(
@@ -681,7 +602,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "💰 Available Cash",
+                  "💰 Net worth",
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 12,
@@ -738,26 +659,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                     ),
                   );
                 }),
-                const SizedBox(height: 12),
-                const Divider(color: Colors.white10, height: 1),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      "Available after upcoming bills",
-                      style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
-                    ),
-                    Text(
-                      "${CurrencyFormatter.symbol}${buffer.toStringAsFixed(0)}",
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: buffer > 10000 ? Colors.tealAccent : Colors.orangeAccent,
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -1077,7 +978,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   const Divider(color: Colors.white10),
                   const SizedBox(height: 4),
                   Text(
-                    "This represents ${pct.toStringAsFixed(0)}% of your monthly spending.",
+                    "This represents ${pct.toStringAsFixed(0)}% of the spending in this answer.",
                     style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey),
                   ),
                 ],
@@ -1090,6 +991,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final abs = (comp.data['absoluteIncrease'] as num? ?? 0.0).toDouble();
         final pct = (comp.data['percentageIncrease'] as num? ?? 0.0).toDouble();
         final causes = List<String>.from(comp.data['causes'] ?? []);
+        final other = comp.data['comparisonPeriod'] ?? 'the comparison month';
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
           child: GlassmorphismCard(
@@ -1103,7 +1005,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 const Text("⚖️ Period Comparison Summary", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
                 Text(
-                  "Expenses increased by +${CurrencyFormatter.symbol}${abs.toStringAsFixed(0)} (${pct.toStringAsFixed(1)}%) compared to comparison month.",
+                  abs == 0
+                      ? "Spending was the same as in $other."
+                      : "Spending ${abs > 0 ? 'increased' : 'decreased'} by ${CurrencyFormatter.symbol}${abs.abs().toStringAsFixed(2)}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                 ),
                 if (causes.isNotEmpty) ...[

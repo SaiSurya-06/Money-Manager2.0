@@ -796,7 +796,7 @@ void main() {
       var context = await ScoreEngine(healthScore: score)
           .execute(FinancialContext.initial('health', plan, RetrievedData.empty()));
       expect(context.scores.overallScore, isNull);
-      context = await CoachingEngine(useOnline: false).execute(context);
+      context = await CoachingEngine().execute(context);
       expect(context.coaching.summary, isNot(contains('Health Score is')));
       expect(context.coaching.summary, isNot(contains('/100')));
       final cards = UIAdapter.adapt(context)

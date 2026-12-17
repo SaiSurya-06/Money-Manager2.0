@@ -40,7 +40,7 @@ class GoalPlanner implements Capability<GoalPlan> {
     double netSavings = income - expense;
     if (netSavings <= 0) {
       final double histInc = context.stability?.baseExpectedMonthlyIncome ?? 0.0;
-      netSavings = histInc > expense ? histInc - expense : 5000.0;
+      netSavings = histInc > expense ? histInc - expense : 0.0;
     }
 
     final activeGoals = context.snapshot.goals.where((g) => g.currentAmount < g.targetAmount).toList();
@@ -55,14 +55,13 @@ class GoalPlanner implements Capability<GoalPlan> {
 
       if (forecastVal != null && forecastVal.value != 'Achieved') {
         probability = forecastVal.confidence * 100.0;
-        // Simple delay mock: if target date is set, check if forecast is after target date
-        if (goal.targetDate != null) {
-          final targetDT = goal.targetDate ?? DateTime.now();
-          final months = forecastVal.dataUsed.contains('Months') 
-              ? double.tryParse(forecastVal.dataUsed.split('Months:').last.split(',').first.trim()) ?? 2.0
-              : 2.0;
-          final forecastDT = DateTime.now().add(Duration(days: (months * 30.43).round()));
-          delayDays = forecastDT.difference(targetDT).inDays;
+        // No delay is reported without both a target date and a calculated pace.
+        final months = forecastVal.quantity;
+        final targetDate = goal.targetDate;
+        if (months != null && targetDate != null) {
+          final forecastDate = context.snapshot.selectedDate
+              .add(Duration(days: (months * 30.43).round()));
+          delayDays = forecastDate.difference(targetDate).inDays;
         }
       }
 
@@ -80,7 +79,9 @@ class GoalPlanner implements Capability<GoalPlan> {
 
     // Generate recommendation statement
     final delayedCount = allocations.where((a) => a.delayDays > 0).length;
-    if (delayedCount > 0) {
+    if (activeGoals.isNotEmpty && netSavings <= 0) {
+      recommendations = 'No savings are recorded yet, so goal timelines cannot be estimated.';
+    } else if (delayedCount > 0) {
       recommendations = '$delayedCount of your savings goals are currently delayed. '
           'To accelerate your timelines, try shifting 10% of your Lifestyle budget to Savings, '
           'which could add ${CurrencyFormatter.symbol}${(netSavings * 0.1).toStringAsFixed(0)}/month to your goal allocations.';

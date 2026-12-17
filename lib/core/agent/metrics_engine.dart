@@ -3,15 +3,9 @@ import 'financial_brain.dart';
 
 class MetricsEngine implements FinancialEngine {
   static String _getBaseMerchant(String title) {
-    final lower = title.toLowerCase();
-    if (lower.contains('swiggy')) return 'Swiggy';
-    if (lower.contains('zomato')) return 'Zomato';
-    if (lower.contains('amazon')) return 'Amazon';
-    if (lower.contains('netflix')) return 'Netflix';
-    if (lower.contains('uber')) return 'Uber';
-    if (lower.contains('ola')) return 'Ola';
-    if (lower.contains('flipkart')) return 'Flipkart';
-    if (lower.contains('starbucks')) return 'Starbucks';
+    for (final name in const ['Swiggy', 'Zomato', 'Amazon', 'Netflix', 'Uber', 'Ola', 'Flipkart', 'Starbucks']) {
+      if (RegExp('\\b$name\\b', caseSensitive: false).hasMatch(title)) return name;
+    }
     return title;
   }
 
@@ -31,22 +25,22 @@ class MetricsEngine implements FinancialEngine {
     ];
     final categoryRows = [
       for (final r in rows)
-        if (!splitParents.contains(r['id']) && !internal(r) && r['type'] == 'expense') r
+        if (!splitParents.contains(r['id']) && r['has_parts'] != 1 && !internal(r) && r['type'] == 'expense') r
     ];
 
-    double totalAmount = 0.0;
-    double totalIncome = 0.0;
-    double totalExpense = 0.0;
+    int minorOf(Map<String, dynamic> r) =>
+        (r['amount_minor'] as int?) ?? ((r['amount'] as num) * 100).round();
+    int sumMinor(Iterable<Map<String, dynamic>> list) =>
+        list.fold(0, (sum, r) => sum + minorOf(r));
 
-    for (var r in totalRows) {
-      final amt = (r['amount'] as num).toDouble();
-      totalAmount += amt;
-      if (r['type'] == 'income') {
-        totalIncome += amt;
-      } else {
-        totalExpense += amt;
-      }
-    }
+    final incomeMinor = sumMinor(totalRows.where((r) => r['type'] == 'income'));
+    // A category question is answered from split parts, like category shares.
+    final expenseMinor = sumMinor(context.plan.category != null
+        ? categoryRows
+        : totalRows.where((r) => r['type'] == 'expense'));
+    final totalIncome = incomeMinor / 100;
+    final totalExpense = expenseMinor / 100;
+    final totalAmount = (incomeMinor + expenseMinor) / 100;
 
     final averageAmount = totalRows.isNotEmpty ? totalAmount / totalRows.length : 0.0;
 
@@ -57,21 +51,22 @@ class MetricsEngine implements FinancialEngine {
           (a['amount'] as num).toDouble() > (b['amount'] as num).toDouble() ? a : b);
     }
 
-    final categoryShares = <String, double>{};
+    final categoryMinor = <String, int>{};
     for (var r in categoryRows) {
       final cat = r['category']?.toString() ?? 'Other';
-      categoryShares[cat] = (categoryShares[cat] ?? 0.0) + (r['amount'] as num).toDouble();
+      categoryMinor[cat] = (categoryMinor[cat] ?? 0) + minorOf(r);
     }
+    final categoryShares = categoryMinor.map((k, v) => MapEntry(k, v / 100));
     final topCategory = categoryShares.entries.isNotEmpty
         ? categoryShares.entries.reduce((a, b) => a.value > b.value ? a : b).key
         : "N/A";
 
-    final merchantShares = <String, double>{};
+    final merchantMinor = <String, int>{};
     for (var r in totalRows.where((r) => r['type'] == 'expense')) {
-      final title = r['title']?.toString() ?? 'Other';
-      final merch = _getBaseMerchant(title);
-      merchantShares[merch] = (merchantShares[merch] ?? 0.0) + (r['amount'] as num).toDouble();
+      final merch = _getBaseMerchant(r['title']?.toString() ?? 'Other');
+      merchantMinor[merch] = (merchantMinor[merch] ?? 0) + minorOf(r);
     }
+    final merchantShares = merchantMinor.map((k, v) => MapEntry(k, v / 100));
     final topMerchant = merchantShares.entries.isNotEmpty
         ? merchantShares.entries.reduce((a, b) => a.value > b.value ? a : b).key
         : "N/A";

@@ -37,7 +37,8 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
 
     // Daily variable spending burn rate
     final velocity = context.velocity;
-    final double dailyBurn = velocity?.dailyBurnRate ?? 1000.0; // Fallback1,000/day
+    if (velocity == null) return projection; // no measured pace, no projection
+    final double dailyBurn = velocity.dailyBurnRate;
 
     // Identify upcoming bills (categories that have budget limits but haven't been spent yet)
     final budgetAnalysis = context.budget;
