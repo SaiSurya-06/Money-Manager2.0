@@ -12,6 +12,10 @@ function doGet(e) {
         .setMimeType(ContentService.MimeType.TEXT);
     }
     
+    if (action === 'set_chunk' && !legacyWritesAllowed()) {
+      return ContentService.createTextOutput(LEGACY_WRITES_OFF).setMimeType(ContentService.MimeType.TEXT);
+    }
+
     var sheet = getOrCreateSheet();
     
     // Read action
@@ -102,9 +106,21 @@ function doGet(e) {
   }
 }
 
+// The routes used by rooms with six character codes carry no authorisation, so
+// writing through them is off. If you still use such a room and accept that,
+// add the script property ALLOW_LEGACY_WRITES with the value true.
+var LEGACY_WRITES_OFF = 'error: this room uses the old sync protocol. Create a new room in the app.';
+
+function legacyWritesAllowed() {
+  return PropertiesService.getScriptProperties().getProperty('ALLOW_LEGACY_WRITES') === 'true';
+}
+
 function doPost(e) {
   if (e && e.parameter && e.parameter.action === 'snapshot_v3') {
     return handleSnapshotV3(e);
+  }
+  if (!legacyWritesAllowed()) {
+    return ContentService.createTextOutput(LEGACY_WRITES_OFF).setMimeType(ContentService.MimeType.TEXT);
   }
   var params = (e && e.parameter) || {};
   var payload = e && e.postData && e.postData.contents;

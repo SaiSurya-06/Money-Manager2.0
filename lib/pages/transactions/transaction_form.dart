@@ -64,6 +64,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   String _categorizeMode = 'category'; // 'category' or 'person'
   bool _initializedMode = false;
   late bool _isBudgetIncluded;
+  late bool _isPrivate;
 
   bool _isSplitMode = false;
   List<Map<String, dynamic>> _splits = [];
@@ -114,6 +115,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     _selectedType = tx?.type ?? widget.initialType ?? 'expense';
     _selectedAccountId = tx?.accountId ?? widget.initialAccountId;
     _isBudgetIncluded = tx?.isBudgetIncluded ?? widget.initialIsBudgetIncluded ?? true;
+    _isPrivate = tx?.isPrivate ?? false;
     _selectedRecurrence = tx?.recurrence ?? 'none';
     _selectedRecurrenceEndDate = tx?.recurrenceEndDate;
     _selectedDate = tx?.date ?? widget.initialDate ?? DateTime.now();
@@ -439,7 +441,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             note: note.isEmpty ? null : note,
             recurrence: _selectedRecurrence,
             recurrenceEndDate: _selectedRecurrence == 'none' ? null : _selectedRecurrenceEndDate,
-            isPrivate: false,
+            isPrivate: _isPrivate,
             tags: tags,
             transferToAccountId: transferToAccountId,
             subcategoryId: _selectedSubcategoryId,
@@ -459,7 +461,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         note: note.isEmpty ? null : note,
         recurrence: _selectedRecurrence,
         recurrenceEndDate: _selectedRecurrence == 'none' ? null : _selectedRecurrenceEndDate,
-        isPrivate: false,
+        isPrivate: _isPrivate,
         tags: tags,
         transferToAccountId: transferToAccountId,
         subcategoryId: _selectedSubcategoryId,
@@ -1377,6 +1379,22 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               ],
 
 
+
+              SwitchListTile(
+                key: const Key('transaction-private-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Private',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Not sent to your partner. A shared account balance still includes it.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                value: _isPrivate,
+                activeColor: const Color(0xFFE53935),
+                onChanged: (val) => setState(() => _isPrivate = val),
+              ),
 
               // Deduct from Budget toggle (Only visible for Expense transactions)
               if (_selectedType == 'expense') ...[

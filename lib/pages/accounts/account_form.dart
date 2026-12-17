@@ -39,6 +39,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
   late String _selectedType;
   late String _selectedIcon;
   late String _selectedColor;
+  late bool _isShared;
 
   final List<String> _types = [
     'Bank',
@@ -103,6 +104,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
     _selectedType = acc?.type ?? 'Bank';
     _selectedIcon = acc?.icon ?? 'account_balance';
     _selectedColor = acc?.color ?? '#1E88E5';
+    _isShared = acc?.isShared ?? false;
 
     _nameController.addListener(() => setState(() {}));
     _balanceController.addListener(() => setState(() {}));
@@ -216,7 +218,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
           balance,
           _selectedIcon,
           _selectedColor,
-          true,
+          _isShared,
           limit,
           null,
           null,
@@ -230,6 +232,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
         balance: balance,
         icon: _selectedIcon,
         color: _selectedColor,
+        isShared: _isShared,
         limitAmount: limit,
         minimumDue: minimumDue,
         billingConfiguration: encoded,
@@ -480,7 +483,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
       balance: double.tryParse(_balanceController.text) ?? 0.0,
       icon: _selectedIcon,
       color: _selectedColor,
-      isShared: true,
+      isShared: _isShared,
       createdAt: widget.account?.createdAt ?? DateTime.now(),
       limitAmount: double.tryParse(_limitController.text),
       isArchived: widget.account?.isArchived ?? false,
@@ -739,7 +742,23 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                key: const Key('account-shared-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Share with partner',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Sends this account, its balance and its non-private transactions to a connected partner.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                value: _isShared,
+                activeColor: const Color(0xFFE53935),
+                onChanged: (val) => setState(() => _isShared = val),
+              ),
+              const SizedBox(height: 12),
 
               // Save Action Button
               ElevatedButton(

@@ -44,6 +44,13 @@ You can host the Node.js Express server on any free hosting service (like Render
 4. Expose the server (using localtunnel or ngrok if testing across networks) and use the endpoint URL in the app settings.
 
 
+## Writes without authorisation
+
+Rooms created by current app versions use the authorised snapshot protocol (v3) of the Apps Script. The older routes, used by rooms with six character codes, have no authorisation, so both servers refuse writes through them by default:
+
+- Apps Script: add the script property `ALLOW_LEGACY_WRITES` = `true` to keep an old room working after you deploy this template. Creating a new room in the app is the better fix.
+- Node server: a write needs an `auth_token` query parameter. The first token used for a key registers it. Set the environment variable `ALLOW_LEGACY_WRITES=true` to accept writes without one.
+
 ## Updating an existing Apps Script deployment
 
 Use **Deploy → Manage deployments → Edit → New version** to install the bundled template on your existing deployment URL. New clients use POST for writes when the server advertises support. Existing Apps Script deployments and apps continue using the legacy chunk requests.

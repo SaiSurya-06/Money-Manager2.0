@@ -143,6 +143,10 @@ app.post(['/', '/api', '/sync'], (req, res) => {
   if (!key) return res.status(400).send('Error: Missing key parameter');
   if (value === undefined || value === null) return res.status(400).send('Error: Missing body content');
 
+  // A write needs a token: the first one registers the key, later ones must match it.
+  if (!auth_token && process.env.ALLOW_LEGACY_WRITES !== 'true') {
+    return res.status(401).send('Error: Writes need an auth_token');
+  }
   if (!verifyAuth(key, auth_token)) {
     return res.status(401).send('Error: Unauthorized access to sync room');
   }

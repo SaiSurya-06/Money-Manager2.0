@@ -1,3 +1,4 @@
+import 'widgets/invite_secret_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -622,6 +623,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             ),
             const SizedBox(height: 24),
 
+            InviteSecretGate(child: Column(children: [
             // QR Code Card
             Center(
               child: Container(
@@ -701,6 +703,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
+            ])),
             const SizedBox(height: 20),
 
             const Divider(),
@@ -1426,7 +1429,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           
           const SizedBox(height: 14),
           Text(
-            '• Non-Private Data Only: Only accounts and transactions NOT marked as private are shared.',
+            '• You choose what is sent: only accounts with "Share with partner" switched on, and their transactions that are not marked Private. A shared account\'s balance still includes its private transactions.',
             style: TextStyle(fontSize: 11.5, color: subTextColor, height: 1.4, fontFamily: 'Inter'),
           ),
           const SizedBox(height: 4),

@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/account.dart';
 import '../models/transaction.dart';
+import '../models/category.dart';
+import '../models/user_profile.dart';
 import '../core/utils/share_code_encoder.dart';
 import '../core/utils/encryption_service.dart';
 import '../core/database/database.dart';
@@ -162,6 +164,8 @@ class PartnerSyncState {
   final bool partnerAuthenticated;
   final List<ConflictRecord> conflicts;
   final int partnerVersion; // For incremental sync
+  /// "room:milliseconds" of the newest dated snapshot accepted from the partner.
+  final String? partnerSnapshotStamp;
   final double syncProgress; // 0.0 to 1.0
   final String? syncStatusMessage;
 
@@ -183,6 +187,7 @@ class PartnerSyncState {
     this.partnerAuthenticated = false,
     this.conflicts = const [],
     this.partnerVersion = 0,
+    this.partnerSnapshotStamp,
     this.syncProgress = 0.0,
     this.syncStatusMessage,
   });
@@ -205,6 +210,7 @@ class PartnerSyncState {
     bool? partnerAuthenticated,
     List<ConflictRecord>? conflicts,
     int? partnerVersion,
+    String? partnerSnapshotStamp,
     double? syncProgress,
     String? syncStatusMessage,
   }) {
@@ -226,10 +232,87 @@ class PartnerSyncState {
       partnerAuthenticated: partnerAuthenticated ?? this.partnerAuthenticated,
       conflicts: conflicts ?? this.conflicts,
       partnerVersion: partnerVersion ?? this.partnerVersion,
+      partnerSnapshotStamp: partnerSnapshotStamp ?? this.partnerSnapshotStamp,
       syncProgress: syncProgress ?? this.syncProgress,
       syncStatusMessage: syncStatusMessage ?? this.syncStatusMessage,
     );
   }
+}
+
+/// Everything a partner receives, before it is encrypted. Only shared accounts,
+/// and only their transactions that are not private (nor part of a private split).
+@visibleForTesting
+Map<String, dynamic> buildPartnerPayload({
+  required UserProfile? profile,
+  required List<Account> accounts,
+  required List<Transaction> transactions,
+  required List<Category> categories,
+  required DateTime sentAt,
+}) {
+  final sharedAccounts = accounts.where((account) => account.isShared && !account.isArchived).toList();
+  final sharedAccountIds = sharedAccounts.map((a) => a.id).toSet();
+  final categoryMap = {for (var c in categories) c.id: c};
+  final accountNames = {for (var a in accounts) a.id: a.name};
+  final privateIds = {for (final tx in transactions) if (tx.isPrivate) tx.id};
+
+  // Shared ledger rules: a split parent is replaced by its parts (same total,
+  // right categories) and a card payment travels as an internal move.
+  final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+  final sharedTxs = (List<Transaction>.from(transactions)
+        ..sort((a, b) => b.date.compareTo(a.date)))
+      .where((tx) {
+    final destination = tx.effectiveDestinationAccountId;
+    return !splitParents.contains(tx.id) &&
+        !tx.isPrivate &&
+        !(tx.parentId != null && privateIds.contains(tx.parentId)) &&
+        sharedAccountIds.contains(tx.accountId) &&
+        (destination == null || sharedAccountIds.contains(destination));
+  });
+
+  return {
+    'sent_at': sentAt.millisecondsSinceEpoch,
+    'profile': {
+      'name': profile?.name ?? 'Partner',
+      'currency': profile?.preferredCurrency ?? 'USD',
+      'theme_preference': profile?.themePreference ?? 'dark',
+    },
+    'accounts': sharedAccounts.map((a) => a.toMap()..['pending_payment'] = a.pendingPayment).toList(),
+    'transactions': [
+      for (final tx in sharedTxs)
+        {
+          't': tx.title,
+          'a': tx.amount,
+          'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' && tx.effectiveDestinationAccountId == null ? 'e' : 'f'),
+          'd': tx.date.toIso8601String().substring(0, 10),
+          'n': tx.note,
+          'r': tx.recurrence == 'none' ? 'n' : (tx.recurrence == 'daily' ? 'd' : (tx.recurrence == 'weekly' ? 'w' : (tx.recurrence == 'monthly' ? 'm' : 'y'))),
+          'ac': accountNames[tx.accountId] ?? 'Account',
+          'c': categoryMap[tx.categoryId]?.name ?? 'Other',
+        },
+    ],
+  };
+}
+
+/// The send time travels inside the encrypted snapshot, so the server cannot
+/// change it. Returns the stamp to remember, or throws if [sentAt] is older
+/// than what this room has already shown. Undated snapshots from older app
+/// versions are accepted until the partner has sent a dated one.
+@visibleForTesting
+String? acceptPartnerSnapshotStamp(String? stored, String room, Object? sentAt) {
+  final prefix = '$room:';
+  final last = stored != null && stored.startsWith(prefix)
+      ? int.tryParse(stored.substring(prefix.length))
+      : null;
+  if (sentAt is! int) {
+    if (last == null) return null;
+    throw const FormatException(
+        'This partner snapshot has no send time, but newer ones have been received. It was not applied. Ask your partner to update the app and sync again.');
+  }
+  if (last != null && sentAt < last) {
+    throw const FormatException(
+        'This partner snapshot is older than the one already received, so it was not applied. Ask your partner to sync again, and check the date on both phones.');
+  }
+  return '$prefix$sentAt';
 }
 
 class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
@@ -282,6 +365,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         'partnerAuthenticated': state.partnerAuthenticated,
         'conflicts': state.conflicts.map((c) => c.toMap()).toList(),
         'partnerVersion': state.partnerVersion,
+        'partnerSnapshotStamp': state.partnerSnapshotStamp,
       });
       if (state.syncPassword != null && state.syncPassword!.isNotEmpty) {
         await _credentials.write(key: 'partner-room-${state.roomCode}',
@@ -330,6 +414,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           syncSalt: (credentials?[1] ?? data['syncSalt']) as String?,
           partnerAuthenticated: data['partnerAuthenticated'] == true,
           partnerVersion: data['partnerVersion'] as int? ?? 0,
+          partnerSnapshotStamp: data['partnerSnapshotStamp'] as String?,
         );
 
         if (state.isConnected) {
@@ -646,6 +731,9 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         if (decoded['profile'] is! Map || decoded['accounts'] is! List || decoded['transactions'] is! List) {
           throw const FormatException('The partner snapshot is missing its required fields.');
         }
+        final snapshotStamp = ciphertext == null
+            ? null
+            : acceptPartnerSnapshotStamp(state.partnerSnapshotStamp, state.roomCode, decoded['sent_at']);
         final profile = decoded['profile'] as Map<String, dynamic>? ?? {};
         final name = profile['name'] as String? ?? 'Partner';
         final currency = profile['currency'] as String? ?? 'USD';
@@ -700,6 +788,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           lastSyncTime: DateTime.now(),
           conflicts: const [],
           partnerVersion: state.partnerVersion + 1,
+          partnerSnapshotStamp: snapshotStamp,
           partnerAuthenticated: signature != null,
           syncProgress: 1.0,
           syncStatusMessage: 'Sync completed successfully!',
@@ -735,62 +824,13 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
   }
 
   Future<String> _generateLocalPayload() async {
-    final profile = _ref.read(authProvider).profile;
-    final accounts = _ref.read(accountsProvider).accounts;
-    final transactions = _ref.read(transactionsProvider).transactions;
-    final categories = _ref.read(categoriesProvider).categories;
-
-    final name = profile?.name ?? 'Partner';
-    final currency = profile?.preferredCurrency ?? 'USD';
-    final themePref = profile?.themePreference ?? 'dark';
-
-    final sharedAccounts = accounts.where((account) => account.isShared && !account.isArchived).toList();
-    final sharedAccountIds = sharedAccounts.map((a) => a.id).toSet();
-
-    // Map categories for details
-    final categoryMap = {for (var c in categories) c.id: c};
-
-    // Filter transactions: must be non-private and belong to shared accounts
-    final sortedTxs = List<Transaction>.from(transactions)
-      ..sort((a, b) => b.date.compareTo(a.date));
-
-    // Shared ledger rules: a split parent is replaced by its parts (same total,
-    // right categories) and a card payment travels as an internal move.
-    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
-    final sharedTxs = sortedTxs
-        .where((tx) {
-          final destination = tx.effectiveDestinationAccountId;
-          return !splitParents.contains(tx.id) && !tx.isPrivate && sharedAccountIds.contains(tx.accountId) &&
-              (destination == null || sharedAccountIds.contains(destination));
-        })
-        .toList();
-
-    // Find account names
-    final accountNames = {for (var a in accounts) a.id: a.name};
-
-    final transactionsPayload = sharedTxs.map((tx) {
-      final cat = categoryMap[tx.categoryId];
-      return {
-        't': tx.title,
-        'a': tx.amount,
-        'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' && tx.effectiveDestinationAccountId == null ? 'e' : 'f'),
-        'd': tx.date.toIso8601String().substring(0, 10),
-        'n': tx.note,
-        'r': tx.recurrence == 'none' ? 'n' : (tx.recurrence == 'daily' ? 'd' : (tx.recurrence == 'weekly' ? 'w' : (tx.recurrence == 'monthly' ? 'm' : 'y'))),
-        'ac': accountNames[tx.accountId] ?? 'Account',
-        'c': cat?.name ?? 'Other',
-      };
-    }).toList();
-
-    final payloadMap = {
-      'profile': {
-        'name': name,
-        'currency': currency,
-        'theme_preference': themePref,
-      },
-      'accounts': sharedAccounts.map((a) => a.toMap()..['pending_payment'] = a.pendingPayment).toList(),
-      'transactions': transactionsPayload,
-    };
+    final payloadMap = buildPartnerPayload(
+      profile: _ref.read(authProvider).profile,
+      accounts: _ref.read(accountsProvider).accounts,
+      transactions: _ref.read(transactionsProvider).transactions,
+      categories: _ref.read(categoriesProvider).categories,
+      sentAt: DateTime.now(),
+    );
 
     final rawJson = jsonEncode(payloadMap);
 
