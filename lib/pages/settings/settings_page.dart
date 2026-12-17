@@ -1,3 +1,4 @@
+import '../../widgets/common/notifications_blocked_notice.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -341,10 +342,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final parts = profile.reminderTime.split(':');
       final hour = int.parse(parts[0]);
       final min = int.parse(parts[1]);
-      await NotificationService.instance.scheduleDailyReminder(hour, min);
-      
       // Request notifications permission (important for Android 13+)
       await NotificationService.instance.requestPermissions();
+      final scheduled = await NotificationService.instance.scheduleDailyReminder(hour, min);
+      if (!scheduled) {
+        if (mounted) {
+          ToastNotification.show(context, 'The reminder could not be scheduled on this device.', isError: true);
+        }
+        return;
+      }
     } else {
       // Cancel reminder
       await NotificationService.instance.cancelDailyReminder();
@@ -387,8 +393,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final updated = profile.copyWith(reminderTime: timeStr);
       await ref.read(authProvider.notifier).updateProfile(updated);
 
-      if (profile.reminderEnabled) {
-        await NotificationService.instance.scheduleDailyReminder(hour, min);
+      if (profile.reminderEnabled &&
+          !await NotificationService.instance.scheduleDailyReminder(hour, min)) {
+        if (mounted) {
+          ToastNotification.show(context, 'The reminder could not be scheduled on this device.', isError: true);
+        }
+        return;
       }
 
       if (mounted) {
@@ -1192,6 +1202,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     onChanged: _updateReminderToggle,
                   ),
                   if (profile.reminderEnabled) ...[
+                    const NotificationsBlockedNotice(),
                     const Divider(height: 24, thickness: 0.5),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

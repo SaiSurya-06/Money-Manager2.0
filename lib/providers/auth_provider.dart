@@ -137,6 +137,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           final hour = int.parse(timeParts[0]);
           final minute = int.parse(timeParts[1]);
           await NotificationService.instance.initialize();
+          await NotificationService.instance.requestPermissionOnce();
           await NotificationService.instance.scheduleDailyReminder(hour, minute);
         }
       } catch (e) {

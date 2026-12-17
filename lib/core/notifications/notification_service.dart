@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../utils/app_logger.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -102,6 +106,37 @@ class NotificationService {
       return granted ?? false;
     }
     return false;
+  }
+
+  static const _askedKey = 'notification_permission_asked';
+
+  @visibleForTesting
+  Future<bool> Function()? permissionRequest;
+
+  /// Asks for the notification permission once per install. A refusal is
+  /// remembered; Settings shows the blocked state instead of asking again (#42).
+  Future<void> requestPermissionOnce() async {
+    const storage = FlutterSecureStorage();
+    try {
+      if (await storage.read(key: _askedKey) != null) return;
+      await storage.write(key: _askedKey, value: '1');
+      await (permissionRequest ?? requestPermissions)();
+    } catch (e) {
+      AppLogger.w('Notification permission request failed', error: e, tag: 'Notifications');
+    }
+  }
+
+  /// Whether Android currently lets this app post. Unknown counts as allowed.
+  Future<bool> areAllowed() async {
+    try {
+      return await _localNotificationsPlugin
+              .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+              ?.areNotificationsEnabled() ??
+          true;
+    } catch (e) {
+      AppLogger.w('Could not read the notification permission', error: e, tag: 'Notifications');
+      return true;
+    }
   }
 
   /// Show an immediate notification for budget limit reached
@@ -242,7 +277,8 @@ class NotificationService {
   }
 
   /// Schedule a daily reminder at a custom hour and minute
-  Future<void> scheduleDailyReminder(int hour, int minute) async {
+  /// Returns false, and logs why, when Android did not accept the schedule.
+  Future<bool> scheduleDailyReminder(int hour, int minute) async {
     try {
       // Cancel existing reminder first to prevent duplicates
       await cancelDailyReminder();
@@ -272,8 +308,10 @@ class NotificationService {
             UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: DateTimeComponents.time, // Matches time daily
       );
+      return true;
     } catch (e, stack) {
-      print('[NotificationService] scheduleDailyReminder error: $e\n$stack');
+      AppLogger.e('Could not schedule the daily reminder', error: e, stackTrace: stack, tag: 'Notifications');
+      return false;
     }
   }
 
