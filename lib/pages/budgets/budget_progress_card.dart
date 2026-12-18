@@ -247,7 +247,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                           const SizedBox(width: 4),
                           InkWell(
                             onTap: () {
-                              showDialog(
+                              showDialog<void>(
                                 context: context,
                                 builder: (context) => AlertDialog(
                                   title: const Text('3-Month Rolling Average'),

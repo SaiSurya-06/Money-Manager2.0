@@ -430,7 +430,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       }
 
       final List<CategorySpending> categoryData = [];
-      final sortedExpense = expenseAgg.entries.toList()..sort((a, b) => b.value['total'].compareTo(a.value['total']));
+      final sortedExpense = expenseAgg.entries.toList()..sort((a, b) => (b.value['total'] as num).compareTo(a.value['total'] as num));
       for (var entry in sortedExpense) {
         final double amount = entry.value['total'] as double;
         final double pct = totalExpenseSum > 0 ? (amount / totalExpenseSum) * 100 : 0.0;
@@ -443,7 +443,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       }
 
       final List<CategorySpending> incomeCategoryData = [];
-      final sortedIncome = incomeAgg.entries.toList()..sort((a, b) => b.value['total'].compareTo(a.value['total']));
+      final sortedIncome = incomeAgg.entries.toList()..sort((a, b) => (b.value['total'] as num).compareTo(a.value['total'] as num));
       for (var entry in sortedIncome) {
         final double amount = entry.value['total'] as double;
         final double pct = totalIncomeSum > 0 ? (amount / totalIncomeSum) * 100 : 0.0;
@@ -456,7 +456,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       }
 
       final List<CategorySpending> personCategoryData = [];
-      final sortedPersonExpense = personExpenseAgg.entries.toList()..sort((a, b) => b.value['total'].compareTo(a.value['total']));
+      final sortedPersonExpense = personExpenseAgg.entries.toList()..sort((a, b) => (b.value['total'] as num).compareTo(a.value['total'] as num));
       for (var entry in sortedPersonExpense) {
         final double amount = entry.value['total'] as double;
         final double pct = totalPersonExpenseSum > 0 ? (amount / totalPersonExpenseSum) * 100 : 0.0;
@@ -469,7 +469,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       }
 
       final List<CategorySpending> personIncomeCategoryData = [];
-      final sortedPersonIncome = personIncomeAgg.entries.toList()..sort((a, b) => b.value['total'].compareTo(a.value['total']));
+      final sortedPersonIncome = personIncomeAgg.entries.toList()..sort((a, b) => (b.value['total'] as num).compareTo(a.value['total'] as num));
       for (var entry in sortedPersonIncome) {
         final double amount = entry.value['total'] as double;
         final double pct = totalPersonIncomeSum > 0 ? (amount / totalPersonIncomeSum) * 100 : 0.0;

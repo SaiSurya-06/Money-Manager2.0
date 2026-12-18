@@ -40,7 +40,7 @@ class _AccountTransactionsPageState
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

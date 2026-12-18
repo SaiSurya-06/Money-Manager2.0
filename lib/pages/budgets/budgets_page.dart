@@ -50,7 +50,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
       'July', 'August', 'September', 'October', 'November', 'December'
     ];
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       shape: const RoundedRectangleBorder(
@@ -781,11 +781,11 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
     return GlassmorphismCard(
       child: ListTile(
         leading: const Icon(Icons.lightbulb_outline, color: Colors.amberAccent),
-        title: Text(insight.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        title: Text(insight.title as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4.0),
           child: Text(
-            insight.description,
+            insight.description as String,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: Colors.grey),

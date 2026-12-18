@@ -25,7 +25,7 @@ class SavingsGoalsPage extends ConsumerStatefulWidget {
 
 class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
   void _openAddGoalSheet([SavingsGoal? goal]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -43,7 +43,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     int? selectedAccountId = accounts.first.id;
     final TextEditingController amountController = TextEditingController();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => Consumer(
@@ -135,7 +135,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     int? selectedAccountId = accounts.first.id;
     final TextEditingController amountController = TextEditingController();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => Consumer(

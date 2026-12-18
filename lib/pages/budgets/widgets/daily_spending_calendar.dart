@@ -506,7 +506,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     Map<int?, String> categoryMap,
   ) {
     if (widget.dashboard) setState(() => _selectedDate = day.date);
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: false,

@@ -55,7 +55,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         (c.type == 'both' || c.type == 'person' || selectedTypes.every((t) => t == c.type))).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
@@ -100,7 +100,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }
 
   void _showBulkDeleteConfirm(BuildContext context) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Selected Transactions'),
@@ -189,7 +189,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     _openTransactionFormWithTemplate(context, tmpl, isAccountMissing || isAccountArchived);
                   },
                   onLongPress: () {
-                    showDialog(
+                    showDialog<void>(
                       context: context,
                       builder: (context) => AlertDialog(
                         title: const Text('Delete Template'),
@@ -545,7 +545,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -554,7 +554,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }
 
   void _openTransactionFormWithTemplate(BuildContext context, TransactionTemplate tmpl, bool isAccountUnavailable) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1030,7 +1030,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             backgroundColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
                           ),
                           onPressed: () {
-                            showModalBottomSheet(
+                            showModalBottomSheet<void>(
                               context: context,
                               isScrollControlled: true,
                               backgroundColor: Colors.transparent,
@@ -1282,7 +1282,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
   void _showMultiAccountFilterModal(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: isDark ? AppColors.insetDark : Colors.white,
       shape: const RoundedRectangleBorder(
@@ -1526,7 +1526,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final parentCategories = categories.where((c) => c.parentId == null).toList();
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -2150,7 +2150,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                         IconButton(
                           icon: const Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
                           onPressed: () {
-                            final Map<String, dynamic> filters = jsonDecode(preset['filters_json'] as String);
+                            final filters = jsonDecode(preset['filters_json'] as String) as Map<String, dynamic>;
                             ref.read(transactionsProvider.notifier).applyPreset(filters);
                             ToastNotification.show(context, 'Preset "${preset['name']}" applied.');
                             Navigator.pop(context);

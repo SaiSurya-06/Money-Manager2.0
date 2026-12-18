@@ -112,7 +112,7 @@ class _Picker extends FilePicker {
     String? initialDirectory,
     FileType type = FileType.any,
     List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileLoading,
+    void Function(FilePickerStatus)? onFileLoading,
     bool allowCompression = true,
     int compressionQuality = 30,
     bool allowMultiple = false,

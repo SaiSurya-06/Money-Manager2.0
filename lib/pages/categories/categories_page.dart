@@ -19,7 +19,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
   bool _showArchived = false;
 
   void _openCategoryForm(BuildContext context, [Category? category]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

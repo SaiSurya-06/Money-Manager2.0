@@ -949,7 +949,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           }
         }
         if (!success && attempts < 3) {
-          await Future.delayed(Duration(seconds: attempts * 2));
+          await Future<void>.delayed(Duration(seconds: attempts * 2));
         }
       }
 
@@ -1016,7 +1016,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         // Retry transient failures without exposing URLs or response data.
       }
       if (!success && attempts < 3) {
-        await Future.delayed(Duration(seconds: attempts * 2));
+        await Future<void>.delayed(Duration(seconds: attempts * 2));
       }
     }
 

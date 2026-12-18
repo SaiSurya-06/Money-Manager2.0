@@ -98,7 +98,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showCurrencyPickerDialog(BuildContext context, String currentCurrency) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return _CurrencyPickerDialog(
@@ -142,7 +142,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showPinVerificationDialog() {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) {
@@ -161,7 +161,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _addProfile() {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => _PinVerificationDialog(
@@ -244,7 +244,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showPinVerificationForUninstallWipe() {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) {
@@ -431,7 +431,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   // --- Backup & Restore Sheet Helpers ---
 
   Future<void> _showBackupOptionsSheet(BuildContext context) async {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -585,7 +585,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _showRestoreOptionsSheet(BuildContext context) async {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -1119,7 +1119,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           );
                         } else {
                           if (mounted) {
-                            showDialog(
+                            showDialog<void>(
                               context: context,
                               builder: (BuildContext ctx) {
                                 return AlertDialog(

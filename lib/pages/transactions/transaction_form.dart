@@ -1303,7 +1303,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             Expanded(
                               flex: 2,
                               child: TextFormField(
-                                initialValue: split['amount'] > 0 ? split['amount'].toString() : '',
+                                initialValue: (split['amount'] as num) > 0 ? split['amount'].toString() : '',
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 decoration: const InputDecoration(labelText: 'Amount', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                                 validator: (v) => (v == null || v.isEmpty) ? 'Required' : InputRules.amountError(v) == null ? null : 'Invalid',
@@ -1674,7 +1674,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       '8E24AA', // Purple
     ];
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return StatefulBuilder(
@@ -1825,7 +1825,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -1883,7 +1883,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -1947,7 +1947,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
     final types = ['Bank', 'Credit Card', 'Cash', 'Investment', 'Other'];
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return StatefulBuilder(

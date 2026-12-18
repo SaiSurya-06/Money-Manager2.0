@@ -680,7 +680,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
   void applyPreset(Map<String, dynamic> filters) {
     List<int> accountIds = [];
     if (filters['filterAccountIds'] != null) {
-      accountIds = List<int>.from(filters['filterAccountIds']);
+      accountIds = List<int>.from(filters['filterAccountIds'] as List);
     } else if (filters['filterAccountId'] != null) {
       accountIds = [filters['filterAccountId'] as int];
     }
@@ -693,7 +693,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       filterSubcategoryId: filters['filterSubcategoryId'] as int?,
       minAmount: (filters['minAmount'] as num?)?.toDouble(),
       maxAmount: (filters['maxAmount'] as num?)?.toDouble(),
-      selectedTags: List<String>.from(filters['selectedTags'] ?? []),
+      selectedTags: List<String>.from(filters['selectedTags'] as List? ?? []),
       clearType: filters['filterType'] == null,
       clearAccount: accountIds.isEmpty,
       clearCategory: filters['filterCategoryId'] == null,

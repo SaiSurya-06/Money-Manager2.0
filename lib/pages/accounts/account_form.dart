@@ -361,8 +361,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     firstDate: DateTime(1900),
                     lastDate: DateTime(2200),
                   );
-                  if (mounted && date != null)
+                  if (mounted && date != null) {
                     setState(() => _initialDue = billingDate(date));
+                  }
                 },
               ),
           ],
@@ -546,8 +547,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   prefixIcon: Icon(Icons.edit_outlined),
                 ),
                 validator: (val) {
-                  if (val == null || val.trim().isEmpty)
+                  if (val == null || val.trim().isEmpty) {
                     return 'Please enter an account name';
+                  }
                   return null;
                 },
               ),
@@ -565,10 +567,12 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                 ),
                 validator: (val) {
-                  if (val == null || val.isEmpty)
+                  if (val == null || val.isEmpty) {
                     return 'Please enter a balance';
-                  if (double.tryParse(val)?.isFinite != true)
+                  }
+                  if (double.tryParse(val)?.isFinite != true) {
                     return 'Please enter a valid number';
+                  }
                   return null;
                 },
               ),
@@ -584,11 +588,13 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     prefixIcon: Icon(Icons.credit_score_outlined),
                   ),
                   validator: (val) {
-                    if (val == null || val.isEmpty)
+                    if (val == null || val.isEmpty) {
                       return 'Please enter a credit limit';
+                    }
                     if (double.tryParse(val)?.isFinite != true ||
-                        double.parse(val) <= 0)
+                        double.parse(val) <= 0) {
                       return 'Please enter a valid limit';
+                    }
                     return null;
                   },
                 ),

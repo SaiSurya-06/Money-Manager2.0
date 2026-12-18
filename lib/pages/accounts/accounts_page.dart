@@ -24,7 +24,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
   bool _showArchived = false;
 
   void _openAccountForm(BuildContext context, [Account? account]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -481,7 +481,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(
+                                MaterialPageRoute<void>(
                                   builder: (context) => AccountTransactionsPage(account: account),
                                 ),
                               );

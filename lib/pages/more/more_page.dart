@@ -123,7 +123,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('categories');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const CategoriesPage()),
+            MaterialPageRoute<void>(builder: (context) => const CategoriesPage()),
           );
         },
       ),
@@ -137,7 +137,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('savings-goals');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const SavingsGoalsPage()),
+            MaterialPageRoute<void>(builder: (context) => const SavingsGoalsPage()),
           );
         },
       ),
@@ -151,7 +151,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('debt-tracker');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const DebtsPage()),
+            MaterialPageRoute<void>(builder: (context) => const DebtsPage()),
           );
         },
       ),

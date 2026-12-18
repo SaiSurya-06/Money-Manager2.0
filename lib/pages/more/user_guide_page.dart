@@ -56,10 +56,10 @@ class _UserGuidePageState extends State<UserGuidePage> {
   Future<void> _loadGuideData() async {
     try {
       final jsonString = await rootBundle.loadString('assets/user_guide.json');
-      final List<dynamic> jsonList = jsonDecode(jsonString);
+      final List<dynamic> jsonList = jsonDecode(jsonString) as List<dynamic>;
       setState(() {
         _guideItems = jsonList.map((item) {
-          final map = Map<String, dynamic>.from(item);
+          final map = Map<String, dynamic>.from(item as Map);
           // Parse hex color string to Color
           final colorHex = map['color'] as String;
           map['color'] = Color(int.parse(colorHex));
@@ -124,8 +124,8 @@ class _UserGuidePageState extends State<UserGuidePage> {
     // Filter items based on category and search query
     final filteredItems = _guideItems.where((item) {
       final matchesCategory = _selectedCategory == 'All' || item['category'] == _selectedCategory;
-      final matchesSearch = item['title'].toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          item['summary'].toLowerCase().contains(_searchQuery.toLowerCase()) ||
+      final matchesSearch = (item['title'] as String).toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          (item['summary'] as String).toLowerCase().contains(_searchQuery.toLowerCase()) ||
           (item['steps'] as List<dynamic>).any((step) => (step as String).toLowerCase().contains(_searchQuery.toLowerCase()));
       return matchesCategory && matchesSearch;
     }).toList();
@@ -369,17 +369,17 @@ class _UserGuidePageState extends State<UserGuidePage> {
                                                           if (routeStr == 'savings-goals') {
                                                             Navigator.push(
                                                               context,
-                                                              MaterialPageRoute(builder: (context) => const SavingsGoalsPage()),
+                                                              MaterialPageRoute<void>(builder: (context) => const SavingsGoalsPage()),
                                                             );
                                                           } else if (routeStr == 'categories') {
                                                             Navigator.push(
                                                               context,
-                                                              MaterialPageRoute(builder: (context) => const CategoriesPage()),
+                                                              MaterialPageRoute<void>(builder: (context) => const CategoriesPage()),
                                                             );
                                                           } else if (routeStr == 'debt-tracker') {
                                                             Navigator.push(
                                                               context,
-                                                              MaterialPageRoute(builder: (context) => const DebtsPage()),
+                                                              MaterialPageRoute<void>(builder: (context) => const DebtsPage()),
                                                             );
                                                           }
                                                         }

@@ -238,7 +238,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
   }
 
   void _showExplainabilityDialog(BuildContext context, FinancialInsight insight) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),

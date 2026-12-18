@@ -339,7 +339,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                   const Center(child: Text('No budgets configured for this month.', style: TextStyle(color: Colors.grey, fontSize: 12)))
                 else
                   ..._selectedReport!.budgetDetails.map((b) {
-                    final isOver = b['spent'] > b['limit'];
+                    final isOver = (b['spent'] as num) > (b['limit'] as num);
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4.0),
                       child: Row(

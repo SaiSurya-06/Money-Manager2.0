@@ -83,7 +83,9 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
         if (related) {
           if (tx.type == 'income') {
             monthIncome += tx.amount;
-          } else if (tx.type == 'expense') monthExpenses += tx.amount;
+          } else if (tx.type == 'expense') {
+            monthExpenses += tx.amount;
+          }
         }
       }
 

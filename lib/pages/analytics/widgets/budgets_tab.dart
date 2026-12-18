@@ -178,7 +178,7 @@ class BudgetsTab extends ConsumerWidget {
                                 Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${CurrencyFormatter.format(item['prev'], currency)} → ${CurrencyFormatter.format(item['current'], currency)}',
+                                  '${CurrencyFormatter.format(item['prev'] as double, currency)} → ${CurrencyFormatter.format(item['current'] as double, currency)}',
                                   style: const TextStyle(fontSize: 10, color: Colors.grey),
                                 ),
                               ],

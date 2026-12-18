@@ -21,7 +21,7 @@ class DebtsPage extends ConsumerStatefulWidget {
 
 class _DebtsPageState extends ConsumerState<DebtsPage> {
   void _openAddDebtSheet([DebtLoan? debt]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -41,7 +41,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
     int? selectedAccountId = accounts.first.id;
     final TextEditingController amountController = TextEditingController();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => Consumer(
