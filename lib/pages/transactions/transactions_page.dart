@@ -231,15 +231,20 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: typeColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                tmpl.type.toUpperCase(),
-                                style: TextStyle(color: typeColor, fontSize: 10, fontWeight: FontWeight.bold),
+                            // Flexible: with large text or a wide font the badge shrinks instead of overflowing the card.
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: typeColor.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  tmpl.type.toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: typeColor, fontSize: 10, fontWeight: FontWeight.bold),
+                                ),
                               ),
                             ),
                             InkWell(

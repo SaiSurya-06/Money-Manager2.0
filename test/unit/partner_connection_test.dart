@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:money_manager/core/utils/share_code_encoder.dart';
 import 'package:money_manager/providers/partner_sync_provider.dart';
 
-/// Partner connection set-up and tear-down. These paths run before any network
-/// request: the app only talks to HTTPS Web App URLs, so a plain http URL is
-/// refused locally and no request is made.
+/// Partner connection set-up and tear-down through the real provider. The server is
+/// played by an in-memory HTTP client, so no request leaves the test; a plain http
+/// URL is refused before any request is made.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -50,6 +52,127 @@ void main() {
     container.dispose();
     messenger.setMockMethodCallHandler(paths, null);
     await dir.delete(recursive: true);
+  });
+
+  // The self-hosted server as the app sees it: one capability answer and one snapshot answer.
+  const secureUrl = 'https://sync.example.test/exec';
+  const room24 = 'Ab12Cd34Ef56Gh78Ij90Kl12';
+  var capabilityStatus = 200;
+  var capabilityBody = 'ok:snapshot-v3';
+  var capabilityType = 'text/plain; charset=utf-8';
+  var snapshotReply = <String, Object?>{'status': 'missing'};
+  late List<Uri> requested;
+
+  Future<T> onServer<T>(Future<T> Function() body) => http.runWithClient(
+        body,
+        () => MockClient((request) async {
+          requested.add(request.url);
+          return switch (request.url.queryParameters['action']) {
+            'test' => http.Response(capabilityBody, capabilityStatus, headers: {'content-type': capabilityType}),
+            'snapshot_v3' => http.Response(jsonEncode(snapshotReply), 200,
+                headers: {'content-type': 'application/json'}),
+            _ => http.Response('', 404),
+          };
+        }),
+      );
+
+  setUp(() {
+    capabilityStatus = 200;
+    capabilityBody = 'ok:snapshot-v3';
+    capabilityType = 'text/plain; charset=utf-8';
+    snapshotReply = <String, Object?>{'status': 'missing'};
+    requested = [];
+  });
+
+  group('connection test against a server', () {
+    test('accepts a server that speaks the current protocol', () async {
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isTrue);
+
+      expect(current().errorMessage, isNull);
+      expect(requested.single.queryParameters, {'action': 'test', 'client': '3'});
+    });
+
+    test('accepts an older server that only answers ok', () async {
+      capabilityBody = 'ok';
+
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isTrue);
+    });
+
+    test('refuses an answer it does not recognise', () async {
+      capabilityBody = 'hello';
+
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isFalse);
+      expect(current().errorMessage, startsWith('Connection check'));
+      expect(current().errorMessage, contains('Update the sync server'));
+    });
+
+    test('says so when the server is down, missing or answers with a web page', () async {
+      capabilityStatus = 503;
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isFalse);
+      expect(current().errorMessage, contains('HTTP 503'));
+
+      capabilityStatus = 404;
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isFalse);
+      expect(current().errorMessage, contains('address was not found'));
+
+      capabilityStatus = 200;
+      capabilityType = 'text/html';
+      capabilityBody = '<html></html>';
+      expect(await onServer(() => notifier().testConnection(secureUrl)), isFalse);
+      expect(current().errorMessage, contains('web page'));
+    });
+  });
+
+  group('joining a room on a server', () {
+    test('keeps the room and its secret when the host has not uploaded yet', () async {
+      snapshotReply = <String, Object?>{'status': 'missing'};
+
+      final joined = await onServer(() => notifier().joinWithInviteCode(invite(inviteUrl: secureUrl, inviteRoom: room24)));
+
+      expect(joined, isFalse, reason: 'there is nothing to download yet');
+      expect(current().isConnected, isTrue, reason: 'the room stays attached so Sync can retry');
+      expect(current().roomCode, room24);
+      expect(current().mySlot, 'B');
+      expect(current().isSyncing, isFalse);
+      expect(current().errorMessage, contains('host snapshot is unavailable'));
+      expect(File('${dir.path}/partner_sync_state.json').existsSync(), isTrue);
+      expect(await const FlutterSecureStorage().read(key: 'partner-room-$room24'), contains('synthetic-secret'));
+    });
+
+    test('reports a refused room without exposing server details', () async {
+      snapshotReply = <String, Object?>{'status': 'denied'};
+
+      final joined = await onServer(() => notifier().joinWithInviteCode(invite(inviteUrl: secureUrl, inviteRoom: room24)));
+
+      expect(joined, isFalse);
+      expect(current().errorMessage, contains('Room authorization failed'));
+      expect(current().errorMessage, isNot(contains(secureUrl)));
+      expect(current().isSyncing, isFalse);
+    });
+
+    test('a server that is not current stops the join before anything is stored', () async {
+      capabilityBody = 'hello';
+
+      final joined = await onServer(() => notifier().joinWithInviteCode(invite(inviteUrl: secureUrl, inviteRoom: room24)));
+
+      expect(joined, isFalse);
+      expect(current().isConnected, isFalse);
+      expect(current().errorMessage, 'Could not connect to the host sync server.');
+      expect(File('${dir.path}/partner_sync_state.json').existsSync(), isFalse);
+      expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    });
+
+    test('a second join is ignored while connected', () async {
+      snapshotReply = <String, Object?>{'status': 'missing'};
+      await onServer(() => notifier().joinWithInviteCode(invite(inviteUrl: secureUrl, inviteRoom: room24)));
+      requested.clear();
+
+      final again = await onServer(() => notifier().joinWithInviteCode(invite(inviteUrl: secureUrl, inviteRoom: room24)));
+
+      expect(again, isFalse);
+      expect(requested, isEmpty);
+      expect(current().roomCode, room24);
+    });
   });
 
   group('connection test', () {
@@ -100,7 +223,7 @@ void main() {
     });
 
     test('does not join when the host script cannot be verified', () async {
-      await expectRejected(invite(), 'Could not connect to the host spreadsheet script.');
+      await expectRejected(invite(), 'Could not connect to the host sync server.');
       expect(await const FlutterSecureStorage().readAll(), isEmpty, reason: 'no secret is stored');
     });
   });

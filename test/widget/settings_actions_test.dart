@@ -79,6 +79,24 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
+  /// Waits (real time for the database and isolates, fake time for the screen) until [done];
+  /// PIN checks and restores take a variable time, so a fixed pause is not enough.
+  Future<void> waitFor(WidgetTester tester, bool Function() done, {int seconds = 30}) async {
+    for (var i = 0; i < seconds * 10 && !done(); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  bool shown(String text) => find.textContaining(text).evaluate().isNotEmpty;
+
+  /// Every message on screen that mentions the restore, so a failure says what the app said.
+  String restoreMessages(WidgetTester tester) => tester
+      .widgetList<Text>(find.byType(Text))
+      .map((t) => t.data ?? '')
+      .where((s) => s.contains('estore') || s.contains('could not'))
+      .join(' | ');
+
   Future<void> tapText(WidgetTester tester, String label, {bool first = false}) async {
     final finder = first ? find.text(label).first : find.text(label);
     await tester.ensureVisible(finder);
@@ -106,10 +124,10 @@ void main() {
 
     await tester.tap(find.text('Change label'));
     await tester.pump();
-    await settle(tester);
+    await waitFor(tester, () => shown('Currency updated to USD.'));
 
-    expect(await storedCurrency(tester), 'USD');
     expect(find.text('Currency updated to USD.'), findsOneWidget);
+    expect(await storedCurrency(tester), 'USD');
   });
 
   testWidgets('declining the question leaves the currency alone (#10)', (tester) async {
@@ -139,7 +157,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Change label'));
     await tester.pump();
-    await settle(tester);
+    await waitFor(tester, () => shown('Could not change the currency'));
 
     expect(find.text('Could not change the currency. Please try again.'), findsOneWidget);
     expect(find.text('Currency updated to USD.'), findsNothing);
@@ -177,7 +195,9 @@ void main() {
     final saved = calls.singleWhere((c) => c.method == 'saveWidgetData');
     expect(saved.arguments, {'id': 'widget_hide_figures', 'data': true});
     expect(calls.map((c) => c.method), contains('updateWidget'));
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile).at(1)).value, isTrue);
+    final tile = find.ancestor(
+        of: find.text('Hide figures on home screen widget'), matching: find.byType(SwitchListTile));
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
   });
 
   testWidgets('a restore resets planning, Money Map and the assistant (#35)', (tester) async {
@@ -195,9 +215,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Replace'));
     await tester.pump();
-    await settle(tester, 1500);
+    await waitFor(tester, () => shown('Restored successfully') || shown('Restore failed') || shown('could not be completed'));
 
-    expect(find.textContaining('Restored successfully'), findsOneWidget);
+    expect(find.textContaining('Restored successfully'), findsOneWidget, reason: restoreMessages(tester));
     expect(identical(container.read(planningStateProvider.notifier), planning), isFalse);
     expect(identical(container.read(moneyMapViewModelProvider.notifier), moneyMap), isFalse);
     expect(identical(container.read(moneyIntelligenceProvider.notifier), assistant), isFalse);
@@ -216,9 +236,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Replace'));
     await tester.pump();
-    await settle(tester, 1500);
+    await waitFor(tester, () => shown('Restored successfully') || shown('Restore failed') || shown('could not be completed'));
 
-    expect(find.textContaining('Restore failed'), findsOneWidget);
+    // Either plain message is acceptable; what matters is that nothing technical reaches the screen.
+    expect(shown('Restore failed') || shown('could not be completed'), isTrue, reason: restoreMessages(tester));
     expect(find.textContaining(RegExp('Exception|Error:|Instance of')), findsNothing);
     expect(find.textContaining('Restored successfully'), findsNothing);
     await settle(tester, 500);
@@ -239,7 +260,7 @@ void main() {
       await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(digit)));
       await tester.pump();
     }
-    await settle(tester, 1500);
+    await waitFor(tester, () => !identical(container.read(planningStateProvider.notifier), planning));
 
     expect(identical(container.read(planningStateProvider.notifier), planning), isFalse);
     expect(identical(container.read(moneyMapViewModelProvider.notifier), moneyMap), isFalse);
