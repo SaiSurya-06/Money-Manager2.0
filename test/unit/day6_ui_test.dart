@@ -9,7 +9,7 @@ import 'package:money_manager/pages/dashboard/widgets/combined_credit_card_sheet
 
 /// Day 6 charts, calendar and credit card view (#51 #65 #105 #106) on disposable INR rows.
 Transaction _tx(int id, DateTime date, double amount,
-        {String type = 'expense', int account = 1, int? to}) =>
+        {String type = 'expense', int account = 1, int? to, String? note}) =>
     Transaction(
       id: id,
       accountId: account,
@@ -18,6 +18,7 @@ Transaction _tx(int id, DateTime date, double amount,
       amount: amount,
       type: type,
       date: date,
+      note: note,
       transferToAccountId: to,
       isPrivate: false,
       createdAt: DateTime(2026, 1, 1),
@@ -25,14 +26,25 @@ Transaction _tx(int id, DateTime date, double amount,
 
 void main() {
   group('#51 credit card view', () {
-    final payment = _tx(1, DateTime(2026, 12, 5), 5000, type: 'transfer', account: 2, to: 7);
+    // The app saves a card payment as an expense with the card as its destination (No. 43).
+    final payment = _tx(1, DateTime(2026, 12, 5), 5000, account: 2, to: 7);
+    final noteOnlyPayment = _tx(4, DateTime(2026, 12, 5), 800, account: 2,
+        note: 'Credit Card Payment to target account ID: 7 (Card). Dec');
     final purchase = _tx(2, DateTime(2026, 12, 6), 1200, account: 7);
     final other = _tx(3, DateTime(2026, 12, 7), 300, account: 2);
 
     test('a selected card lists its purchases and the payments made into it', () {
       expect(cardSheetShowsTransaction(payment, 7), isTrue);
+      expect(cardSheetShowsTransaction(noteOnlyPayment, 7), isTrue);
       expect(cardSheetShowsTransaction(purchase, 7), isTrue);
       expect(cardSheetShowsTransaction(other, 7), isFalse);
+    });
+
+    test('the month list holds purchases and payments into the cards, once each', () {
+      final rows = cardSheetMonthRows(
+          [payment, noteOnlyPayment, purchase, other], {7}, DateTime(2026, 12, 1), null);
+      expect(rows.map((t) => t.id), unorderedEquals([1, 4, 2]));
+      expect(cardSheetMonthRows([payment], {7}, DateTime(2026, 11, 1), null), isEmpty);
     });
 
     test('with no card selected every row stays', () {
