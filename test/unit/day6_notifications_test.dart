@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/notifications/notification_service.dart';
-import 'package:timezone/data/latest.dart' as tz;
+import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 /// Day 6 (#87 #112 #113 #114). Delivery after a real zone change is checked on a device.
@@ -42,6 +42,17 @@ void main() {
   });
 
   group('#112 local time', () {
+    test('an older zone name from Android is still understood', () {
+      final calcutta = NotificationService.zoneFor('Asia/Calcutta', const Duration(hours: 5, minutes: 30));
+      expect(tz.TZDateTime.now(calcutta).timeZoneOffset, const Duration(hours: 5, minutes: 30));
+    });
+
+    test('an unknown zone name falls back to a zone with the same offset', () {
+      final zone = NotificationService.zoneFor('Mars/Olympus', const Duration(hours: 5, minutes: 30));
+      expect(tz.TZDateTime.now(zone).timeZoneOffset, const Duration(hours: 5, minutes: 30));
+      expect(NotificationService.zoneFor(null, Duration.zero).name.isNotEmpty, isTrue);
+    });
+
     test('a daily reminder keeps its wall time across a daylight saving change', () {
       final newYork = tz.getLocation('America/New_York');
       // The US clocks went forward on 8 March 2026.

@@ -4,7 +4,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../utils/app_logger.dart';
-import 'package:timezone/data/latest.dart' as tz;
+// All names, because Android reports older ones such as Asia/Calcutta.
+import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
@@ -30,11 +31,25 @@ class NotificationService {
   /// local wall time across daylight saving and zone changes (#112).
   Future<void> _useDeviceZone() async {
     try {
-      final name = await zoneName();
-      if (name != null) tz.setLocalLocation(tz.getLocation(name));
+      tz.setLocalLocation(zoneFor(await zoneName(), DateTime.now().timeZoneOffset));
     } catch (e) {
       AppLogger.w('Could not read the device time zone; reminders use UTC', error: e, tag: 'Notifications');
     }
+  }
+
+  /// The zone called [name], or when the database does not know the name, any
+  /// zone with the device's current UTC [offset], so wall times stay close.
+  @visibleForTesting
+  static tz.Location zoneFor(String? name, Duration offset) {
+    if (name != null) {
+      try {
+        return tz.getLocation(name);
+      } catch (_) {}
+    }
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      if (tz.TZDateTime.now(location).timeZoneOffset == offset) return location;
+    }
+    return tz.UTC;
   }
 
   /// Notification ids that stay the same between runs, unlike the built-in string hash (#113).
