@@ -1,0 +1,161 @@
+import 'package:flutter/material.dart' show DateTimeRange;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/analytics/analyzers/budget_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/cash_flow_predictor.dart';
+import 'package:money_manager/core/analytics/analyzers/expense_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/forecast_service.dart';
+import 'package:money_manager/core/analytics/analyzers/income_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/stability_analyzer.dart';
+import 'package:money_manager/core/analytics/capability.dart';
+import 'package:money_manager/core/analytics/financial_engine.dart';
+import 'package:money_manager/core/analytics/financial_snapshot.dart';
+import 'package:money_manager/core/analytics/models/spending_velocity.dart';
+import 'package:money_manager/models/account.dart';
+import 'package:money_manager/models/budget.dart';
+import 'package:money_manager/models/category.dart';
+import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
+import 'package:money_manager/providers/accounts_provider.dart';
+import 'package:money_manager/providers/analytics_provider.dart';
+import 'package:money_manager/providers/auth_provider.dart';
+import 'package:money_manager/providers/categories_provider.dart';
+import 'package:money_manager/providers/debts_provider.dart';
+import 'package:money_manager/providers/savings_goals_provider.dart';
+import 'package:money_manager/providers/transactions_provider.dart' hide DateTimeRange;
+
+import '../widget/ledger_widget_support.dart';
+
+/// Audit v2 No. 63, 93, 97: projections do not count money twice, suggestions respect their cap
+/// after rounding, and Trend Analytics follows the date range the chip shows. Fixed dates, INR.
+class _Debts extends DebtsNotifier {
+  _Debts(super.ref);
+
+  @override
+  Future<void> loadDebts() async {
+    state = DebtsState(debts: const [], isLoading: false);
+  }
+}
+
+class _Goals extends SavingsGoalsNotifier {
+  _Goals(super.ref);
+
+  @override
+  Future<void> loadGoals() async {
+    state = SavingsGoalsState(goals: const [], isLoading: false);
+  }
+}
+
+class _Analytics extends AnalyticsNotifier {
+  _Analytics(super.ref);
+
+  @override
+  void refreshAnalytics() {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final created = DateTime(2027, 1, 1);
+  final tenthOfFeb = DateTime(2027, 2, 10); // 28 days, 10 elapsed, 18 to go
+
+  Account bank(double balance) => Account(
+      id: 1, name: 'UAT_Bank', type: 'Bank', balance: balance, icon: 'x', color: '#1E88E5',
+      isShared: false, createdAt: created);
+
+  FinancialSnapshot snapshot(double balance) => FinancialSnapshot(
+        transactions: const [], categories: const [], budgets: const [], goals: const [],
+        debts: const [], accounts: [bank(balance)], selectedMonth: '2027-02', selectedDate: tenthOfFeb,
+      );
+
+  group('#93 month-end projections add only what is still to come', () {
+    test('the end balance is today\'s cash plus income still expected minus spending still expected', () async {
+      // Cash 10,000 already holds the 5,000 received and 1,000 spent so far this month.
+      final context = OrchestratorContext(snapshot(10000))
+        ..incomeAnalysis = const IncomeAnalysis(totalIncome: 5000, incomeTransactions: [], incomeBySource: {})
+        ..expenseAnalysis = const ExpenseAnalysis(
+            totalExpense: 1000, expenseTransactions: [], spendByFlowGroup: {}, spendByCategory: {})
+        ..stability = const StabilityAnalysis(
+            incomeType: 'Stable', stabilityScore: 100, baseExpectedMonthlyIncome: 5000, description: '');
+      final forecast = await ForecastService().execute(context);
+      // 1,000 over 10 days is 2,800 for 28 days, so 1,800 is still to come; no income is.
+      expect(forecast.predictedMonthEndSpend.value, closeTo(2800, 0.001));
+      expect(forecast.predictedMonthEndBalance.value, closeTo(8200, 0.001),
+          reason: 'not 12,200, which counts the 5,000 income and the spending again');
+    });
+
+    test('unspent budgets and the daily pace are not both taken off the balance', () async {
+      final context = OrchestratorContext(snapshot(10000))
+        ..velocity = const SpendingVelocity(
+            dailyBurnRate: 100, weeklyBurnRate: 700, expectedDailyPace: 100, isAheadOfPace: false,
+            paceDriftPercentage: 0, statusDescription: 'On Pace')
+        ..budget = const BudgetAnalysis(
+            totalBudgetLimits: 3000, totalSpent: 0, overallCompliance: 100, categoryStatuses: [
+          BudgetCategoryStatus(
+              categoryId: 1, categoryName: 'Food', spent: 0, limit: 3000, remaining: 3000,
+              compliancePercentage: 100, isOverspent: false),
+        ]);
+      final trend = await CashFlowPredictor().execute(context);
+      // 18 days at 100 is 1,800; the unspent budget is 3,000. The larger one applies, not 4,800.
+      expect(trend['2027-02-28'], closeTo(7000, 0.001));
+      expect(trend['2027-02-10'], 10000);
+    });
+  });
+
+  group('#97 budget suggestions', () {
+    GoalOptimizationResult suggest(double limit) => FinancialEngine.optimizeGoalSavings(
+          targetAmount: 100000, currentAmount: 0, currentSavingsRate: 0,
+          budgets: [Budget(categoryId: 1, month: '2027-02', limitAmount: limit)],
+          categories: [
+            const Category(id: 1, name: 'Entertainment', icon: 'x', color: '000000', isDefault: false, type: 'expense'),
+          ],
+          categoryMonthlySpends: const {}, monthsToReduce: 0, currencyCode: 'INR',
+        );
+
+    test('rounding never pushes a suggestion past half of the budget', () {
+      // Half of 1,010 is 505; rounding 505 to the nearest 10 would give 510.
+      final reduction = suggest(1010).suggestions.single.reductionAmount;
+      expect(reduction, lessThanOrEqualTo(505));
+      expect(reduction, 500);
+    });
+
+    test('a budget of any size gets a readable step, not a fixed 50', () {
+      final small = suggest(60).suggestions.single.reductionAmount;
+      expect(small, lessThanOrEqualTo(30));
+      final large = suggest(100000).suggestions.single.reductionAmount;
+      expect(large % 1000, 0, reason: 'a step that fits a budget of a lakh');
+      expect(large, lessThanOrEqualTo(50000));
+    });
+  });
+
+  group('#63 the date range the chip shows is the range that is applied', () {
+    test('filtered transactions follow the shared range and clear with it', () {
+      final rows = [
+        testExpense(1, 'January row', date: DateTime(2027, 1, 15), amount: 100),
+        testExpense(2, 'February row', date: DateTime(2027, 2, 15), amount: 200),
+      ];
+      final container = ProviderContainer(overrides: [
+        accountsProvider.overrideWith((_) => TestAccounts([testBank()])),
+        categoriesProvider.overrideWith((ref) => TestCategories(ref, [testFood])),
+        authProvider.overrideWith((_) => TestAuth()),
+        transactionsProvider.overrideWith((ref) => TestTransactions(ref, rows)),
+        debtsProvider.overrideWith((ref) => _Debts(ref)),
+        savingsGoalsProvider.overrideWith((ref) => _Goals(ref)),
+        analyticsProvider.overrideWith((ref) => _Analytics(ref)),
+        currentMonthBudgetsProvider
+            .overrideWith((ref) async => (budgets: <Budget>[], limitMinor: 0)),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      List<String> titles() =>
+          container.read(derivedAnalyticsProvider).filteredTransactions.map((t) => t.title).toList();
+
+      expect(titles(), ['January row', 'February row']);
+      container.read(analyticsDateRangeProvider.notifier).state =
+          DateTimeRange(start: DateTime(2027, 1, 1), end: DateTime(2027, 1, 31));
+      expect(titles(), ['January row'], reason: 'the applied filter');
+      expect(container.read(analyticsDateRangeProvider)!.end, DateTime(2027, 1, 31),
+          reason: 'what the chip reads');
+      container.read(analyticsDateRangeProvider.notifier).state = null;
+      expect(titles(), ['January row', 'February row']);
+    });
+  });
+}
