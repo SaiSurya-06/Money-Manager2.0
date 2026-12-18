@@ -157,26 +157,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> _scheduleReminderIfEnabled(UserProfile? profile) async {
-    if (profile != null && profile.reminderEnabled) {
-      try {
-        final timeParts = profile.reminderTime.split(':');
-        if (timeParts.length == 2) {
-          final hour = int.parse(timeParts[0]);
-          final minute = int.parse(timeParts[1]);
-          await NotificationService.instance.initialize();
-          await NotificationService.instance.requestPermissionOnce();
-          await NotificationService.instance.scheduleDailyReminder(hour, minute);
-        }
-      } catch (e) {
-        AppLogger.w('Failed to schedule daily reminder', error: e, tag: 'AuthProvider');
-      }
-    } else {
-      try {
-        await NotificationService.instance.initialize();
-        await NotificationService.instance.cancelDailyReminder();
-      } catch (e) {
-        AppLogger.w('Failed to cancel daily reminder', error: e, tag: 'AuthProvider');
-      }
+    try {
+      await NotificationService.instance.applyReminderSettings(
+        hasProfile: profile != null,
+        reminderEnabled: profile?.reminderEnabled ?? false,
+        reminderTime: profile?.reminderTime ?? '',
+      );
+    } catch (e) {
+      AppLogger.w('Failed to apply the daily reminder setting', error: e, tag: 'AuthProvider');
     }
   }
 

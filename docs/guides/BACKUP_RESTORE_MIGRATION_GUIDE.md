@@ -2,7 +2,7 @@
 
 ## Current SQLite export
 
-In Settings, select **SQLite Database (.db)**, then **Save File**, **Share File** or **Google Drive**. The app validates a consistent snapshot before it is handed to your selected destination. Save File uses the Android system picker. The exported database is unencrypted. Keep it in private storage and confirm it can be restored before an Android signing migration. See the [export and restore report](../reports/migration/DATABASE_EXPORT_RESTORE_REPORT.md).
+In Settings, select **SQLite Database (.db)**, then **Save File**, **Share File** or **Google Drive**. The app validates a consistent snapshot (a read-only copy that includes committed write-ahead-log data and passes `quick_check` and `foreign_key_check`) before it is handed to your selected destination. Save File uses the Android system picker. The exported database is unencrypted. Keep it in private storage and confirm it can be restored before an Android signing migration. See the [export and restore report](../reports/migration/DATABASE_EXPORT_RESTORE_REPORT.md).
 
 
 ## 1. Executive Summary & Root Cause Analysis
@@ -22,60 +22,31 @@ When users exported a database backup from an existing Money Manager installatio
 
 ---
 
-## 2. The 5-Step Staged Restoration Pipeline
+## 2. The staged SQLite restore (`BackupService.restoreFromFile`)
 
-To permanently resolve these defects, Feature F08 introduces a non-negotiable 5-step staged restoration pipeline in `BackupService`:
+A SQLite (`.db`) restore never touches the active ledger until a migrated, checked copy is ready:
 
 ```mermaid
 flowchart TD
-    A["User Selects Backup File (.db)"] --> B["Step 1: Pre-Validation<br/>(Header check, PRAGMA quick_check, version <= 14, core tables)"]
-    B -->|Failed| F["Reject & Report Error<br/>(Active DB Untouched)"]
-    B -->|Passed| C["Step 2: Safety Backup<br/>(Checkpoint active DB, copy to safety backup)"]
-    C --> D["Step 3: Isolated Staging Restore<br/>(temp_restore_stage.db: Run migrations, reconcile balances, audit log)"]
-    D -->|Error| G["Rollback to Safety Backup<br/>(No data loss)"]
-    D -->|Passed| E["Step 4: Atomic Replacement<br/>(Close DB, delete active WAL/SHM, copy stage DB, reopen)"]
-    E --> H["Step 5: Confirmation & Provider Invalidation<br/>(Refresh Riverpod state, display reconciled accounts summary)"]
+    A["Backup file (.db)"] --> B["1. Validate (read-only)<br/>header, quick_check, user_version, core tables"]
+    B -->|Failed| F["Rejected with a message<br/>(active ledger untouched)"]
+    B -->|Passed| C["2. Stage<br/>copy to a restore_ folder, run the migrations, quick_check"]
+    C --> D["3. Keep this device's profiles and PIN data,<br/>recalculate and audit balances, checkpoint"]
+    D --> E["4. Replace<br/>refuse if the active WAL has data, copy the active file aside,<br/>rename the staged file into place, check it, undo on failure"]
+    E --> G["5. Keep the previous ledger as pre_restore_backup.db<br/>and refresh the app state"]
 ```
 
-### Step 1: Pre-Validation
-- Validates file existence and minimum size.
-- Inspects SQLite header magic bytes (`SQLite format 3\0`).
-- Opens in read-only mode and executes `PRAGMA quick_check;`.
-- Checks `PRAGMA user_version`. If `user_version > 14`, the backup is safely rejected with a clear message requesting an application update.
-- Confirms presence of core financial tables (`account`, `transaction_log`, `category`).
+1. **Validate.** The file must exist, start with the `SQLite format 3` header, pass `PRAGMA quick_check` when opened read-only, contain `account`, `transaction_log` and `category`, and have a `user_version` no higher than the app's schema version (`AppDatabase.schemaVersion`). A backup from a newer app is rejected with a message asking you to update.
+2. **Stage.** The file is copied into a temporary `restore_*` folder next to the ledger and opened there with the real upgrade path, so older backups are migrated in the copy. The staged copy must pass `quick_check` again.
+3. **Device data and balances.** The staged `user_profile` rows are replaced by this device's own rows, so PIN hashes stay paired with the salts in this device's secure storage (a restore never changes who can log in). Diagnostic profiles follow their owners. Balances are then recalculated from opening balances and transactions, with entries written to `balance_audit_log`, and the staged database is checkpointed.
+4. **Replace.** The ledger is closed, the restore stops if the active write-ahead log still holds data, stale `-wal` and `-shm` files are removed, the active file is copied to `previous.db` in the restore folder, and the staged file is renamed over the ledger. The new file must pass an integrity check; if it does not, the previous file is put back.
+5. **Keep a way back.** After success the previous ledger is kept as `pre_restore_backup.db`. If that final move fails, the previous data stays in the `restore_*` folder and the error message names the path.
 
-### Step 2: Safety Backup
-- Before altering active state, issues `PRAGMA wal_checkpoint(TRUNCATE)` on the active database.
-- Creates `money_manager_pre_restore_safety_backup.db` along with `-wal` and `-shm` copies.
-- Guarantees complete rollback capability if subsequent operations encounter anomalies.
+**JSON and CSV restores** are different: they import the records into the existing ledger instead of replacing the file. Before importing, the current ledger is copied to `pre_restore_backup.db.pending`, which replaces `pre_restore_backup.db` only after the import succeeds.
 
-### Step 3: Isolated Staging Restore
-- Restores the candidate backup into an isolated temporary database (`temp_restore_stage.db`).
-- Executes schema migrations (v12 -> v13 -> v14) within the sandbox.
-- Derives opening balances where previously unrecorded:
-  $$\text{Opening Balance} = \text{Stored Balance} - \text{Net Transactions}$$
-- Performs full balance reconciliation and records audit entries into `balance_audit_log`.
-- Verifies foreign key constraints (`PRAGMA foreign_key_check`) and overall integrity (`PRAGMA integrity_check`).
-- Issues `PRAGMA wal_checkpoint(TRUNCATE)` and closes the staging database.
+**Where backups go.** Settings offers SQLite, JSON and CSV, each as a file you save with the system picker, as a share to another app, or as an upload to the hidden app-data folder of your Google Drive (the app asks Google only for the app-data permission). These files are not encrypted by the app.
 
-### Step 4: Atomic Replacement
-- Closes all active database connections via `AppDatabase.instance.close()`.
-- Explicitly deletes active WAL (`money_manager.db-wal`) and SHM (`money_manager.db-shm`) files to eliminate stale frame replay.
-- Copies `temp_restore_stage.db` over `money_manager.db`.
-- Re-opens the active database connection via `AppDatabase.instance.database`.
-- Deletes temporary staging files and cleans up the safety backup.
-
-### Step 5: Provider Invalidation & Confirmation
-- Re-reads and invalidates all Riverpod state notifiers:
-  - `accountsProvider`
-  - `transactionsProvider`
-  - `categoriesProvider`
-  - `budgetsProvider`
-  - `savingsGoalsProvider`
-  - `debtsProvider`
-  - `transactionTemplatesProvider`
-  - `authProvider`
-- Displays a clear confirmation message to the user detailing the number of restored accounts, transactions, and reconciled balances.
+**Profiles and PINs.** Do not rely on a backup to carry PINs between devices: restoring keeps the profiles of the device you restore on.
 
 ---
 
@@ -100,7 +71,9 @@ $$\text{Available Credit} = \text{Credit Limit} - |\text{Current Balance (when n
 
 ---
 
-## 4. Database Schema Evolution (v14)
+## 4. Database Schema Evolution (introduced in v14)
+
+These columns and tables were added in schema 14. The current version is `AppDatabase.schemaVersion`; the later upgrade steps are in `lib/core/database/database.dart`.
 
 ### Added to `account` Table
 - `initial_balance REAL NOT NULL DEFAULT 0.0`: Opening balance in major units.
@@ -128,5 +101,5 @@ $$\text{Available Credit} = \text{Credit Limit} - |\text{Current Balance (when n
 2. Never delete the user's original backup file during import.
 3. Never execute balance recalculation starting from `0` when opening balances exist.
 4. Always delete stale `-wal` and `-shm` files during database replacement.
-5. Safely reject any backup whose `user_version` exceeds the application's supported version (`v14`).
+5. Safely reject any backup whose `user_version` exceeds the application's supported version (`AppDatabase.schemaVersion`).
 6. Never expose sensitive financial amounts or balances in application log files.

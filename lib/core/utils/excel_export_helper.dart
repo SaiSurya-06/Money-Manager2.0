@@ -110,7 +110,7 @@ class ExcelExportHelper {
       cell.cellStyle = headerStyle;
     }
 
-    final List<dynamic> rows = budgetData['rows'] ?? [];
+    final List<dynamic> rows = budgetData['rows'] as List<dynamic>? ?? [];
     for (int rowIdx = 0; rowIdx < rows.length; rowIdx++) {
       final row = rows[rowIdx] as Map;
       final List<CellValue> values = [

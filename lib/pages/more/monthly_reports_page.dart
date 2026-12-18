@@ -63,8 +63,9 @@ class _MonthlyReportBrowserState extends State<_MonthlyReportBrowser> {
       final history = await _service.getReportHistory(widget.profileId);
       if (mounted) setState(() => _history = history);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _status = 'Could not load reports. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

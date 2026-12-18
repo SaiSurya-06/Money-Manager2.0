@@ -155,6 +155,16 @@ void main() {
     expect(find.text('All profiles open the same accounts and transactions.'), findsOneWidget); // #13
   });
 
+  testWidgets('the PIN show/hide button has a label and its label follows the state (#114)', (tester) async {
+    await tester.runAsync(addProfile);
+    await pumpPage(tester, const LoginPage());
+
+    expect(find.byTooltip('Show PIN'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show PIN'));
+    await tester.pump();
+    expect(find.byTooltip('Hide PIN'), findsOneWidget);
+  });
+
   testWidgets('PIN setup shows why a trivial PIN is refused (#45)', (tester) async {
     await pumpPage(tester, const PinSetupPage());
 

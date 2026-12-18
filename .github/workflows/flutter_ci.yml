@@ -1,11 +1,12 @@
 name: Flutter CI/CD
 
 on:
+  # Every push to these branches runs CI. Pull requests into them (including the
+  # long-lived fix/** integration branches) run it too, so a PR never merges unchecked.
   push:
-    # This accepted branch is validated by PR checks; skip duplicate push builds.
-    branches: [main, master, develop, 'feature/**', 'fix/**']
+    branches: [main, master, develop, 'feature/**', 'fix/**', 'av2/**']
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, master, develop, 'fix/**']
   workflow_dispatch:
     inputs:
       build_signed_apk:
@@ -21,12 +22,14 @@ on:
         type: boolean
         default: false
       release_application_id:
-        description: 'Application ID of the signed APK. Use com.example.money_manager only to update Build 117 in place.'
+        description: 'REQUIRED for a signed build. com.example.money_manager updates Build 117 in place (its original key); com.saisurya.moneymanager installs as a separate new app.'
         type: choice
+        required: true
         options:
+          - choose-explicitly
           - com.saisurya.moneymanager
           - com.example.money_manager
-        default: com.saisurya.moneymanager
+        default: choose-explicitly
 
 permissions:
   contents: read
@@ -81,13 +84,13 @@ jobs:
         shell: bash
         run: |
           status=0
-          flutter test --no-pub --reporter expanded 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
+          flutter test --no-pub --exclude-tags perf --reporter expanded 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           python3 scripts/ci_test_annotations.py "$RUNNER_TEMP/test.log"
           exit $status
       - run: node --test sync-server/snapshot_v3.test.cjs
-      - name: 🐘 Set up Gradle cache
+      - name: Set up Gradle cache
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Build and verify Debug and Profile APK metadata
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
         run: |
@@ -124,14 +127,14 @@ jobs:
           name: MoneyManager-debug-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-debug.apk*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
         with:
           name: MoneyManager-profile-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-profile.apk*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
       - name: Verify the Build 117 compatible identity (debug build, same code)
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
         run: |
@@ -149,6 +152,63 @@ jobs:
           grep -F 'com.example.money_manager.MoneyWidgetProvider' <<< "$manifest"
           permissions="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump permissions "$apk")"
           ! grep -E 'SCHEDULE_EXACT_ALARM|USE_FINGERPRINT' <<< "$permissions"
+
+  shrunk-release:
+    name: Shrunk (R8) release build with a throwaway key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.0.12077973
+      - run: flutter pub get --enforce-lockfile
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Build a shrunk release APK
+        run: |
+          # The key is made in this run and thrown away with the runner. It is never the
+          # production key, so no secret is needed and the APK must never be distributed.
+          key="$RUNNER_TEMP/throwaway.keystore"
+          password="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -alias throwaway \
+            -keyalg RSA -keysize 2048 -validity 10 -dname 'CN=CI throwaway' \
+            -storepass "$password" -keypass "$password"
+          export RELEASE_KEYSTORE_PATH="$key" RELEASE_STORE_PASSWORD="$password" \
+            RELEASE_KEY_PASSWORD="$password" RELEASE_KEY_ALIAS=throwaway
+          version="$(awk '/^version:/ {split($2, fields, "+"); print fields[1]}' pubspec.yaml)"
+          build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
+          flutter build apk --release --no-pub --android-skip-build-dependency-validation \
+            --build-name="$version" --build-number="$build_number"
+          bash scripts/verify-android-apk.sh build/app/outputs/flutter-apk/app-release.apk \
+            com.saisurya.moneymanager "$version" "$build_number"
+          # R8 writes a mapping file only when code shrinking really ran.
+          test -s build/app/outputs/mapping/release/mapping.txt
+
+  perf:
+    name: Ledger performance thresholds (50,000 rows)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install SQLite test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --no-pub --tags perf --reporter expanded test/perf
 
   windows-paths:
     name: Path-sensitive tests on Windows
@@ -256,8 +316,8 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.0.12077973
       - run: flutter pub get --enforce-lockfile
-      - name: 🐘 Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Check publication approval
         if: inputs.publish_release
         env:
@@ -277,8 +337,13 @@ jobs:
           EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
           RETIRED_CERT_SHA256: ${{ vars.RETIRED_CERT_SHA256 }}
           PREVIOUS_VERSION_CODE: ${{ vars.RELEASE_PREVIOUS_VERSION_CODE }}
-          RELEASE_APPLICATION_ID: ${{ inputs.release_application_id || 'com.saisurya.moneymanager' }}
+          RELEASE_APPLICATION_ID: ${{ inputs.release_application_id }}
         run: |
+          # No default: the person starting the run must say which build this is.
+          [[ "$RELEASE_APPLICATION_ID" == com.saisurya.moneymanager || "$RELEASE_APPLICATION_ID" == com.example.money_manager ]] || {
+            echo 'Choose release_application_id explicitly (see RELEASE_NOTES.md for which build updates in place)'
+            exit 1
+          }
           : "${RELEASE_KEYSTORE_BASE64:?Configure RELEASE_KEYSTORE_BASE64 in android-release}"
           : "${RELEASE_STORE_PASSWORD:?Configure STORE_PASSWORD in android-release}"
           : "${RELEASE_KEY_PASSWORD:?Configure KEY_PASSWORD in android-release}"

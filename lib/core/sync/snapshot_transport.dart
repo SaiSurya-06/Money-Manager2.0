@@ -62,8 +62,9 @@ class SnapshotTransport {
       }, {
         'ok'
       });
-      if (ack['index'] != part)
+      if (ack['index'] != part) {
         throw const FormatException('The server acknowledged the wrong chunk.');
+      }
     }
     progress('Verifying uploaded data…', 0.55);
     final reply = await _call(slot, 'complete', {'id': id}, {'ready'});

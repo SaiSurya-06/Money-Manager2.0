@@ -34,6 +34,7 @@ import 'widgets/monthly_reports_tab.dart';
 import 'widgets/trends_tab.dart';
 import 'widgets/lifestyle_inflation_tab.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
 
 class DerivedAnalyticsValues {
   final double? healthScore;
@@ -326,18 +327,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
         start: DateTime.now().subtract(const Duration(days: 30)),
         end: DateTime.now(),
       ),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.dark(
-              primary: AppColors.expense,
-              onPrimary: Colors.white,
-              surface: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: pickerTheme,
     );
     if (picked != null) {
       ref.read(analyticsDateRangeProvider.notifier).state = picked;

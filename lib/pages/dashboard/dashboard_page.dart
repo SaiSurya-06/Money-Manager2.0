@@ -93,7 +93,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         child: FloatingActionButton(
         tooltip: 'Add transaction',
             onPressed: () {
-              showModalBottomSheet(
+              showModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,

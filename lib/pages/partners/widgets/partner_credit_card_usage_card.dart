@@ -17,7 +17,7 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
   });
 
   void _openCombinedSheet(BuildContext context) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

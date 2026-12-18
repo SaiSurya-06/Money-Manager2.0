@@ -15,7 +15,7 @@ class CreditCardUsageCard extends ConsumerWidget {
   const CreditCardUsageCard({super.key});
 
   void _openCombinedSheet(BuildContext context) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

@@ -586,8 +586,8 @@ void main() {
       expect(txCount, equals(1));
 
       // Attempting deleteAccount MUST throw StateError
-      expect(
-        () async => await accountDao.deleteAccount(accId),
+      await expectLater(
+        accountDao.deleteAccount(accId),
         throwsA(isA<StateError>()),
       );
 

@@ -123,7 +123,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('categories');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const CategoriesPage()),
+            MaterialPageRoute<void>(builder: (context) => const CategoriesPage()),
           );
         },
       ),
@@ -137,7 +137,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('savings-goals');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const SavingsGoalsPage()),
+            MaterialPageRoute<void>(builder: (context) => const SavingsGoalsPage()),
           );
         },
       ),
@@ -151,7 +151,7 @@ class _MorePageState extends ConsumerState<MorePage> {
           ref.read(recentlyUsedProvider.notifier).addFeature('debt-tracker');
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const DebtsPage()),
+            MaterialPageRoute<void>(builder: (context) => const DebtsPage()),
           );
         },
       ),
@@ -422,6 +422,15 @@ class _MorePageState extends ConsumerState<MorePage> {
     );
   }
 
+  /// A tappable card that screen readers announce as one button, "label, description".
+  Widget _featureButton(FeatureItem item, {required Widget child}) => Semantics(
+        button: true,
+        label: '${item.label}. ${item.subtitle}',
+        excludeSemantics: true,
+        onTap: item.onTap,
+        child: GestureDetector(onTap: item.onTap, child: child),
+      );
+
   Widget _buildRecentCard(BuildContext context, FeatureItem item) {
     return InkWell(
       onTap: item.onTap,
@@ -466,8 +475,8 @@ class _MorePageState extends ConsumerState<MorePage> {
   }
 
   Widget _buildSquareCard(BuildContext context, FeatureItem item) {
-    return GestureDetector(
-      onTap: item.onTap,
+    return _featureButton(
+      item,
       child: Container(
         height: _scaled(context, 145),
         padding: const EdgeInsets.all(16),
@@ -530,8 +539,8 @@ class _MorePageState extends ConsumerState<MorePage> {
   }
 
   Widget _buildWideCard(BuildContext context, FeatureItem item) {
-    return GestureDetector(
-      onTap: item.onTap,
+    return _featureButton(
+      item,
       child: Container(
         height: _scaled(context, 100),
         padding: const EdgeInsets.all(16),

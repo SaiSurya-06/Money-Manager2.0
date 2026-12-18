@@ -23,7 +23,7 @@ class DebtsPage extends ConsumerStatefulWidget {
 
 class _DebtsPageState extends ConsumerState<DebtsPage> {
   void _openAddDebtSheet([DebtLoan? debt]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -39,14 +39,14 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
       ToastNotification.show(context, 'Please create a funding account first.', isError: true);
       return;
     }
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => DebtPaymentDialog(debt: debt, currency: currency),
     );
   }
 
   void _showHistory(DebtLoan debt, String currency) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => OwnedEntriesSheet(
@@ -488,6 +488,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 12),
 
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedType,
                 decoration: const InputDecoration(labelText: 'Type', prefixIcon: Icon(Icons.category_outlined)),
                 dropdownColor: isDark ? AppColors.dialogDark : Colors.white,

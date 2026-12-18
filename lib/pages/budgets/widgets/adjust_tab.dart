@@ -68,6 +68,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                   
                   // Source Dropdown
                   DropdownButtonFormField<int>(
+                    isExpanded: true,
                     value: _sourceCategoryId,
                     style: TextStyle(color: textColor),
                     decoration: const InputDecoration(labelText: 'From Category'),
@@ -84,6 +85,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
 
                   // Destination Dropdown
                   DropdownButtonFormField<int>(
+                    isExpanded: true,
                     value: _destCategoryId,
                     style: TextStyle(color: textColor),
                     decoration: const InputDecoration(labelText: 'To Category'),
@@ -239,7 +241,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
   }
 
   void _showExplainabilityDialog(BuildContext context, FinancialInsight insight) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),

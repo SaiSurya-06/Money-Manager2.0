@@ -118,7 +118,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     final double dayExpenses = dayTotals.expenseMinor / 100;
     final double dayNet = dayIncome - dayExpenses;
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
@@ -457,7 +457,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
   }
 
   void _openTransactionForm(DateTime date, [Transaction? tx]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

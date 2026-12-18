@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Financial Data Integrity Report — Stabilization Candidate
 
 Supersedes nothing: the Build 96 report in `docs/reports/testing/FINANCIAL_DATA_INTEGRITY_REPORT.md`

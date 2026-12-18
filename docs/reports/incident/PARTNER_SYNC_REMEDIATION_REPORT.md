@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Partner synchronization remediation
 
 The candidate retains A/B slot mapping, the signed encrypted envelope and its sender binding, private transaction filtering, and the negotiated POST or legacy Apps Script transport. An invite is available after host upload acknowledgment. The host poll now normalizes the response the same way as manual sync and hands a detected guest snapshot directly to the authenticated apply path. It skips an immediate redundant host upload and second GET. Polls do not overlap.

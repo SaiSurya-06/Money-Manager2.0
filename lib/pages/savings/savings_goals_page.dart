@@ -28,7 +28,7 @@ class SavingsGoalsPage extends ConsumerStatefulWidget {
 
 class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
   void _openAddGoalSheet([SavingsGoal? goal]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -50,14 +50,14 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
           isError: true);
       return;
     }
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => GoalMoveDialog(goal: goal, currency: currency, withdraw: withdraw),
     );
   }
 
   void _showHistory(SavingsGoal goal, String currency) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => OwnedEntriesSheet(

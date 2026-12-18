@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Money Map UX redesign
 
 Track shows the current month's safe-to-spend estimate and a single monthly summary for planned spending, eligible spending and remaining or overspent money. The month controls update the same selection as the other Money Map workflows. The redesigned calendar uses compact spending amounts, distinguishes daily statuses, emphasizes today's cell and gives screen readers the full date, status and amount. The list layout is used at larger text scales. Day details show the allowance, previous rollover, spent amount, remaining amount, carry-forward and associated transactions.

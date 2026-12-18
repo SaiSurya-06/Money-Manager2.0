@@ -356,7 +356,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
 
   void _showRenameCategoryDialog(BuildContext context, _CategoryItem item, PlanningState state, PlanningStateNotifier notifier) {
     final textController = TextEditingController(text: item.name);
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -416,7 +416,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
   }
 
   void _showDeleteCategoryDialog(BuildContext context, _CategoryItem item, PlanningState state, PlanningStateNotifier notifier) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -458,7 +458,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
     final nameController = TextEditingController();
     String selectedGroup = 'Wants'; // Default group classification
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return StatefulBuilder(
@@ -475,6 +475,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     value: selectedGroup,
                     decoration: const InputDecoration(labelText: 'Group / Allocation'),
                     items: ['Needs', 'Wants', 'Savings', 'Investments']

@@ -68,7 +68,7 @@ class TransactionTemplatesNotifier extends StateNotifier<TransactionTemplatesSta
         if (accounts.isEmpty) throw StateError('Select an active account.');
         if (type == 'transfer') {
           final to = destinationAccountId == null
-              ? const []
+              ? const <Map<String, Object?>>[]
               : await txn.query('account', columns: ['id'],
                   where: 'id = ? AND is_archived = 0 AND id != ?',
                   whereArgs: [destinationAccountId, accountId]);

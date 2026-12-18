@@ -1132,7 +1132,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       case UiComponentType.comparisonTableCard:
         final abs = (comp.data['absoluteIncrease'] as num? ?? 0.0).toDouble();
         final pct = (comp.data['percentageIncrease'] as num? ?? 0.0).toDouble();
-        final causes = List<String>.from(comp.data['causes'] ?? []);
+        final causes = List<String>.from(comp.data['causes'] as List? ?? []);
         final other = comp.data['comparisonPeriod'] ?? 'the comparison month';
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
@@ -1327,7 +1327,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         );
 
       case UiComponentType.evidenceCard:
-        final checklist = List<String>.from(comp.data['checklist'] ?? []);
+        final checklist = List<String>.from(comp.data['checklist'] as List? ?? []);
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
           child: GlassmorphismCard(
@@ -1390,16 +1390,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ),
         );
       case UiComponentType.insights:
-        final list = List<String>.from(comp.data['list'] ?? []);
+        final list = List<String>.from(comp.data['list'] as List? ?? []);
         return _buildBulletSection("💡 Insights", list, Colors.blueAccent);
       case UiComponentType.warnings:
-        final list = List<String>.from(comp.data['list'] ?? []);
+        final list = List<String>.from(comp.data['list'] as List? ?? []);
         return _buildBulletSection("⚠️ Alerts", list, Colors.orangeAccent);
       case UiComponentType.recommendations:
-        final list = List<String>.from(comp.data['list'] ?? []);
+        final list = List<String>.from(comp.data['list'] as List? ?? []);
         return _buildBulletSection("🎯 Recommendations", list, Colors.tealAccent);
       case UiComponentType.nextActions:
-        final list = List<String>.from(comp.data['list'] ?? []);
+        final list = List<String>.from(comp.data['list'] as List? ?? []);
         return _buildBulletSection("✅ Actions", list, Colors.purpleAccent);
       case UiComponentType.chart:
         if (chartWidget != null) {
@@ -1529,9 +1529,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (!lastMsg.isMe && lastMsg.uiComponents != null) {
         final fComp = lastMsg.uiComponents!.firstWhere(
           (c) => c.type == UiComponentType.followUps,
-          orElse: () => UiComponent(type: UiComponentType.followUps, data: {'list': []})
+          orElse: () => UiComponent(type: UiComponentType.followUps, data: {'list': <String>[]})
         );
-        final list = List<String>.from(fComp.data['list'] ?? []);
+        final list = List<String>.from(fComp.data['list'] as List? ?? []);
         if (list.isNotEmpty) {
           chips = list;
         }

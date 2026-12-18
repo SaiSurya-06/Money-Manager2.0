@@ -460,6 +460,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                   children: [
                     if (parentCategories.isNotEmpty) ...[
                       DropdownButtonFormField<int?>(
+                        isExpanded: true,
                         value: _selectedParentId,
                         decoration: const InputDecoration(
                           labelText: 'Parent Category (Optional)',

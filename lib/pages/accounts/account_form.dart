@@ -362,8 +362,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     firstDate: DateTime(1900),
                     lastDate: DateTime(2200),
                   );
-                  if (mounted && date != null)
+                  if (mounted && date != null) {
                     setState(() => _initialDue = billingDate(date));
+                  }
                 },
               ),
           ],
@@ -547,8 +548,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   prefixIcon: Icon(Icons.edit_outlined),
                 ),
                 validator: (val) {
-                  if (val == null || val.trim().isEmpty)
+                  if (val == null || val.trim().isEmpty) {
                     return 'Please enter an account name';
+                  }
                   return null;
                 },
               ),
@@ -603,6 +605,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
 
               // Account Type dropdown
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedType,
                 decoration: const InputDecoration(
                   labelText: 'Account Type',

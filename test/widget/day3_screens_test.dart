@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:money_manager/core/analytics/budget_recovery.dart';
 import 'package:money_manager/core/database/daos/category_dao.dart';
 import 'package:money_manager/core/utils/currency_formatter.dart';
@@ -73,6 +74,13 @@ class _Categories extends TestCategories {
   _Categories(super.ref, super.categories);
 
   final deleted = <CategoryDeleteAction>[];
+  final added = <Category>[];
+
+  @override
+  Future<int?> addCategory(Category category) async {
+    added.add(category);
+    return null;
+  }
 
   @override
   Future<CategoryUsage> getUsage(int id) async => const CategoryUsage(
@@ -156,6 +164,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
 
+    testWidgets('has no control that suggests a move it cannot make (#21)', (tester) async {
+      await pump(tester, const Scaffold(body: AdjustTab()));
+      expect(find.text('Apply Suggestion'), findsNothing);
+    });
+
     testWidgets('sends the exact paise and reports success when saved', (tester) async {
       await pump(tester, const Scaffold(body: AdjustTab()));
       await shift(tester);
@@ -227,11 +240,7 @@ void main() {
       ]);
       await tester.pumpAndSettle();
       expect(find.text('Rent'), findsWidgets);
-    });
-
-    test('the wizard itself never inserts a category', () {
-      final source = File('lib/pages/budgets/widgets/planning_wizard.dart').readAsStringSync();
-      expect(source, isNot(contains('addCategory(')));
+      expect(categories.added, isEmpty, reason: 'showing the step must never create a category');
     });
   });
 
@@ -258,10 +267,22 @@ void main() {
       expect(find.text('Budget Blueprint'), findsOneWidget);
     });
 
-    test('its route opens its own screen', () {
-      final source = File('lib/app.dart').readAsStringSync();
-      final route = source.substring(source.indexOf("path: '/budget-blueprint'"));
-      expect(route.substring(0, 200), contains('const BudgetBlueprintPage()'));
+    testWidgets('its card opens the /budget-blueprint route', (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, __) => const MorePage()),
+        GoRoute(path: '/budget-blueprint', builder: (_, __) => const Text('BLUEPRINT ROUTE')),
+      ]);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [authProvider.overrideWith((ref) => TestAuth())],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.tap(find.text('Budget Blueprint'));
+      await tester.pumpAndSettle();
+      expect(find.text('BLUEPRINT ROUTE'), findsOneWidget);
     });
   });
 
@@ -356,10 +377,6 @@ void main() {
       expect(find.text('Jun ${start.year}'), findsOneWidget);
     });
 
-    test('a failed debt save is reported', () {
-      final source = File('lib/pages/debts/debts_page.dart').readAsStringSync();
-      expect(source, contains('The debt could not be saved.'));
-    });
   });
 
   test('#62 reductions are confirmed before they are applied', () {
@@ -376,18 +393,10 @@ void main() {
       ('lib/pages/analytics/analytics_advanced_page.dart', 'Set Alert'),
       ('lib/pages/analytics/widgets/overview_tab.dart', 'Alert Reminder Created'),
       ('lib/pages/analytics/widgets/monthly_reports_tab.dart', 'Report Alert Reminder Created'),
-      ('lib/pages/budgets/widgets/adjust_tab.dart', 'Apply Suggestion'),
       ('lib/pages/budgets/widgets/review_tab.dart', 'When August starts'),
     ]) {
       test(text, () => expect(File(path).readAsStringSync(), isNot(contains(text))));
     }
-  });
-
-  test('#56 budget exports use the profile currency and keep a live messenger', () {
-    final source = File('lib/pages/budgets/widgets/track_tab.dart').readAsStringSync();
-    expect(source, isNot(contains("currency: 'INR'")));
-    expect(RegExp(r'final messenger = ScaffoldMessenger\.of\(this\.context\);\s+Navigator\.pop')
-        .allMatches(source), hasLength(2));
   });
 
   group('#44 amounts in text follow the profile currency', () {

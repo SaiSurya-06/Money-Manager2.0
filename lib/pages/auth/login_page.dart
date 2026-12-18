@@ -336,6 +336,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     }),
                   ),
                   IconButton(
+                    tooltip: _obscurePin ? 'Show PIN' : 'Hide PIN',
                     icon: Icon(
                       _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                       color: isDark ? Colors.white54 : Colors.black45,

@@ -38,7 +38,7 @@ Money Manager enforces strict non-duplicate accounting via two workflows:
 1. **Account Form (`AccountForm`)**:
    - Selecting type "Credit Card" displays dedicated fields: Credit Limit, Billing Cycle Start Day, Payment Due Day, and Minimum Due.
 2. **Account Card (`AccountCard`)**:
-   - Displays Credit Limit and remaining Available Credit with visual warning colors when utilization exceeds 70% or 90%.
+   - Displays Credit Limit and remaining Available Credit. The used amount turns orange above 50% of the limit and red above 80% (`AccountCard`). The Accounts overview card shows a note when all cards together use 30% or more of their limits ("High utilization") and a stronger one above 100% ("Over limit"). These are on-screen cues only; the app sends no card-usage notification.
 3. **Transaction History (`AccountTransactionsPage`)**:
    - Header shows Available Credit, Billing Cycle dates, and Due Date.
    - Two-tab view: `All Activity` vs `Payment History` (filtering specifically for bill settlement transfers and payments).

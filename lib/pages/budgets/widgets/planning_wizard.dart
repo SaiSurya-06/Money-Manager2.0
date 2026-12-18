@@ -767,7 +767,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     PlanningStateNotifier notifier,
   ) {
     final textController = TextEditingController(text: oldName);
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -845,7 +845,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     PlanningState state,
     PlanningStateNotifier notifier,
   ) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -889,7 +889,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     PlanningStateNotifier notifier,
   ) {
     final nameController = TextEditingController();
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(

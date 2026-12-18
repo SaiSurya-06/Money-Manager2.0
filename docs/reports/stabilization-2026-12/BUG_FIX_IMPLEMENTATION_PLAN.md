@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Bug Fix Implementation Plan — Financial Correctness Stabilization
 
 Branch: `fix/financial-correctness-stabilization` (from baseline `83d3df3`, Build 1.1.3+7)

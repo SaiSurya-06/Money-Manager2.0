@@ -49,7 +49,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
     final merchantTxs = allTransactions.where((tx) => _normalizeMerchant(tx.title) == merchantKey && tx.type == 'expense').toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -101,7 +101,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
       return tx.tags.split(RegExp(r'[;,]')).map((t) => t.trim().toLowerCase()).contains(tagKey);
     }).toList()..sort((a, b) => b.date.compareTo(a.date));
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(

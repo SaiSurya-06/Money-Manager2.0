@@ -398,9 +398,9 @@ void main() {
     });
 
     test('a card of an unknown type or a damaged card is skipped, not fatal', () {
-      expect(componentFromSaved({'type': 'noSuchCard', 'data': {}}), isNull);
-      expect(componentFromSaved({'type': 9999, 'data': {}}), isNull);
-      expect(componentFromSaved({'type': -1, 'data': {}}), isNull);
+      expect(componentFromSaved({'type': 'noSuchCard', 'data': <String, Object?>{}}), isNull);
+      expect(componentFromSaved({'type': 9999, 'data': <String, Object?>{}}), isNull);
+      expect(componentFromSaved({'type': -1, 'data': <String, Object?>{}}), isNull);
       expect(componentFromSaved({'type': 'summary'}), isNull);
       expect(componentFromSaved('summary'), isNull);
     });

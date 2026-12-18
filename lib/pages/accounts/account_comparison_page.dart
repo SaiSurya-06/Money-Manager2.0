@@ -10,6 +10,7 @@ import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/finance/period_totals.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
 
 class AccountComparisonPage extends ConsumerStatefulWidget {
   const AccountComparisonPage({super.key});
@@ -132,18 +133,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   start: DateTime(now.year, now.month, 1),
                   end: DateTime(now.year, now.month, now.day),
                 ),
-                builder: (context, child) {
-                  return Theme(
-                    data: Theme.of(context).copyWith(
-                      colorScheme: ColorScheme.dark(
-                        primary: AppColors.expense,
-                        onPrimary: Colors.white,
-                        surface: isDark ? AppColors.dialogDark : Colors.white,
-                      ),
-                    ),
-                    child: child!,
-                  );
-                },
+                builder: pickerTheme,
               );
               if (picked != null) {
                 setState(() {

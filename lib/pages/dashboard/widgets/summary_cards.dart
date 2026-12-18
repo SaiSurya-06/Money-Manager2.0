@@ -205,6 +205,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                             ),
                         ),
                         IconButton(
+                          tooltip: _isNetWorthVisible ? 'Hide net worth' : 'Show net worth',
                           icon: Icon(
                             _isNetWorthVisible ? Icons.visibility_off : Icons.visibility,
                             color: Colors.white70,
@@ -521,7 +522,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final titleLabel = type == 'income' ? 'Income Transactions' : 'Expense Transactions';
     final formattedMonth = DateFormat('MMMM yyyy').format(now);
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -671,7 +672,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                 ),
                                 onTap: () {
                                   Navigator.pop(context);
-                                  showModalBottomSheet(
+                                  showModalBottomSheet<void>(
                                     context: context,
                                     isScrollControlled: true,
                                     backgroundColor: Colors.transparent,

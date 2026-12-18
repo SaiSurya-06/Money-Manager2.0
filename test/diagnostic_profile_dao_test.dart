@@ -29,11 +29,12 @@ class MockDatabase implements Database {
       String? orderBy,
       int? limit,
       int? offset}) async {
-    if (where != null && whereArgs != null) {
-      final userId = whereArgs.first as int;
+    // Only the filters the DAO really uses are understood; anything else fails loudly.
+    if (where == 'user_profile_id = ?') {
+      final userId = whereArgs!.first as int;
       return tables.where((m) => m['user_profile_id'] == userId).toList();
     }
-    return tables;
+    throw UnsupportedError('Unexpected where clause: $where');
   }
 
   @override
@@ -41,26 +42,22 @@ class MockDatabase implements Database {
       {String? where,
       List<Object?>? whereArgs,
       ConflictAlgorithm? conflictAlgorithm}) async {
-    if (whereArgs != null) {
-      final id = whereArgs.first as int;
-      final idx = tables.indexWhere((m) => m['id'] == id);
-      if (idx != -1) {
-        tables[idx] = Map<String, dynamic>.from(tables[idx])..addAll(values);
-        return 1;
-      }
-    }
-    return 0;
+    if (where != 'id = ?') throw UnsupportedError('Unexpected where clause: $where');
+    final id = whereArgs!.first as int;
+    final idx = tables.indexWhere((m) => m['id'] == id);
+    if (idx == -1) return 0;
+    tables[idx] = Map<String, dynamic>.from(tables[idx])..addAll(values);
+    return 1;
   }
 
   @override
   Future<int> delete(String table,
       {String? where, List<Object?>? whereArgs}) async {
-    if (whereArgs != null) {
-      final userId = whereArgs.first as int;
-      tables.removeWhere((m) => m['user_profile_id'] == userId);
-      return 1;
-    }
-    return 0;
+    if (where != 'user_profile_id = ?') throw UnsupportedError('Unexpected where clause: $where');
+    final userId = whereArgs!.first as int;
+    final before = tables.length;
+    tables.removeWhere((m) => m['user_profile_id'] == userId);
+    return before - tables.length;
   }
 
   @override
@@ -121,6 +118,30 @@ void main() {
       expect(fetched2!.profile.you.name, 'Alice Cooper');
       expect(fetched2.currentSection, 3);
       expect(mockDb.tables.length, 1); // Still only 1 row in the table
+    });
+
+    DiagnosticProfileRecord recordFor(int userId, String name) => DiagnosticProfileRecord(
+          userProfileId: userId,
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+          currentAct: 1,
+          currentSection: 1,
+          completed: false,
+          profile: DiagnosticProfile.empty().copyWith(you: YouSection.empty().copyWith(name: name)),
+        );
+
+    test('profiles of different users stay separate through update and delete', () async {
+      await dao.upsertProfile(recordFor(1, 'Asha'));
+      await dao.upsertProfile(recordFor(2, 'Ravi'));
+      await dao.upsertProfile(recordFor(2, 'Ravi K'));
+
+      expect((await dao.getActiveProfile(1))!.profile.you.name, 'Asha');
+      expect((await dao.getActiveProfile(2))!.profile.you.name, 'Ravi K');
+
+      await dao.deleteProfile(1);
+
+      expect(await dao.getActiveProfile(1), isNull);
+      expect((await dao.getActiveProfile(2))!.profile.you.name, 'Ravi K');
     });
   });
 }

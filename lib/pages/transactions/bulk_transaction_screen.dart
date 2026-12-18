@@ -582,6 +582,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<int>(
+                      isExpanded: true,
                       key: ValueKey(source),
                       value: source,
                       decoration: const InputDecoration(
@@ -610,6 +611,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonFormField<int>(
+                      isExpanded: true,
                       value: row.categoryId,
                       decoration: const InputDecoration(
                         labelText: 'Category',
@@ -644,6 +646,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
               if (row.type == 'transfer') ...[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   key: ValueKey(destination),
                   value: destination,
                   decoration: const InputDecoration(

@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Release Readiness Report — 1.1.4 Financial Correctness Candidate
 
 Date: 2026-12-12

@@ -70,7 +70,9 @@ class _DashboardExitGuardState extends State<DashboardExitGuard> {
         if (didPop ||
             !isAndroid ||
             hasPreviousPage ||
-            !widget.isAuthenticated()) return;
+            !widget.isAuthenticated()) {
+          return;
+        }
         if (MediaQuery.viewInsetsOf(context).bottom > 0) {
           FocusManager.instance.primaryFocus?.unfocus();
           return;

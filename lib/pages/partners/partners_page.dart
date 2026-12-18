@@ -1160,7 +1160,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
 
   void _showTransactionDetails(PartnerTransaction tx, String currency) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tx.title, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1502,7 +1502,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
 
   void _showDaySheet(DateTime date, List<PartnerTransaction> txs) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,

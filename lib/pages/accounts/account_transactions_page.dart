@@ -16,6 +16,7 @@ import 'account_billing_card.dart';
 import 'account_form.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
 
 /// The rows an account's history lists: its own entries and payments or
 /// transfers into it, each split once (parts are not rows of their own), and
@@ -60,7 +61,7 @@ class _AccountTransactionsPageState
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -137,19 +138,7 @@ class _AccountTransactionsPageState
                       start: DateTime(now.year, now.month, 1),
                       end: DateTime(now.year, now.month, now.day),
                     ),
-                builder: (context, child) {
-                  return Theme(
-                    data: Theme.of(context).copyWith(
-                      colorScheme: ColorScheme.dark(
-                        primary: AppColors.expense,
-                        onPrimary: Colors.white,
-                        surface:
-                            isDark ? AppColors.dialogDark : Colors.white,
-                      ),
-                    ),
-                    child: child!,
-                  );
-                },
+                builder: pickerTheme,
               );
               if (picked != null) {
                 setState(() {

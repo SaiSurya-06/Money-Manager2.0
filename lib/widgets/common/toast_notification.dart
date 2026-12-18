@@ -28,21 +28,26 @@ class ToastNotification {
     scaffold.clearSnackBars();
     scaffold.showSnackBar(
       SnackBar(
-        content: Row(
-          children: [
-            Icon(icon, color: iconColor, size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: isError || isWarning ? Colors.white : Colors.white70,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  ),
+        content: Semantics(
+          liveRegion: true,
+          label: '${isError ? 'Error: ' : isWarning ? 'Warning: ' : ''}$message',
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              Icon(icon, color: iconColor, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: isError || isWarning ? Colors.white : Colors.white70,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         backgroundColor: bgColor.withValues(alpha: 0.95),
         behavior: SnackBarBehavior.floating,

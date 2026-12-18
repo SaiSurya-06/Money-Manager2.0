@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Build 96 native Android upgrade sign-off
 
 The repository owner executed the actual upgrade from published Build 63 to production-signed Build 96 and reported **8/8 PASS**. This report records the owner's evidence.

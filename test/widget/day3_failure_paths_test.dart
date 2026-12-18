@@ -108,7 +108,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('#61 a failed debt save shows the reason and keeps the form open', (tester) async {
+  testWidgets('#61 a failed debt save shows a plain message and keeps the form open', (tester) async {
     await pump(tester, const DebtsPage());
     await tester.tap(find.text('Add Debt / Loan'));
     await settle(tester);
@@ -129,7 +129,7 @@ void main() {
     expect(find.text('Debt added successfully.'), findsNothing);
   });
 
-  testWidgets('#61 a failed goal save shows the reason and keeps the form open', (tester) async {
+  testWidgets('#61 a failed goal save keeps the form open and shows no raw error text', (tester) async {
     await pump(tester, const SavingsGoalsPage());
     await tester.tap(find.text('Create Savings Goal'));
     await settle(tester);
