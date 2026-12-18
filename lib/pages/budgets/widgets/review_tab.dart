@@ -130,13 +130,20 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     onPressed: _selectedMood != null
                         ? () async {
                             final tags = _selectedReasonTags.join(',');
-                            await notifier.submitWeeklyCheckin(
+                            final saved = await notifier.submitWeeklyCheckin(
                               _selectedMood!,
                               tags.isNotEmpty ? tags : null,
                               _notesController.text.isNotEmpty ? _notesController.text : null,
                             );
 
                             if (!mounted || !context.mounted) return;
+                            if (!saved) {
+                              // The entries stay so the user can try again (#29).
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('The check-in could not be saved. Please try again.'), backgroundColor: Colors.redAccent),
+                              );
+                              return;
+                            }
                             setState(() {
                               _selectedMood = null;
                               _selectedReasonTags.clear();

@@ -5,6 +5,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/monthly_budget_summary_provider.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/pdf_report_helper.dart';
 import '../../../models/category.dart';
@@ -70,9 +71,10 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                       monthStr: monthStr,
                       currency: ref.read(authProvider).profile?.preferredCurrency ?? 'USD',
                     );
-                  } catch (e) {
-                    messenger.showSnackBar(SnackBar(
-                        content: Text('Failed to export PDF: $e'),
+                  } catch (e, stack) {
+                    AppLogger.e('Budget PDF export failed', error: e, stackTrace: stack, tag: 'TrackTab');
+                    messenger.showSnackBar(const SnackBar(
+                        content: Text('Failed to export PDF. Please try again.'),
                         backgroundColor: Colors.redAccent));
                   }
                 },
@@ -93,9 +95,10 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                       monthStr: monthStr,
                       currency: ref.read(authProvider).profile?.preferredCurrency ?? 'USD',
                     );
-                  } catch (e) {
-                    messenger.showSnackBar(SnackBar(
-                        content: Text('Failed to export CSV: $e'),
+                  } catch (e, stack) {
+                    AppLogger.e('Budget CSV export failed', error: e, stackTrace: stack, tag: 'TrackTab');
+                    messenger.showSnackBar(const SnackBar(
+                        content: Text('Failed to export CSV. Please try again.'),
                         backgroundColor: Colors.redAccent));
                   }
                 },
@@ -121,7 +124,8 @@ class _TrackTabState extends ConsumerState<TrackTab> {
         'INR';
     final currentMonth = DateTime.now().toIso8601String().substring(0, 7);
 
-    if (budgetsState.isLoading || categoriesState.isLoading) {
+    if (budgetsState.showsSpinner ||
+        (categoriesState.isLoading && categoriesState.categories.isEmpty)) {
       return const Center(
           child: CircularProgressIndicator(color: Colors.blueAccent));
     }

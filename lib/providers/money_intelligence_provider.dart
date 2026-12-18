@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import '../core/database/database.dart';
 import '../core/utils/app_logger.dart';
+import '../core/utils/date_helpers.dart';
 import '../core/analytics/financial_snapshot_builder.dart';
 import '../core/analytics/money_intelligence_engine.dart';
 import '../core/analytics/models/money_intelligence_report.dart';
@@ -56,13 +57,15 @@ class MoneyIntelligenceState {
 
 class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
   final Ref _ref;
-  final FinancialSnapshotBuilder _builder = FinancialSnapshotBuilder();
+  late final FinancialSnapshotBuilder _builder =
+      FinancialSnapshotBuilder(clock: _ref.read(budgetsClockProvider));
   Future<void>? _recalculation;
   int _revision = 0;
 
-  MoneyIntelligenceNotifier(this._ref)
+  /// [calculateOnStart] false lets a test hold the state without a database.
+  MoneyIntelligenceNotifier(this._ref, {bool calculateOnStart = true})
       : super(MoneyIntelligenceState(
-          selectedMonth: DateTime.now().toIso8601String().substring(0, 7),
+          selectedMonth: DateHelpers.toMonthString(_ref.read(budgetsClockProvider)()),
         )) {
     _ref.listen(transactionsProvider.select((state) => state.transactions),
         (_, __) => _recalculate());
@@ -74,7 +77,7 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
         (_, __) => _recalculate());
     _ref.listen(accountsProvider.select((state) => state.accounts),
         (_, __) => _recalculate());
-    _recalculate();
+    if (calculateOnStart) _recalculate();
   }
 
   Future<void> _recalculate() {

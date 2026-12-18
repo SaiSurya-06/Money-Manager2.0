@@ -193,7 +193,8 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
       );
     }
 
-    // 2. Error State
+    // 2. Error State: the plan could not be loaded. A failed save keeps the
+    // screen and shows its message beside the entries (#29).
     if (planningState.errorMessage != null) {
       return Scaffold(
         backgroundColor: bg,
@@ -210,10 +211,10 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                   style: TextStyle(color: textColor, fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  planningState.errorMessage!,
+                const Text(
+                  'Your plan could not be loaded. Your saved data is not affected.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                  style: TextStyle(color: Colors.grey, fontSize: 13),
                 ),
                 const SizedBox(height: 20),
                 ElevatedButton(
@@ -242,6 +243,14 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
               ),
             ),
             title: const Text('Money Map', style: TextStyle(fontWeight: FontWeight.bold)),
+            actions: [
+              // A month without a plan must not trap the user on this page (#13).
+              IconButton(
+                icon: const Icon(Icons.calendar_month),
+                tooltip: 'Select Month',
+                onPressed: () => _selectMonth(context, ref, planningState.selectedMonth),
+              ),
+            ],
           ),
           drawer: _buildDrawer(userName, isDark),
           body: Center(
@@ -257,6 +266,16 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                     size: 80,
                   ),
                   const SizedBox(height: 24),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => _selectMonth(context, ref, planningState.selectedMonth),
+                      icon: const Icon(Icons.calendar_month_outlined),
+                      label: Text(
+                        'No plan for ${DateFormat.yMMMM().format(DateTime.parse('${planningState.selectedMonth}-01'))}. Change month',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     'Welcome to Money Map, $userName 👋',
                     textAlign: TextAlign.center,
@@ -302,6 +321,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
           onCancel: () {
             setState(() => _showWizard = false);
             final notifier = ref.read(planningStateProvider.notifier);
+            // Entries are dropped; the stored plan and categories are not touched.
             notifier.resetPlan();
             notifier.loadPlanningMeta();
           },
@@ -487,7 +507,10 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
     final categoriesState = ref.watch(categoriesProvider);
     final summary = ref.watch(monthlyBudgetSummaryProvider(null));
 
-    if (budgetsState.isLoading || categoriesState.isLoading || state.isLoading ||
+    // A reload keeps what is on screen; only a month with nothing yet waits (#34).
+    if (budgetsState.showsSpinner ||
+        (categoriesState.isLoading && categoriesState.categories.isEmpty) ||
+        (state.isLoading && !state.isCompleted) ||
         state.selectedMonth != budgetsState.selectedMonth) {
       return const Center(
         child: CircularProgressIndicator(color: Colors.blueAccent),
