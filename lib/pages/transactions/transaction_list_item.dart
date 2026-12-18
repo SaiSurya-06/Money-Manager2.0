@@ -144,23 +144,25 @@ class TransactionListItem extends StatelessWidget {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Text(
+                    Flexible(child: Text(
                       accountName,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11,
                         color: Colors.grey,
                         ),
-                    ),
+                    )),
                     const SizedBox(width: 8),
                     Container(width: 4, height: 4, decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.grey)),
                     const SizedBox(width: 8),
-                    Text(
+                    Flexible(child: Text(
                       DateHelpers.formatDate(transaction.date),
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11,
                         color: Colors.grey,
                         ),
-                    ),
+                    )),
                   ],
                 ),
                 if (tagList.isNotEmpty) ...[
@@ -191,10 +193,10 @@ class TransactionListItem extends StatelessWidget {
           ),
           
           // Amount Label
-          Column(
+          Flexible(child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              FittedBox(fit: BoxFit.scaleDown, child: Text(
                 '${isPositive ? '+' : '-'}${CurrencyFormatter.format(transaction.amount, currency)}',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
@@ -205,7 +207,7 @@ class TransactionListItem extends StatelessWidget {
                           ? (isCreditTransfer ? (isDark ? AppColors.income : AppColors.incomeLight) : (isDark ? AppColors.goldHighlightDk : AppColors.gold))
                           : AppColors.expense),
                   ),
-              ),
+              )),
               if (transaction.recurrence != 'none')
                 Padding(
                   padding: const EdgeInsets.only(top: 2.0),
@@ -221,7 +223,7 @@ class TransactionListItem extends StatelessWidget {
                   ),
                 )
             ],
-          ),
+          )),
         ],
       ),
     );
