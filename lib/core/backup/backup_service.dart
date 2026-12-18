@@ -400,6 +400,15 @@ class BackupService {
         }
       }
       final sourceProfiles = imported.remove('user_profile') ?? const [];
+      // Older backups can hold two budgets for one category and month; the first is kept.
+      final backedUpBudgets = imported['budget'];
+      if (backedUpBudgets != null) {
+        final seenBudgets = <String>{};
+        imported['budget'] = [
+          for (final b in backedUpBudgets)
+            if (seenBudgets.add('${b['category_id']}|${b['month']}')) b,
+        ];
+      }
       if (imported.isEmpty) {
         throw const FormatException('The backup contains no supported financial tables.');
       }

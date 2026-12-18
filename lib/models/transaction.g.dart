@@ -27,6 +27,8 @@ _$TransactionImpl _$$TransactionImplFromJson(Map<String, dynamic> json) =>
       createdAt: DateTime.parse(json['created_at'] as String),
       subcategoryId: (json['subcategory_id'] as num?)?.toInt(),
       isBudgetIncluded: json['is_budget_included'] as bool? ?? true,
+      entryKind: json['entry_kind'] as String?,
+      entryOwnerId: (json['entry_owner_id'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$$TransactionImplToJson(_$TransactionImpl instance) =>
@@ -48,4 +50,6 @@ Map<String, dynamic> _$$TransactionImplToJson(_$TransactionImpl instance) =>
       'created_at': instance.createdAt.toIso8601String(),
       'subcategory_id': instance.subcategoryId,
       'is_budget_included': instance.isBudgetIncluded,
+      'entry_kind': instance.entryKind,
+      'entry_owner_id': instance.entryOwnerId,
     };

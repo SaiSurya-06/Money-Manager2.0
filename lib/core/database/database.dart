@@ -7,9 +7,12 @@ import 'category_rules.dart';
 import '../finance/ledger_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 24;
+  static const schemaVersion = 25;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
+
+  /// The last start-up repair failure, or null. It is also written to the log.
+  static Object? lastRepairError;
   Completer<void>? _replacement;
 
   static void setMockDatabase(Database db) {
@@ -96,19 +99,36 @@ class AppDatabase {
     return db;
   }
 
-  /// Idempotent safety net for restores and imports from older builds: keeps
-  /// the protected categories present and internal transfers category-free.
-  /// Never blocks opening the ledger (for example when it is read-only).
+  static const _repairStampKey = 'protected_repair_schema';
+
+  /// Safety net for restores and imports from older builds: keeps the
+  /// protected categories present and internal transfers category-free.
+  /// It scans the ledger, so it runs once per schema version (stamped in
+  /// backup_metadata). A failure is logged and kept in [lastRepairError], the
+  /// stamp stays unset so the next open tries again, and the ledger still opens.
   Future<void> _repairProtectedCategories(Database db) async {
     try {
       await db.transaction((txn) async {
         final columns = await txn.rawQuery('PRAGMA table_info(category)');
         if (!columns.any((c) => c['name'] == 'is_system')) return;
+        final stamped = await _hasTable(txn, 'backup_metadata');
+        if (stamped) {
+          final done = await txn.query('backup_metadata',
+              where: 'key = ?', whereArgs: [_repairStampKey]);
+          if (done.isNotEmpty && done.single['value'] == '$schemaVersion') return;
+        }
         await CategoryRules.ensureSystemCategories(txn);
         await CategoryRules.repairTransferCategories(txn);
+        if (stamped) {
+          await txn.insert('backup_metadata',
+              {'key': _repairStampKey, 'value': '$schemaVersion'},
+              conflictAlgorithm: ConflictAlgorithm.replace);
+        }
       });
-    } catch (e) {
-      assert(() { debugPrint('[DB onOpen category repair] $e'); return true; }());
+      lastRepairError = null;
+    } catch (e, stack) {
+      lastRepairError = e;
+      debugPrint('[DB onOpen category repair] failed, will retry on next open: $e\n$stack');
     }
   }
 
@@ -124,6 +144,12 @@ class AppDatabase {
 
   Future<bool> _hasTable(DatabaseExecutor db, String table) async =>
       (await db.rawQuery('PRAGMA table_info($table)')).isNotEmpty;
+
+  /// Partial ledgers (test fixtures, interrupted restores) may lack columns.
+  Future<bool> _hasColumns(DatabaseExecutor db, String table, List<String> names) async {
+    final have = (await db.rawQuery('PRAGMA table_info($table)')).map((c) => c['name']).toSet();
+    return names.every(have.contains);
+  }
 
   /// Adds a column only when the table lacks it, so a rerun is safe.
   Future<bool> _addColumn(
@@ -346,6 +372,186 @@ class AppDatabase {
       if (await _hasTable(db, 'transaction_log')) await _createLedgerIndexes(db);
       if (await _hasTable(db, 'sync_queue')) await db.delete('sync_queue');
     }
+    if (oldVersion < 25 && newVersion >= 25) {
+      await _migrateToV25(db);
+    }
+  }
+
+  /// Goal and debt entries get a stored kind and owner id, transfer templates
+  /// get a nullable category and a destination, and a category can hold one
+  /// budget per month. Atomic with the whole upgrade, safe to run again, and
+  /// verified before it returns (see docs/remediation/evidence/av2/migration_design.md).
+  Future<void> _migrateToV25(Database db) async {
+    final hasLedger = await _hasColumns(db, 'transaction_log', ['id', 'note', 'title', 'type']);
+    final before = await _v25Totals(db);
+    final note = <String, int>{};
+
+    if (hasLedger) {
+      await _addColumn(db, 'transaction_log', 'entry_kind', 'TEXT');
+      await _addColumn(db, 'transaction_log', 'entry_owner_id', 'INTEGER');
+      note.addAll(await _tagLegacyOwnedEntries(db));
+    }
+
+    if (await _hasColumns(db, 'transaction_template', ['title', 'account_id', 'category_id'])) {
+      final columns = await db.rawQuery('PRAGMA table_info(transaction_template)');
+      final category = columns.where((c) => c['name'] == 'category_id').firstOrNull;
+      if ((category != null && category['notnull'] == 1) ||
+          !columns.any((c) => c['name'] == 'destination_account_id')) {
+        await _rebuildTable(db, 'transaction_template', _templateDdl);
+      }
+    }
+
+    if (await _hasColumns(db, 'budget', ['id', 'category_id', 'month'])) {
+      final duplicates = await db.rawQuery(
+          'SELECT id, category_id, month FROM budget '
+          'WHERE id NOT IN (SELECT MIN(id) FROM budget GROUP BY category_id, month)');
+      if (duplicates.isNotEmpty) {
+        // The DAO showed the first row of each pair, so that one stays.
+        await db.execute('DELETE FROM budget '
+            'WHERE id NOT IN (SELECT MIN(id) FROM budget GROUP BY category_id, month)');
+        debugPrint('[DB upgrade v25] removed duplicate budgets (id, category, month): '
+            '${duplicates.map((d) => '${d['id']},${d['category_id']},${d['month']}').join('; ')}');
+      }
+      note['duplicate_budgets_removed'] = duplicates.length;
+      await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS budget_category_month '
+          'ON budget(category_id, month)');
+    }
+
+    final after = await _v25Totals(db);
+    final expectedBudgets = before['budget_distinct'];
+    if (before['ledger_rows'] != after['ledger_rows'] ||
+        before['ledger_total'] != after['ledger_total'] ||
+        before['balance_total'] != after['balance_total'] ||
+        before['template_rows'] != after['template_rows'] ||
+        expectedBudgets != after['budget_rows']) {
+      throw StateError('The upgrade to schema 25 changed ledger, balance, template or budget totals.');
+    }
+
+    final summary = note.entries.map((e) => '${e.key}: ${e.value}').join(', ');
+    debugPrint('[DB upgrade v25] $summary');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS migration_audit (
+        version INTEGER PRIMARY KEY,
+        migrated_at TEXT NOT NULL,
+        record_counts TEXT NOT NULL,
+        validation_result TEXT NOT NULL
+      )
+    ''');
+    await db.insert('migration_audit', {
+      'version': 25,
+      'migrated_at': DateTime.now().toIso8601String(),
+      'record_counts': summary,
+      'validation_result': 'PASSED_VERIFIED',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Map<String, int>> _v25Totals(DatabaseExecutor db) async {
+    Future<int> one(String sql) async =>
+        (await db.rawQuery(sql)).single.values.first as int? ?? 0;
+    return {
+      if (await _hasColumns(db, 'transaction_log', ['amount_minor'])) ...{
+        'ledger_rows': await one('SELECT COUNT(*) FROM transaction_log'),
+        'ledger_total': await one('SELECT CAST(TOTAL(amount_minor) AS INTEGER) FROM transaction_log'),
+      },
+      if (await _hasColumns(db, 'account', ['balance_minor']))
+        'balance_total': await one('SELECT CAST(TOTAL(balance_minor) AS INTEGER) FROM account'),
+      if (await _hasTable(db, 'transaction_template'))
+        'template_rows': await one('SELECT COUNT(*) FROM transaction_template'),
+      if (await _hasColumns(db, 'budget', ['category_id', 'month'])) ...{
+        'budget_rows': await one('SELECT COUNT(*) FROM budget'),
+        'budget_distinct': await one(
+            'SELECT COUNT(*) FROM (SELECT 1 FROM budget GROUP BY category_id, month)'),
+      },
+    };
+  }
+
+  /// Tags an entry only when its owner is certain: the note and title are the
+  /// ones the app wrote, exactly one goal (or debt) has that name and, for a
+  /// goal, its entries add up to the goal's saved amount. Everything else
+  /// stays untagged and is counted, never guessed.
+  Future<Map<String, int>> _tagLegacyOwnedEntries(DatabaseExecutor db) async {
+    final counts = <String, int>{'tagged': 0, 'ambiguous': 0, 'ownerless': 0, 'unreconciled': 0};
+    if (!await _hasColumns(db, 'savings_goal', ['id', 'name', 'current_amount_minor']) ||
+        !await _hasColumns(db, 'debt_loan', ['id', 'name']) ||
+        !await _hasColumns(db, 'transaction_log',
+            ['parent_id', 'amount_minor', 'transfer_to_account_id', 'entry_kind', 'entry_owner_id'])) {
+      return counts;
+    }
+    final rows = await db.rawQuery(
+        'SELECT id, title, note, type, amount_minor, transfer_to_account_id FROM transaction_log '
+        'WHERE entry_kind IS NULL AND parent_id IS NULL AND note IS NOT NULL '
+        "AND (note GLOB 'Contribution to savings goal \"*' OR note GLOB 'Withdrawal from savings goal \"*' "
+        "OR note GLOB 'Payment towards debt/loan \"*')");
+    final goals = <String, List<Map<String, Object?>>>{};
+    for (final g in await db.query('savings_goal', columns: ['id', 'name', 'current_amount_minor'])) {
+      goals.putIfAbsent(g['name'] as String, () => []).add(g);
+    }
+    final debts = <String, List<int>>{};
+    for (final d in await db.query('debt_loan', columns: ['id', 'name'])) {
+      debts.putIfAbsent(d['name'] as String, () => []).add(d['id'] as int);
+    }
+
+    // Candidate entries per goal name, so a goal can be reconciled before any tag is written.
+    final candidates = <(String, String), List<Map<String, Object?>>>{};
+    for (final row in rows) {
+      final owned = LedgerRules.parseOwnedEntry(row['note'] as String?,
+          title: row['title'] as String?,
+          type: row['type'] as String?,
+          hasDestination: row['transfer_to_account_id'] != null);
+      if (owned == null) continue;
+      candidates.putIfAbsent((owned.kind, owned.name), () => []).add({...row, 'kind': owned.kind});
+    }
+    final goalNet = <String, int>{};
+    for (final entry in candidates.entries) {
+      final (kind, name) = entry.key;
+      if (kind == LedgerRules.debtPayment) continue;
+      final sign = kind == LedgerRules.goalContribution ? 1 : -1;
+      for (final row in entry.value) {
+        goalNet[name] = (goalNet[name] ?? 0) + sign * (row['amount_minor'] as int? ?? 0);
+      }
+    }
+
+    for (final entry in candidates.entries) {
+      final (kind, name) = entry.key;
+      final isDebt = kind == LedgerRules.debtPayment;
+      final owners = isDebt ? (debts[name] ?? const <int>[]) : [
+        for (final g in goals[name] ?? const []) g['id'] as int];
+      if (owners.isEmpty) {
+        counts['ownerless'] = counts['ownerless']! + entry.value.length;
+        continue;
+      }
+      if (owners.length > 1) {
+        counts['ambiguous'] = counts['ambiguous']! + entry.value.length;
+        continue;
+      }
+      if (!isDebt && goalNet[name] != goals[name]!.single['current_amount_minor']) {
+        counts['unreconciled'] = counts['unreconciled']! + entry.value.length;
+        continue;
+      }
+      for (final row in entry.value) {
+        counts['tagged'] = counts['tagged']! + await db.update('transaction_log',
+            {'entry_kind': kind, 'entry_owner_id': owners.single},
+            where: 'id = ? AND entry_kind IS NULL', whereArgs: [row['id']]);
+      }
+    }
+    return counts;
+  }
+
+  /// Entries from before schema 25 that no goal or debt could be proven to own.
+  /// They still count as spending or income; the upgrade note has the reason.
+  Future<int> untaggedLegacyEntryCount([DatabaseExecutor? executor]) async {
+    final db = executor ?? await database;
+    if (!await _hasColumns(db, 'transaction_log', ['entry_kind', 'note', 'title', 'type'])) return 0;
+    final rows = await db.rawQuery(
+        'SELECT note, title, type, transfer_to_account_id FROM transaction_log '
+        'WHERE entry_kind IS NULL AND parent_id IS NULL AND note IS NOT NULL');
+    return rows
+        .where((r) => LedgerRules.parseOwnedEntry(r['note'] as String?,
+                title: r['title'] as String?,
+                type: r['type'] as String?,
+                hasDestination: r['transfer_to_account_id'] != null) !=
+            null)
+        .length;
   }
 
   /// Repairs dangling references, then replaces the ledger's cascading keys.
@@ -730,24 +936,12 @@ class AppDatabase {
       columns: ['id', 'note', 'type'],
       where: "note LIKE '%target account ID: %'",
     );
-    final transferRegExp = RegExp(r'Transfer to target account ID:\s*(\d+)', caseSensitive: false);
-    final ccRegExp = RegExp(r'Credit Card [Pp]ayment to (?:target )?account ID:\s*(\d+)', caseSensitive: false);
-
     for (var tx in txs) {
       final id = tx['id'] as int;
       final note = tx['note'] as String?;
       if (note == null) continue;
 
-      int? targetAccountId;
-      final transferMatch = transferRegExp.firstMatch(note);
-      if (transferMatch != null) {
-        targetAccountId = int.tryParse(transferMatch.group(1) ?? '');
-      } else {
-        final ccMatch = ccRegExp.firstMatch(note);
-        if (ccMatch != null) {
-          targetAccountId = int.tryParse(ccMatch.group(1) ?? '');
-        }
-      }
+      final targetAccountId = LedgerRules.destinationOf(tx['type'] as String, null, note);
 
       if (targetAccountId != null) {
         await db.update(
@@ -881,6 +1075,8 @@ class AppDatabase {
         recurrence_template_id INTEGER,
         recurrence_scheduled_date TEXT,
         recurrence_resume_after TEXT,
+        entry_kind TEXT,
+        entry_owner_id INTEGER,
         FOREIGN KEY (account_id) REFERENCES account (id),
         FOREIGN KEY (category_id) REFERENCES category (id),
         FOREIGN KEY (subcategory_id) REFERENCES category (id) ON DELETE SET NULL
@@ -894,10 +1090,12 @@ class AppDatabase {
         amount REAL NOT NULL,
         amount_minor INTEGER NOT NULL DEFAULT 0,
         type TEXT NOT NULL,
-        category_id INTEGER NOT NULL,
+        category_id INTEGER,
         account_id INTEGER NOT NULL,
+        destination_account_id INTEGER,
         FOREIGN KEY (account_id) REFERENCES account (id) ON DELETE CASCADE,
-        FOREIGN KEY (category_id) REFERENCES category (id)
+        FOREIGN KEY (category_id) REFERENCES category (id),
+        FOREIGN KEY (destination_account_id) REFERENCES account (id) ON DELETE SET NULL
       )
   ''';
 
@@ -981,6 +1179,7 @@ class AppDatabase {
         FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE
       )
     ''');
+    await db.execute('CREATE UNIQUE INDEX budget_category_month ON budget(category_id, month)');
 
     // 6. Partner Snapshot Table
     await db.execute('''

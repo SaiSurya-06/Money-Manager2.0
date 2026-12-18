@@ -27,6 +27,9 @@ class Transaction with _$Transaction {
     @JsonKey(name: 'created_at') required DateTime createdAt,
     @JsonKey(name: 'subcategory_id') int? subcategoryId,
     @JsonKey(name: 'is_budget_included') @Default(true) bool isBudgetIncluded,
+    // Goal or debt entry: what it is and which goal or debt owns it (see LedgerRules).
+    @JsonKey(name: 'entry_kind') String? entryKind,
+    @JsonKey(name: 'entry_owner_id') int? entryOwnerId,
   }) = _Transaction;
 
   int get amountMinorUnits => Money.fromMajorUnits(amount).minorUnits;
@@ -42,6 +45,11 @@ class Transaction with _$Transaction {
       map['recurrence_end_date'] = recurrenceEndDate!.toIso8601String().substring(0, 10);
     }
     map['amount_minor'] = amountMinorUnits;
+    // Left out when unset so a plain entry never needs the goal/debt columns.
+    if (entryKind == null) {
+      map.remove('entry_kind');
+      map.remove('entry_owner_id');
+    }
     return map;
   }
 
@@ -59,6 +67,11 @@ class Transaction with _$Transaction {
     }
     return Transaction.fromJson(adjustedMap);
   }
+
+  bool get isGoalMove => LedgerRules.isGoalKind(entryKind);
+
+  /// Transfers, card payments and goal moves: they move balances but are never income or spending.
+  bool get isInternal => LedgerRules.isInternal(type, transferToAccountId, note, entryKind);
 
   int? get effectiveDestinationAccountId {
     return LedgerRules.destinationOf(type, transferToAccountId, note);
