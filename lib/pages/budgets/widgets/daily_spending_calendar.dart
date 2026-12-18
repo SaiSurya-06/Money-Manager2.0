@@ -12,6 +12,7 @@ import '../../../providers/budgets_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/monthly_budget_summary_provider.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../theme/app_theme.dart';
 
 class DailySpendingCalendar extends ConsumerStatefulWidget {
   const DailySpendingCalendar({super.key, this.dashboard = false});
@@ -259,7 +260,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
               color: remaining < 0
                   ? Theme.of(context).colorScheme.error
                   : (Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFFD4AF37)
+                      ? AppColors.gold
                       : const Color(0xFF7A5A00)),
             ),
             const SizedBox(height: 10),
@@ -380,8 +381,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
       cellColor = const Color(0xFF43A047).withValues(alpha: 0.12);
       badgeColor = const Color(0xFF43A047);
     } else {
-      cellColor = const Color(0xFFE53935).withValues(alpha: 0.12);
-      badgeColor = const Color(0xFFE53935);
+      cellColor = AppColors.expense.withValues(alpha: 0.12);
+      badgeColor = AppColors.expense;
     }
 
     final isToday = DateUtils.isSameDay(day.date, DateTime.now());
@@ -443,7 +444,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: 10,
                       fontWeight: FontWeight.bold,
                       color: badgeColor,
                     ),
@@ -509,7 +510,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
       context: context,
       isScrollControlled: true,
       showDragHandle: false,
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -541,8 +542,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                     DateFormat('EEEE, MMMM d, yyyy').format(day.date),
                     style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Inter'),
+                        fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -556,7 +556,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: isDark
-                          ? const Color(0xFF161625)
+                          ? AppColors.insetDark
                           : const Color(0xFFF7F7F9),
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -590,7 +590,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                                 ? 'Recorded eligible spending'
                                 : null,
                             CurrencyFormatter.format(day.actualSpent, currency),
-                            color: const Color(0xFFE53935)),
+                            color: AppColors.expense),
                         if (!day.isFuture) ...[
                           const Divider(height: 14),
                           _buildBreakdownRow(
@@ -609,7 +609,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                               isBold: true,
                               color: day.carriedOutMinor >= 0
                                   ? const Color(0xFF43A047)
-                                  : const Color(0xFFE53935),
+                                  : AppColors.expense,
                             ),
                           ],
                         ],
@@ -646,7 +646,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                             horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
                           color:
-                              isDark ? const Color(0xFF161625) : Colors.white,
+                              isDark ? AppColors.insetDark : Colors.white,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                               color: Colors.grey.withValues(alpha: 0.15)),
@@ -654,7 +654,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                         child: Row(
                           children: [
                             const Icon(Icons.arrow_downward,
-                                color: Color(0xFFE53935), size: 16),
+                                color: AppColors.expense, size: 16),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Column(
@@ -675,7 +675,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 12,
-                                  color: Color(0xFFE53935)),
+                                  color: AppColors.expense),
                             ),
                           ],
                         ),
@@ -712,8 +712,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
             fontSize: 12,
             fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
             color: color,
-            fontFamily: 'Inter',
-          ),
+            ),
         )),
       ],
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 
 class ConfirmationDialog extends StatelessWidget {
   final String title;
@@ -23,24 +24,22 @@ class ConfirmationDialog extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: Text(
         title,
         style: TextStyle(
           fontSize: 20,
           fontWeight: FontWeight.bold,
-          color: isDark ? Colors.white : const Color(0xFF1A1A26),
-          fontFamily: 'Inter',
-        ),
+          color: isDark ? Colors.white : AppColors.inkDark,
+          ),
       ),
       content: Text(
         content,
         style: TextStyle(
           fontSize: 15,
-          color: isDark ? const Color(0xFFB0B0C0) : const Color(0xFF6C6C7D),
-          fontFamily: 'Inter',
-        ),
+          color: isDark ? const Color(0xFFB0B0C0) : AppColors.mutedText,
+          ),
       ),
       actionsPadding: const EdgeInsets.only(bottom: 16, right: 16),
       actions: [
@@ -49,15 +48,14 @@ class ConfirmationDialog extends StatelessWidget {
           child: Text(
             cancelLabel,
             style: TextStyle(
-              color: isDark ? Colors.grey : const Color(0xFF6C6C7D),
+              color: isDark ? Colors.grey : AppColors.mutedText,
               fontWeight: FontWeight.w600,
-              fontFamily: 'Inter',
-            ),
+              ),
           ),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: isDestructive ? const Color(0xFFE53935) : const Color(0xFF1E88E5),
+            backgroundColor: isDestructive ? AppColors.expense : const Color(0xFF1E88E5),
             foregroundColor: Colors.white,
             minimumSize: const Size(90, 40),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -72,8 +70,7 @@ class ConfirmationDialog extends StatelessWidget {
             style: const TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 14,
-              fontFamily: 'Inter',
-            ),
+              ),
           ),
         ),
       ],

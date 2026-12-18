@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
+import '../../theme/app_theme.dart';
 
 class SkeletonLoader extends StatelessWidget {
   final double width;
@@ -17,7 +18,7 @@ class SkeletonLoader extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
-    final baseColor = isDark ? const Color(0xFF1E1E2E) : const Color(0xFFE0E0E6);
+    final baseColor = isDark ? AppColors.dialogDark : const Color(0xFFE0E0E6);
     final highlightColor = isDark ? const Color(0xFF2C2C3E) : const Color(0xFFF5F5F7);
 
     return Shimmer.fromColors(

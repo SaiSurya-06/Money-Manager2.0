@@ -6,6 +6,19 @@ import '../../transactions/transaction_form.dart';
 import '../../../core/utils/currency_formatter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../theme/app_theme.dart';
+
+/// 0 for a day without spending, otherwise 1 to 5 by share of the month's busiest day.
+@visibleForTesting
+int calendarSpendLevel(double expenses, double busiestDay) {
+  if (expenses <= 0 || busiestDay <= 0) return 0;
+  final share = expenses / busiestDay;
+  if (share <= 0.1) return 1;
+  if (share <= 0.3) return 2;
+  if (share <= 0.55) return 3;
+  if (share <= 0.8) return 4;
+  return 5;
+}
 
 class CalendarWidget extends ConsumerStatefulWidget {
   final List<Transaction> transactions;
@@ -107,7 +120,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -145,8 +158,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       if (!widget.isReadOnly)
                         IconButton(
@@ -155,7 +167,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                             _openTransactionForm(date);
                           },
                           icon: const Icon(Icons.add_circle,
-                              color: Color(0xFFE53935), size: 30),
+                              color: AppColors.expense, size: 30),
                         ),
                     ],
                   ),
@@ -188,12 +200,11 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                     Text(
                                       'INCOME',
                                       style: TextStyle(
-                                        fontSize: 9,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                         color: Colors.green,
                                         letterSpacing: 0.8,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ],
                                 ),
@@ -204,8 +215,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                     fontSize: 15,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.green,
-                                    fontFamily: 'Inter',
-                                  ),
+                                    ),
                                 ),
                               ],
                             ),
@@ -218,11 +228,11 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 12),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE53935)
+                              color: AppColors.expense
                                   .withValues(alpha: isDark ? 0.15 : 0.08),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                  color: const Color(0xFFE53935)
+                                  color: AppColors.expense
                                       .withValues(alpha: 0.25)),
                             ),
                             child: Column(
@@ -231,17 +241,16 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                 const Row(
                                   children: [
                                     Icon(Icons.arrow_upward,
-                                        color: Color(0xFFE53935), size: 13),
+                                        color: AppColors.expense, size: 13),
                                     SizedBox(width: 4),
                                     Text(
                                       'EXPENSE',
                                       style: TextStyle(
-                                        fontSize: 9,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.bold,
-                                        color: Color(0xFFE53935),
+                                        color: AppColors.expense,
                                         letterSpacing: 0.8,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ],
                                 ),
@@ -251,9 +260,8 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFFE53935),
-                                    fontFamily: 'Inter',
-                                  ),
+                                    color: AppColors.expense,
+                                    ),
                                 ),
                               ],
                             ),
@@ -266,13 +274,13 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 12),
                             decoration: BoxDecoration(
-                              color: (dayNet >= 0 ? Colors.green : const Color(0xFFE53935))
+                              color: (dayNet >= 0 ? Colors.green : AppColors.expense)
                                   .withValues(alpha: isDark ? 0.12 : 0.06),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: (dayNet >= 0
                                         ? Colors.green
-                                        : const Color(0xFFE53935))
+                                        : AppColors.expense)
                                     .withValues(alpha: 0.2),
                               ),
                             ),
@@ -287,21 +295,20 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                           : Icons.trending_down,
                                       color: dayNet >= 0
                                           ? Colors.green
-                                          : const Color(0xFFE53935),
+                                          : AppColors.expense,
                                       size: 13,
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
                                       'NET',
                                       style: TextStyle(
-                                        fontSize: 9,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                         color: dayNet >= 0
                                             ? Colors.green
-                                            : const Color(0xFFE53935),
+                                            : AppColors.expense,
                                         letterSpacing: 0.8,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ],
                                 ),
@@ -313,9 +320,8 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                     fontWeight: FontWeight.bold,
                                     color: dayNet >= 0
                                         ? Colors.green
-                                        : const Color(0xFFE53935),
-                                    fontFamily: 'Inter',
-                                  ),
+                                        : AppColors.expense,
+                                    ),
                                 ),
                               ],
                             ),
@@ -342,8 +348,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                           'No transactions logged for this day.',
                           style: TextStyle(
                             color: isDark ? Colors.white54 : Colors.black45,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ),
                     )
@@ -382,7 +387,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                       decoration: BoxDecoration(
                                         color: (isIncome
                                                 ? Colors.green
-                                                : const Color(0xFFE53935))
+                                                : AppColors.expense)
                                             .withValues(alpha: 0.1),
                                         shape: BoxShape.circle,
                                       ),
@@ -392,7 +397,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                             : Icons.arrow_upward,
                                         color: isIncome
                                             ? Colors.green
-                                            : const Color(0xFFE53935),
+                                            : AppColors.expense,
                                         size: 18,
                                       ),
                                     ),
@@ -407,8 +412,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 14,
-                                              fontFamily: 'Inter',
-                                            ),
+                                              ),
                                           ),
                                           if (tx.note != null &&
                                               tx.note!.isNotEmpty)
@@ -419,8 +423,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                               style: const TextStyle(
                                                 color: Colors.grey,
                                                 fontSize: 11,
-                                                fontFamily: 'Inter',
-                                              ),
+                                                ),
                                             ),
                                         ],
                                       ),
@@ -432,9 +435,8 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                                         fontSize: 14,
                                         color: isIncome
                                             ? Colors.green
-                                            : const Color(0xFFE53935),
-                                        fontFamily: 'Inter',
-                                      ),
+                                            : AppColors.expense,
+                                        ),
                                     ),
                                   ],
                                 ),
@@ -496,6 +498,12 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     final now = DateTime.now();
     final todayStr = now.toIso8601String().substring(0, 10);
 
+    var busiestDay = 0.0;
+    for (int day = 1; day <= totalDays; day++) {
+      final spent = _dailyExpenses[DateTime(_focusedMonth.year, _focusedMonth.month, day).toIso8601String().substring(0, 10)] ?? 0.0;
+      if (spent > busiestDay) busiestDay = spent;
+    }
+
     for (int day = 1; day <= totalDays; day++) {
       final cellDate = DateTime(_focusedMonth.year, _focusedMonth.month, day);
       final cellDateStr = cellDate.toIso8601String().substring(0, 10);
@@ -509,9 +517,10 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
       Color? cellBorder;
       Color textColor = isDark ? Colors.white70 : Colors.black87;
       FontWeight textWeight = FontWeight.normal;
+      var spendLevel = 0;
 
       if (isToday) {
-        cellBorder = const Color(0xFFE53935);
+        cellBorder = AppColors.expense;
         textWeight = FontWeight.bold;
       }
 
@@ -523,28 +532,30 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
         cellBorder = cellBorder ?? Colors.blue.withValues(alpha: 0.4);
         textColor = isDark ? Colors.blueAccent : Colors.blue[800]!;
       } else {
-        // We have expenses
-        if (expenses <= 15) {
+        // Bands follow this month's own busiest day, so they suit any currency (#105).
+        final level = calendarSpendLevel(expenses, busiestDay);
+        spendLevel = level;
+        if (level == 1) {
           cellBg = Colors.green.withValues(alpha: isDark ? 0.2 : 0.12);
           cellBorder = cellBorder ?? Colors.green.withValues(alpha: 0.3);
           textColor = isDark ? Colors.greenAccent : Colors.green[800]!;
-        } else if (expenses <= 45) {
+        } else if (level == 2) {
           cellBg = Colors.green.withValues(alpha: isDark ? 0.45 : 0.3);
           cellBorder = cellBorder ?? Colors.green.withValues(alpha: 0.6);
           textColor = isDark ? Colors.white : Colors.green[900]!;
           textWeight = FontWeight.bold;
-        } else if (expenses <= 100) {
-          cellBg = const Color(0xFFE53935).withValues(alpha: isDark ? 0.2 : 0.12);
-          cellBorder = cellBorder ?? const Color(0xFFE53935).withValues(alpha: 0.3);
+        } else if (level == 3) {
+          cellBg = AppColors.expense.withValues(alpha: isDark ? 0.2 : 0.12);
+          cellBorder = cellBorder ?? AppColors.expense.withValues(alpha: 0.3);
           textColor = isDark ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
-        } else if (expenses <= 250) {
-          cellBg = const Color(0xFFE53935).withValues(alpha: isDark ? 0.45 : 0.3);
-          cellBorder = cellBorder ?? const Color(0xFFE53935).withValues(alpha: 0.6);
+        } else if (level == 4) {
+          cellBg = AppColors.expense.withValues(alpha: isDark ? 0.45 : 0.3);
+          cellBorder = cellBorder ?? AppColors.expense.withValues(alpha: 0.6);
           textColor = isDark ? Colors.white : const Color(0xFFB71C1C);
           textWeight = FontWeight.bold;
         } else {
-          cellBg = const Color(0xFFE53935).withValues(alpha: isDark ? 0.75 : 0.65);
-          cellBorder = cellBorder ?? const Color(0xFFE53935);
+          cellBg = AppColors.expense.withValues(alpha: isDark ? 0.75 : 0.65);
+          cellBorder = cellBorder ?? AppColors.expense;
           textColor = Colors.white;
           textWeight = FontWeight.bold;
         }
@@ -563,13 +574,41 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                   ? Border.all(color: cellBorder, width: isToday ? 1.5 : 1.0)
                   : null,
             ),
-            child: Text(
-              day.toString(),
-              style: TextStyle(
-                fontWeight: textWeight,
-                fontSize: 13,
-                color: textColor,
-                fontFamily: 'Inter',
+            child: Semantics(
+              label: '${DateFormat('d MMMM').format(cellDate)}, ${txs.isEmpty ? 'no transactions' : '${txs.length} transactions'}'
+                  '${spendLevel > 0 ? ', spending level $spendLevel of 5' : ''}',
+              excludeSemantics: true,
+              button: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    day.toString(),
+                    style: TextStyle(
+                      fontWeight: textWeight,
+                      fontSize: 13,
+                      color: textColor,
+                      ),
+                  ),
+                  // One dot per spending level: the colour is not the only cue.
+                  if (spendLevel > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < spendLevel; i++)
+                            Container(
+                              width: 3,
+                              height: 3,
+                              margin: const EdgeInsets.symmetric(horizontal: 0.5),
+                              decoration: BoxDecoration(color: textColor, shape: BoxShape.circle),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -597,7 +636,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              IconButton(
+              IconButton(tooltip: 'Previous', 
                 onPressed: _previousMonth,
                 icon: const Icon(Icons.chevron_left, size: 20),
               ),
@@ -606,10 +645,9 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 15,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
-              IconButton(
+              IconButton(tooltip: 'Next', 
                 onPressed: _nextMonth,
                 icon: const Icon(Icons.chevron_right, size: 20),
               ),
@@ -631,8 +669,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                       color: isDark ? Colors.white30 : Colors.black38,
                       fontWeight: FontWeight.bold,
                       fontSize: 11,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 ),
               );
@@ -662,9 +699,8 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                 'Less ',
                 style: TextStyle(
                   color: isDark ? Colors.white30 : Colors.black38,
-                  fontSize: 9,
-                  fontFamily: 'Inter',
-                ),
+                  fontSize: 10,
+                  ),
               ),
               _buildLegendBox(isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02), isDark ? Colors.white10 : Colors.black12),
               const SizedBox(width: 4),
@@ -672,18 +708,17 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
               const SizedBox(width: 4),
               _buildLegendBox(Colors.green.withValues(alpha: isDark ? 0.45 : 0.3), Colors.green.withValues(alpha: 0.6)),
               const SizedBox(width: 4),
-              _buildLegendBox(const Color(0xFFE53935).withValues(alpha: isDark ? 0.2 : 0.12), const Color(0xFFE53935).withValues(alpha: 0.3)),
+              _buildLegendBox(AppColors.expense.withValues(alpha: isDark ? 0.2 : 0.12), AppColors.expense.withValues(alpha: 0.3)),
               const SizedBox(width: 4),
-              _buildLegendBox(const Color(0xFFE53935).withValues(alpha: isDark ? 0.45 : 0.3), const Color(0xFFE53935).withValues(alpha: 0.6)),
+              _buildLegendBox(AppColors.expense.withValues(alpha: isDark ? 0.45 : 0.3), AppColors.expense.withValues(alpha: 0.6)),
               const SizedBox(width: 4),
-              _buildLegendBox(const Color(0xFFE53935).withValues(alpha: isDark ? 0.75 : 0.65), const Color(0xFFE53935)),
+              _buildLegendBox(AppColors.expense.withValues(alpha: isDark ? 0.75 : 0.65), AppColors.expense),
               Text(
                 ' More',
                 style: TextStyle(
                   color: isDark ? Colors.white30 : Colors.black38,
-                  fontSize: 9,
-                  fontFamily: 'Inter',
-                ),
+                  fontSize: 10,
+                  ),
               ),
               const SizedBox(width: 12),
               Container(
@@ -699,9 +734,8 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
                 ' Income Only',
                 style: TextStyle(
                   color: isDark ? Colors.white30 : Colors.black38,
-                  fontSize: 9,
-                  fontFamily: 'Inter',
-                ),
+                  fontSize: 10,
+                  ),
               ),
             ],
           ),

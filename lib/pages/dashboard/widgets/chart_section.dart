@@ -6,6 +6,17 @@ import '../../../widgets/common/skeleton_loader.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../theme/app_theme.dart';
+
+/// Axis limits that always contain the whole line, also when every value is negative (#106).
+@visibleForTesting
+({double min, double max}) netWorthChartBounds(double minY, double maxY) {
+  if (minY == maxY) {
+    return minY < 0 ? (min: minY * 1.5, max: 0) : (min: 0, max: maxY > 0 ? maxY * 1.5 : 100);
+  }
+  final pad = (maxY - minY) * 0.1;
+  return (min: minY < 0 ? minY - pad : 0, max: maxY + pad);
+}
 
 class ChartSection extends ConsumerStatefulWidget {
   final List<MonthlyComparison> monthlyData;
@@ -102,12 +113,12 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: active 
-              ? const Color(0xFFE53935) 
+              ? AppColors.expense 
               : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: active 
-                ? const Color(0xFFE53935) 
+                ? AppColors.expense 
                 : (isDark ? Colors.white10 : Colors.black12),
             width: 1,
           ),
@@ -120,8 +131,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                 : (isDark ? Colors.white70 : Colors.black87),
             fontWeight: active ? FontWeight.bold : FontWeight.w500,
             fontSize: 12,
-            fontFamily: 'Inter',
-          ),
+            ),
         ),
       ),
     );
@@ -159,7 +169,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.read(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final goldColor = isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37);
+    final goldColor = isDark ? AppColors.goldHighlightDk : AppColors.gold;
     
     // Map data points
     final List<FlSpot> spots = [];
@@ -173,10 +183,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     }
     if (minY == double.infinity) minY = 0;
     if (maxY == -double.infinity) maxY = 100;
-    if (minY == maxY) {
-      minY = 0;
-      maxY = maxY > 0 ? maxY * 1.5 : 100;
-    }
+    final bounds = netWorthChartBounds(minY, maxY);
 
     final yInterval = mathMax(1.0, ((maxY - minY) / 4).roundToDouble());
 
@@ -185,8 +192,8 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
         Expanded(
           child: LineChart(
             LineChartData(
-              minY: minY < 0 ? minY * 1.1 : 0,
-              maxY: maxY * 1.15,
+              minY: bounds.min,
+              maxY: bounds.max,
               gridData: FlGridData(
                 show: true,
                 drawVerticalLine: true,
@@ -225,7 +232,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                         _formatCompactAmount(value, currency),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black45,
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
                       );
@@ -261,10 +268,9 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                           '${date.day}/${date.month}',
                           style: TextStyle(
                             color: isDark ? Colors.white54 : Colors.black45,
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       );
                     },
@@ -291,7 +297,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                       radius: 3,
                       color: goldColor,
                       strokeWidth: 1.5,
-                      strokeColor: isDark ? const Color(0xFF141420) : Colors.white,
+                      strokeColor: isDark ? AppColors.darkSurface : Colors.white,
                     ),
                   ),
                   belowBarData: BarAreaData(
@@ -309,7 +315,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
               ],
               lineTouchData: LineTouchData(
                 touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (_) => isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                  getTooltipColor: (_) => isDark ? AppColors.dialogDark : Colors.white,
                   getTooltipItems: (touchedSpots) {
                     return touchedSpots.map((spot) {
                       final amount = spot.y;
@@ -321,8 +327,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                           color: goldColor,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       );
                     }).toList();
                   },
@@ -345,8 +350,8 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     final authState = ref.read(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
-    final incomeColor = isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71);
-    const expenseColor = Color(0xFFE53935);
+    final incomeColor = isDark ? AppColors.income : AppColors.incomeLight;
+    const expenseColor = AppColors.expense;
 
     double maxVal = 0.0;
     for (var d in widget.monthlyData) {
@@ -433,7 +438,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                         _formatCompactAmount(value, currency),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black45,
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
                       );
@@ -469,8 +474,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                             color: isDark ? Colors.white70 : Colors.black87,
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       );
                     },
@@ -486,7 +490,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
               ),
               barTouchData: BarTouchData(
                 touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) => isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                  getTooltipColor: (_) => isDark ? AppColors.dialogDark : Colors.white,
                   getTooltipItem: (group, groupIndex, rod, rodIndex) {
                     final valType = rodIndex == 0 ? 'Income' : 'Expense';
                     final color = rodIndex == 0 ? incomeColor : expenseColor;
@@ -496,8 +500,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                         color: color,
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     );
                   },
                 ),
@@ -534,7 +537,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                   child: Container(
                      alignment: Alignment.center,
                      decoration: BoxDecoration(
-                       color: !_isIncomePie ? const Color(0xFFE53935) : Colors.transparent,
+                       color: !_isIncomePie ? AppColors.expense : Colors.transparent,
                        borderRadius: BorderRadius.circular(10),
                      ),
                      child: Text(
@@ -543,8 +546,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                          fontSize: 11,
                          fontWeight: FontWeight.bold,
                          color: !_isIncomePie ? Colors.white : (isDark ? Colors.white70 : Colors.black54),
-                         fontFamily: 'Inter',
-                       ),
+                         ),
                      ),
                   ),
                 ),
@@ -556,7 +558,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                   child: Container(
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: _isIncomePie ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : Colors.transparent,
+                      color: _isIncomePie ? (isDark ? AppColors.income : AppColors.incomeLight) : Colors.transparent,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -565,8 +567,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         color: _isIncomePie ? Colors.white : (isDark ? Colors.white70 : Colors.black54),
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                   ),
                 ),
@@ -665,11 +666,10 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                   title: showTitle ? '${item.percentage.toStringAsFixed(0)}%' : '',
                   radius: 24,
                   titleStyle: const TextStyle(
-                    fontSize: 8,
+                    fontSize: 10,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 );
               }),
               sectionsSpace: 2,
@@ -710,28 +710,35 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                             item.categoryName,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: FontWeight.w500,
                               color: isDark ? Colors.white70 : Colors.black87,
-                              fontFamily: 'Inter',
-                            ),
+                              ),
                           ),
                         ),
                         const SizedBox(width: 2),
                         Text(
                           '${item.percentage.toStringAsFixed(0)}%',
                           style: const TextStyle(
-                            fontSize: 8,
+                            fontSize: 10,
                             color: Colors.grey,
                             fontWeight: FontWeight.bold,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
                   );
                 },
-              ),
+              )..addAll([
+                  if (data.length > 4)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2.0),
+                      child: Text(
+                        '+ ${data.length - 4} more',
+                        style: const TextStyle(fontSize: 10, color: Colors.grey),
+                      ),
+                    ),
+                ]),
             ),
           ),
         ),
@@ -741,7 +748,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
 
   Widget _buildAccessibleDataList() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
     final authState = ref.read(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
@@ -756,8 +763,8 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
           final dateStr = '${point.date.day}/${point.date.month}/${point.date.year}';
           return ListTile(
             dense: true,
-            title: Text('Date: $dateStr', style: TextStyle(color: textColor, fontWeight: FontWeight.w600, fontFamily: 'Inter')),
-            trailing: Text(CurrencyFormatter.format(point.amount, currency), style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+            title: Text('Date: $dateStr', style: TextStyle(color: textColor, fontWeight: FontWeight.w600)),
+            trailing: Text(CurrencyFormatter.format(point.amount, currency), style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
           );
         },
       );
@@ -771,9 +778,9 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
           final data = widget.monthlyData[idx];
           return ListTile(
             dense: true,
-            title: Text(data.month, style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
-            subtitle: Text('Income: ${CurrencyFormatter.format(data.income, currency)}', style: const TextStyle(color: Colors.green, fontFamily: 'Inter')),
-            trailing: Text('Expense: ${CurrencyFormatter.format(data.expense, currency)}', style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+            title: Text(data.month, style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
+            subtitle: Text('Income: ${CurrencyFormatter.format(data.income, currency)}', style: const TextStyle(color: Colors.green)),
+            trailing: Text('Expense: ${CurrencyFormatter.format(data.expense, currency)}', style: const TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
           );
         },
       );
@@ -786,11 +793,11 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
           Expanded(
             child: Column(
               children: [
-                Text('Categories', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: textColor, fontFamily: 'Inter')),
+                Text('Categories', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: textColor)),
                 const SizedBox(height: 8),
                 Expanded(
                   child: activeCategories.isEmpty
-                      ? const Center(child: Text('No data', style: TextStyle(fontSize: 10, fontFamily: 'Inter')))
+                      ? const Center(child: Text('No data', style: TextStyle(fontSize: 10)))
                       : ListView.builder(
                           itemCount: activeCategories.length,
                           itemBuilder: (context, idx) {
@@ -800,8 +807,8 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Expanded(child: Text(item.categoryName, style: TextStyle(fontSize: 10, color: textColor, fontFamily: 'Inter'), overflow: TextOverflow.ellipsis)),
-                                  Text('${item.percentage.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 10, color: Colors.grey, fontFamily: 'Inter')),
+                                  Expanded(child: Text(item.categoryName, style: TextStyle(fontSize: 10, color: textColor), overflow: TextOverflow.ellipsis)),
+                                  Text('${item.percentage.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 10, color: Colors.grey)),
                                 ],
                               ),
                             );
@@ -815,11 +822,11 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
           Expanded(
             child: Column(
               children: [
-                Text('Persons', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: textColor, fontFamily: 'Inter')),
+                Text('Persons', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: textColor)),
                 const SizedBox(height: 8),
                 Expanded(
                   child: activePersons.isEmpty
-                      ? const Center(child: Text('No data', style: TextStyle(fontSize: 10, fontFamily: 'Inter')))
+                      ? const Center(child: Text('No data', style: TextStyle(fontSize: 10)))
                       : ListView.builder(
                           itemCount: activePersons.length,
                           itemBuilder: (context, idx) {
@@ -829,8 +836,8 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Expanded(child: Text(item.categoryName, style: TextStyle(fontSize: 10, color: textColor, fontFamily: 'Inter'), overflow: TextOverflow.ellipsis)),
-                                  Text('${item.percentage.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 10, color: Colors.grey, fontFamily: 'Inter')),
+                                  Expanded(child: Text(item.categoryName, style: TextStyle(fontSize: 10, color: textColor), overflow: TextOverflow.ellipsis)),
+                                  Text('${item.percentage.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 10, color: Colors.grey)),
                                 ],
                               ),
                             );

@@ -36,11 +36,15 @@ abstract class AppColors {
   static const shimmerHighlight = Color(0xFF2E2E45); // dark shimmer highlight
   static const shimmerBaseLt    = Color(0xFFE8E9EF); // light shimmer
   static const shimmerHighLt    = Color(0xFFF4F5F8); // light shimmer highlight
+  static const dialogDark       = Color(0xFF1E1E2E); // dialogs and sheets, dark mode
+  static const insetDark        = Color(0xFF161625); // inset fields on dark cards
+  static const inkDark          = Color(0xFF1A1A26); // dark text on light surfaces
+  static const mutedText        = Color(0xFF6C6C7D);
 }
 
 /// ─── TYPOGRAPHY ────────────────────────────────────────────────────────────
 class AppTypography {
-  static const _base = TextStyle(fontFamily: 'Roboto', letterSpacing: 0.15);
+  static const _base = TextStyle(letterSpacing: 0.15);
 
   static final displayLarge  = _base.copyWith(fontSize: 57, fontWeight: FontWeight.w300, letterSpacing: -0.25);
   static final displayMedium = _base.copyWith(fontSize: 45, fontWeight: FontWeight.w300);

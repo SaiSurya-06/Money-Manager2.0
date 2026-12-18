@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../theme/app_theme.dart';
 
 class ImageShareHelper {
   static Future<void> shareWidgetAsImage({
@@ -82,7 +83,7 @@ class ImageShareHelper {
             style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1A1A26),
+              color: isDark ? Colors.white : AppColors.inkDark,
             ),
           ),
           const SizedBox(height: 4),

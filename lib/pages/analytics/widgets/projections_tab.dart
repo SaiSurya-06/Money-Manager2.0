@@ -9,6 +9,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/savings_goals_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class ProjectionsTab extends ConsumerStatefulWidget {
   const ProjectionsTab({super.key});
@@ -182,7 +183,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold, 
                           fontSize: 14, 
-                          color: newSavingsRate > 0 ? Colors.green : const Color(0xFFE53935)
+                          color: newSavingsRate > 0 ? Colors.green : AppColors.expense
                         ),
                       ),
                     ],
@@ -206,14 +207,14 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: savingsAdjustment > 0 ? Colors.green.withValues(alpha: 0.1) : const Color(0xFFE53935).withValues(alpha: 0.1),
+                    color: savingsAdjustment > 0 ? Colors.green.withValues(alpha: 0.1) : AppColors.expense.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         savingsAdjustment > 0 ? Icons.check_circle_outline : Icons.warning_amber_rounded, 
-                        color: savingsAdjustment > 0 ? Colors.green : const Color(0xFFE53935), 
+                        color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
                         size: 16
                       ),
                       const SizedBox(width: 8),
@@ -223,7 +224,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                               ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days!'
                               : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will reduce your runway by ${((dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0) - (newRunwayDays.isInfinite ? 0.0 : newRunwayDays)).toStringAsFixed(0)} days!',
                           style: TextStyle(
-                            color: savingsAdjustment > 0 ? Colors.green : const Color(0xFFE53935), 
+                            color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
                             fontSize: 10, 
                             fontWeight: FontWeight.bold
                           ),
@@ -265,7 +266,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                       const SizedBox(height: 4),
                       Text(
                         CurrencyFormatter.format(committedRecurring, currency),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFFE53935)),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.expense),
                       ),
                     ],
                   ),
@@ -287,17 +288,17 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE53935).withValues(alpha: 0.1),
+                    color: AppColors.expense.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, color: Color(0xFFE53935), size: 16),
+                      Icon(Icons.warning_amber_rounded, color: AppColors.expense, size: 16),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Pre-committed expenses exceed 50% of your monthly income. Consider cancelling redundant subscriptions.',
-                          style: TextStyle(color: Color(0xFFE53935), fontSize: 10, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: AppColors.expense, fontSize: 10, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -393,7 +394,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                                   fontSize: 12,
                                   color: chance > 0.75 
                                       ? Colors.green 
-                                      : (chance > 0.4 ? Colors.orange : const Color(0xFFE53935)),
+                                      : (chance > 0.4 ? Colors.orange : AppColors.expense),
                                 ),
                               ),
                             ],
@@ -413,7 +414,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                                     decoration: BoxDecoration(
                                       color: chance > 0.75 
                                           ? Colors.green 
-                                          : (chance > 0.4 ? Colors.orange : const Color(0xFFE53935)),
+                                          : (chance > 0.4 ? Colors.orange : AppColors.expense),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                   ),
@@ -462,7 +463,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
               style: TextStyle(
                 fontWeight: FontWeight.bold, 
                 fontSize: 12, 
-                color: isIncrease ? const Color(0xFFE53935) : Colors.green
+                color: isIncrease ? AppColors.expense : Colors.green
               ),
             ),
           ],
@@ -476,7 +477,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
           },
           min: -1.0,
           max: 1.0,
-          activeColor: const Color(0xFFE53935),
+          activeColor: AppColors.expense,
           inactiveColor: Colors.grey.withValues(alpha: 0.2),
         ),
       ],

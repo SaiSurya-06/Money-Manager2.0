@@ -12,6 +12,7 @@ import '../../widgets/common/toast_notification.dart';
 import 'package:intl/intl.dart';
 import '../../core/database/category_rules.dart';
 import '../../core/finance/input_rules.dart';
+import '../../theme/app_theme.dart';
 
 enum BulkMode { add, edit }
 
@@ -293,20 +294,20 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: Icon(Icons.arrow_back_ios, color: textColor),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
           widget.mode == BulkMode.add ? 'Bulk Add Transactions' : 'Bulk Edit Transactions',
-          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 18, fontFamily: 'Inter'),
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 18),
         ),
         actions: [
           TextButton(
             onPressed: _saveAll,
             child: const Text(
               'Save All',
-              style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold, fontSize: 16),
+              style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold, fontSize: 16),
             ),
           ),
           const SizedBox(width: 8),
@@ -392,7 +393,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textColor.withValues(alpha: 0.6)),
                   ),
                   if (widget.mode == BulkMode.add)
-                    IconButton(
+                    IconButton(tooltip: 'Remove', 
                       icon: const Icon(Icons.remove_circle_outline, color: Colors.redAccent, size: 20),
                       onPressed: () {
                         setState(() {
@@ -416,9 +417,9 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                 ),
                 child: Row(
                   children: [
-                    _buildTypeButton(row, 'expense', 'Expense', const Color(0xFFE53935)),
-                    _buildTypeButton(row, 'income', 'Income', isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)),
-                    _buildTypeButton(row, 'transfer', 'Transfer', isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37)),
+                    _buildTypeButton(row, 'expense', 'Expense', AppColors.expense),
+                    _buildTypeButton(row, 'income', 'Income', isDark ? AppColors.income : AppColors.incomeLight),
+                    _buildTypeButton(row, 'transfer', 'Transfer', isDark ? AppColors.goldHighlightDk : AppColors.gold),
                   ],
                 ),
               ),

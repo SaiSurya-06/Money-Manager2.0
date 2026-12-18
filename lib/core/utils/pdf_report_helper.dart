@@ -186,25 +186,25 @@ class PdfReportHelper {
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('DATE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('DATE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('TITLE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('TITLE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('ACCOUNT', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('ACCOUNT', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                   ],
@@ -220,19 +220,19 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(tx.date.toIso8601String().substring(0, 10), style: const pw.TextStyle(fontSize: 8)),
+                        child: pw.Text(tx.date.toIso8601String().substring(0, 10), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(tx.title, style: const pw.TextStyle(fontSize: 8)),
+                        child: pw.Text(tx.title, style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(catName, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                        child: pw.Text(catName, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(accName, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                        child: pw.Text(accName, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
@@ -240,7 +240,7 @@ class PdfReportHelper {
                           alignment: pw.Alignment.centerRight,
                           child: pw.Text(
                             '$sign${_formatPdfCurrency(tx.amount, currency)}',
-                            style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: color),
+                            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: color),
                           ),
                         ),
                       ),
@@ -411,34 +411,34 @@ class PdfReportHelper {
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('PLANNED', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('PLANNED', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('ACTUAL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('ACTUAL', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('REMAINING', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('REMAINING', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.center,
-                        child: pw.Text('STATUS', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('STATUS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                   ],
@@ -460,34 +460,34 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(cat.name, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text(cat.name, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(limit, currency), style: const pw.TextStyle(fontSize: 8)),
+                          child: pw.Text(_formatPdfCurrency(limit, currency), style: const pw.TextStyle(fontSize: 10)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(actual, currency), style: const pw.TextStyle(fontSize: 8)),
+                          child: pw.Text(_formatPdfCurrency(actual, currency), style: const pw.TextStyle(fontSize: 10)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(diff.abs(), currency), style: pw.TextStyle(fontSize: 8, color: statusColor, fontWeight: pw.FontWeight.bold)),
+                          child: pw.Text(_formatPdfCurrency(diff.abs(), currency), style: pw.TextStyle(fontSize: 10, color: statusColor, fontWeight: pw.FontWeight.bold)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.center,
-                          child: pw.Text(statusText, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: statusColor)),
+                          child: pw.Text(statusText, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: statusColor)),
                         ),
                       ),
                     ],

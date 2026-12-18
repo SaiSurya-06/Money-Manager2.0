@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../theme/app_theme.dart';
 
 class BudgetProgressCard extends StatefulWidget {
   final String categoryName;
@@ -78,9 +79,9 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
     Color statusColor = Colors.green;
 
     if (percent >= 1.0) {
-      progressBarColor = const Color(0xFFE53935);
+      progressBarColor = AppColors.expense;
       statusText = '🚨 Over Budget!';
-      statusColor = const Color(0xFFE53935);
+      statusColor = AppColors.expense;
     } else if (percent >= 0.8) {
       progressBarColor = const Color(0xFFFB8C00); // Orange
       statusText = '⚠️ 80% Spent';
@@ -137,8 +138,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
-                                fontFamily: 'Inter',
-                              ),
+                                ),
                             ),
                             if (widget.groupName != null) ...[
                               const SizedBox(width: 8),
@@ -152,10 +152,9 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                                   widget.groupName!,
                                   style: const TextStyle(
                                     color: Colors.blue,
-                                    fontSize: 9,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    fontFamily: 'Inter',
-                                  ),
+                                    ),
                                 ),
                               ),
                             ],
@@ -166,8 +165,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                           style: const TextStyle(
                             color: Colors.grey,
                             fontSize: 11,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
@@ -185,8 +183,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                           color: statusColor,
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     ),
                 ],
@@ -217,8 +214,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: isDark ? Colors.white70 : Colors.black87,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                   Text(
                     '${(percent * 100).toStringAsFixed(0)}%',
@@ -226,8 +222,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Colors.grey,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 ],
               ),
@@ -247,8 +242,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                             style: const TextStyle(
                               fontSize: 10,
                               color: Colors.grey,
-                              fontFamily: 'Inter',
-                            ),
+                              ),
                           ),
                           const SizedBox(width: 4),
                           InkWell(
@@ -259,7 +253,7 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                                   title: const Text('3-Month Rolling Average'),
                                   content: const Text(
                                     'This is the average monthly spend over the last 3 months. It helps you understand spending trends and set realistic budgets.',
-                                    style: TextStyle(fontFamily: 'Inter'),
+                                    style: TextStyle(),
                                   ),
                                   actions: [
                                     TextButton(
@@ -290,13 +284,12 @@ class _BudgetProgressCardState extends State<BudgetProgressCard> {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: widget.projectedMonthEnd! > widget.limit ? FontWeight.bold : FontWeight.normal,
-                              color: widget.projectedMonthEnd! > widget.limit ? const Color(0xFFE53935) : Colors.grey,
-                              fontFamily: 'Inter',
-                            ),
+                              color: widget.projectedMonthEnd! > widget.limit ? AppColors.expense : Colors.grey,
+                              ),
                           ),
                           if (widget.projectedMonthEnd! > widget.limit) ...[
                             const SizedBox(width: 4),
-                            const Icon(Icons.trending_up, color: Color(0xFFE53935), size: 12),
+                            const Icon(Icons.trending_up, color: AppColors.expense, size: 12),
                           ],
                         ],
                       ),

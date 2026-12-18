@@ -19,7 +19,26 @@ import '../../core/backup/backup_service.dart';
 import '../../core/services/data_eraser.dart';
 import '../../providers/partner_sync_provider.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../theme/app_theme.dart';
 
+
+/// Changing the currency only changes the label shown on stored amounts (#84).
+@visibleForTesting
+Future<bool> confirmCurrencyChange(BuildContext context, String from, String to) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Change currency?'),
+      content: Text('Your amounts will be shown as $to instead of $from. They are not converted, '
+          'so 100 $from becomes 100 $to.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Change label')),
+      ],
+    ),
+  );
+  return ok == true;
+}
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -69,6 +88,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final profile = ref.read(authProvider).profile;
     if (profile == null) return;
 
+    if (val == profile.preferredCurrency) return;
+    if (!await confirmCurrencyChange(context, profile.preferredCurrency, val)) return;
     final updated = profile.copyWith(preferredCurrency: val);
     await ref.read(authProvider.notifier).updateProfile(updated);
     if (mounted) {
@@ -96,7 +117,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Theme.of(context).cardColor,
-        title: const Text('Delete Database?', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
+        title: const Text('Delete Database?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.expense)),
         content: const Text(
           'This will permanently delete all profiles, PINs, transactions, budgets, savings goals, debts, '
           'reports, partner data and reminders on this device. Backups in your Google Drive are kept. '
@@ -109,7 +130,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Proceed', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+            child: const Text('Proceed', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -182,7 +203,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Theme.of(context).cardColor,
-        title: const Text('Wipe & Uninstall Data', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
+        title: const Text('Wipe & Uninstall Data', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.expense)),
         content: const Text(
           'This will wipe all application profiles, transactions, and settings to simulate a complete uninstall.\n\n'
           'Would you like to back up your database (.db) to your local files first to avoid permanent data loss?',
@@ -196,10 +217,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             onPressed: () {
               Navigator.pop(context, 'wipe');
             },
-            child: const Text('Wipe Without Backup', style: TextStyle(color: Color(0xFFE53935))),
+            child: const Text('Wipe Without Backup', style: TextStyle(color: AppColors.expense)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense),
             onPressed: () async {
               Navigator.pop(context, 'backup');
             },
@@ -291,7 +312,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       children: [
         Text(
           title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935)),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.expense),
         ),
         const SizedBox(height: 4),
         Text(
@@ -375,9 +396,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
-              surface: Color(0xFF1E1E2E),
+              surface: AppColors.dialogDark,
             ),
           ),
           child: child!,
@@ -418,7 +439,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161625) : Colors.white,
+            color: isDark ? AppColors.insetDark : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -439,7 +460,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 16),
               const Text(
                 'Backup Options',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -464,7 +485,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+        color: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: isDark ? Colors.white12 : Colors.black12, width: 0.5),
       ),
@@ -487,7 +508,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Expanded(
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
+                    backgroundColor: AppColors.expense,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
@@ -572,7 +593,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161625) : Colors.white,
+            color: isDark ? AppColors.insetDark : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -594,7 +615,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 16),
               const Text(
                 'Restore Options',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -624,7 +645,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+        color: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: isDark ? Colors.white12 : Colors.black12, width: 0.5),
       ),
@@ -795,7 +816,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+                child: const Text('Discard', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -847,11 +868,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   _isEditingName
                       ? Row(
                           children: [
-                            IconButton(
+                            IconButton(tooltip: 'Confirm', 
                               onPressed: _updateName,
                               icon: const Icon(Icons.check, color: Colors.green),
                             ),
-                            IconButton(
+                            IconButton(tooltip: 'Close', 
                               onPressed: () {
                                 setState(() {
                                   _nameController.text = profile.name;
@@ -862,7 +883,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ),
                           ],
                         )
-                      : IconButton(
+                      : IconButton(tooltip: 'Edit', 
                           onPressed: () => setState(() => _isEditingName = true),
                           icon: const Icon(Icons.edit, size: 20, color: Colors.grey),
                         ),
@@ -930,7 +951,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   // Dark mode toggle
                   SwitchListTile(
                     value: profile.themePreference == 'dark',
-                    activeColor: const Color(0xFFE53935),
+                    activeColor: AppColors.expense,
                     contentPadding: EdgeInsets.zero,
                     title: Text(
                       'dark_mode'.tr(ref),
@@ -938,45 +959,47 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                     onChanged: _updateTheme,
                   ),
-                  const Divider(height: 24, thickness: 0.5),
+                  if (languagePickerEnabled) ...[
+                      const Divider(height: 24, thickness: 0.5),
 
-                  // Language dropdown
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'language'.tr(ref),
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      Theme(
-                        data: Theme.of(context).copyWith(
-                          canvasColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                        ),
-                        child: DropdownButton<String>(
-                          value: ref.watch(localeProvider),
-                          underline: const SizedBox(),
-                          icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
-                          style: TextStyle(
-                            color: isDark ? Colors.white : Colors.black,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
+                      // Language dropdown
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'language'.tr(ref),
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                           ),
-                          items: const [
-                            DropdownMenuItem(value: 'en', child: Text('English')),
-                            DropdownMenuItem(value: 'es', child: Text('Español')),
-                            DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              ref.read(localeProvider.notifier).setLocale(val);
-                              ToastNotification.show(context, 'Language updated!');
-                            }
-                          },
-                        ),
+                          Theme(
+                            data: Theme.of(context).copyWith(
+                              canvasColor: isDark ? AppColors.dialogDark : Colors.white,
+                            ),
+                            child: DropdownButton<String>(
+                              value: ref.watch(localeProvider),
+                              underline: const SizedBox(),
+                              icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
+                              style: TextStyle(
+                                color: isDark ? Colors.white : Colors.black,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                              items: const [
+                                DropdownMenuItem(value: 'en', child: Text('English')),
+                                DropdownMenuItem(value: 'es', child: Text('Español')),
+                                DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  ref.read(localeProvider.notifier).setLocale(val);
+                                  ToastNotification.show(context, 'Language updated!');
+                                }
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
 
+                  ],
                 ],
               ),
             ),
@@ -998,7 +1021,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: SwitchListTile(
                 value: profile.biometricEnabled,
-                activeColor: const Color(0xFFE53935),
+                activeColor: AppColors.expense,
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   'biometric_login'.tr(ref),
@@ -1120,7 +1143,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                         setState(() {});
                                         ToastNotification.show(context, 'Sandbox Simulation Mode enabled.');
                                       },
-                                      child: const Text('Enable Sandbox', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+                                      child: const Text('Enable Sandbox', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
                                     ),
                                   ],
                                 );
@@ -1143,7 +1166,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.info_outline, color: Color(0xFFE53935), size: 20),
+                      const Icon(Icons.info_outline, color: AppColors.expense, size: 20),
                       const SizedBox(width: 8),
                       Text(
                         'Backup & Restore Formats Info',
@@ -1189,7 +1212,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 children: [
                   SwitchListTile(
                     value: profile.reminderEnabled,
-                    activeColor: const Color(0xFFE53935),
+                    activeColor: AppColors.expense,
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'Daily Reminder Notification',
@@ -1222,7 +1245,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ),
                             child: Text(
                               DateHelpers.formatTime(profile.reminderTime),
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935)),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.expense),
                             ),
                           ),
                         ),
@@ -1239,7 +1262,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             if (ref.watch(authProvider).profiles.isNotEmpty) ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+                  backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
                   foregroundColor: isDark ? Colors.white70 : Colors.black87,
                   side: BorderSide(color: isDark ? Colors.white24 : Colors.black26, width: 1),
                   minimumSize: const Size(double.infinity, 54),
@@ -1270,9 +1293,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
              // App Logout Button
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-                foregroundColor: const Color(0xFFE53935),
-                side: const BorderSide(color: Color(0xFFE53935), width: 1),
+                backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
+                foregroundColor: AppColors.expense,
+                side: const BorderSide(color: AppColors.expense, width: 1),
                 minimumSize: const Size(double.infinity, 54),
               ),
               onPressed: () {
@@ -1289,7 +1312,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               'Danger Zone',
               style: TextStyle(
                 fontSize: 12,
-                color: Color(0xFFE53935),
+                color: AppColors.expense,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1.0,
               ),
@@ -1303,13 +1326,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'Delete Database',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFFE53935)),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.expense),
                     ),
                     subtitle: const Text(
                       'Permanently wipe all profiles, accounts, transactions, and settings. This cannot be undone.',
                       style: TextStyle(fontSize: 11),
                     ),
-                    trailing: const Icon(Icons.delete_forever, color: Color(0xFFE53935)),
+                    trailing: const Icon(Icons.delete_forever, color: AppColors.expense),
                     onTap: _confirmDeleteDatabase,
                   ),
                   const Divider(),
@@ -1317,13 +1340,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'Wipe & Uninstall App Data',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFFE53935)),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.expense),
                     ),
                     subtitle: const Text(
                       'Wipe all application data to simulate an uninstall, with an option to backup your SQLite database file first.',
                       style: TextStyle(fontSize: 11),
                     ),
-                    trailing: const Icon(Icons.phonelink_erase, color: Color(0xFFE53935)),
+                    trailing: const Icon(Icons.phonelink_erase, color: AppColors.expense),
                     onTap: _uninstallAppData,
                   ),
                 ],
@@ -1387,7 +1410,7 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
+      backgroundColor: isDark ? AppColors.insetDark : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
       contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -1406,7 +1429,7 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
               hintText: 'Search currency...',
               prefixIcon: const Icon(Icons.search, size: 20),
               suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
+                  ? IconButton(tooltip: 'Clear', 
                       icon: const Icon(Icons.clear, size: 20),
                       onPressed: () => _searchController.clear(),
                     )
@@ -1441,11 +1464,11 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
                       curr,
                       style: TextStyle(
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? const Color(0xFFE53935) : null,
+                        color: isSelected ? AppColors.expense : null,
                       ),
                     ),
                     trailing: isSelected
-                        ? const Icon(Icons.check, color: Color(0xFFE53935))
+                        ? const Icon(Icons.check, color: AppColors.expense)
                         : null,
                     onTap: () {
                       widget.onSelected(curr);
@@ -1523,7 +1546,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
+      backgroundColor: isDark ? AppColors.insetDark : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       content: Column(
@@ -1536,7 +1559,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
                 'Verify security PIN',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
-              IconButton(
+              IconButton(tooltip: 'Close', 
                 icon: const Icon(Icons.close, size: 20, color: Colors.grey),
                 onPressed: () => Navigator.pop(context),
               ),
@@ -1563,16 +1586,16 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
                     height: 24,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFFE53935), width: 1.5),
+                      border: Border.all(color: AppColors.expense, width: 1.5),
                       color: active
-                          ? const Color(0xFFE53935).withValues(alpha: _obscurePin ? 1.0 : 0.15)
+                          ? AppColors.expense.withValues(alpha: _obscurePin ? 1.0 : 0.15)
                           : Colors.transparent,
                     ),
                     alignment: Alignment.center,
                     child: !_obscurePin && active
                         ? Text(
                             _pin[index],
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFFE53935)),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.expense),
                           )
                         : null,
                   );
@@ -1594,7 +1617,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
             const SizedBox(height: 12),
             Text(
               _errorMessage!,
-              style: const TextStyle(color: Color(0xFFE53935), fontSize: 12, fontWeight: FontWeight.w600),
+              style: const TextStyle(color: AppColors.expense, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],
           
@@ -1668,7 +1691,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
           child: Center(
             child: Text(
               digit,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
           ),
         ),

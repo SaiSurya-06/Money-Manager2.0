@@ -134,7 +134,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
-        title: const Text('Monthly Planning Session', style: TextStyle(fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+        title: const Text('Monthly Planning Session', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             onPressed: () => showBudgetGuide(context),
@@ -145,7 +145,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: state.currentStep > 0
-            ? IconButton(
+            ? IconButton(tooltip: 'Back', 
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => notifier.setStep(state.currentStep - 1),
               )
@@ -658,8 +658,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                                         color: Colors.white,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ],
                                 ),

@@ -41,7 +41,7 @@ class HealthScoreComponent extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         const Text('Health Score',
-            style: TextStyle(fontSize: 8, color: Colors.grey, fontWeight: FontWeight.w600)),
+            style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600)),
       ],
     );
   }

@@ -252,7 +252,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
             Expanded(
               child: Text(
                 insight.title,
-                style: const TextStyle(color: Colors.white, fontFamily: 'Inter', fontWeight: FontWeight.bold),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),
           ],

@@ -5,6 +5,8 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
+import 'chart_data.dart';
+import '../../../theme/app_theme.dart';
 
 class ChartsTab extends ConsumerWidget {
   const ChartsTab({super.key});
@@ -35,20 +37,10 @@ class ChartsTab extends ConsumerWidget {
     }
     final weekdayAverages = List<double>.generate(7, (i) => weekdayCounts[i] > 0 ? weekdayTotals[i] / weekdayCounts[i] : 0.0);
 
-    // 2. Group spends by week & weekday for the 4x7 heatmap grid
-    final heatmapGrid = List.generate(4, (_) => List<double>.filled(7, 0.0));
-    for (var tx in transactions) {
-      if (tx.type == 'expense') {
-        final dayOfM = tx.date.day;
-        int week = (dayOfM - 1) ~/ 7;
-        if (week > 3) week = 3;
-        final wday = tx.date.weekday - 1;
-        heatmapGrid[week][wday] += tx.amount;
-      }
-    }
-
-    // Max val in heatmap for scaling opacity
-    double maxHeat = heatmapGrid.expand((w) => w).fold(1.0, (m, v) => v > m ? v : m);
+    // 2. One cell per real date of this month
+    final heatmap = heatmapWeeks(transactions, DateTime.now());
+    final maxHeat = heatmap.expand((w) => w).fold(1.0, (m, cell) => cell.amount > m ? cell.amount : m);
+    final maxWeekday = weekdayAverages.fold(0.0, (m, v) => v > m ? v : m);
 
     // 3. Cash Flow Waterfall Data Setup
     final startingBalance = totalBalance - monthlyIncome + monthlyExpense;
@@ -59,8 +51,8 @@ class ChartsTab extends ConsumerWidget {
         categorySpends[name] = (categorySpends[name] ?? 0.0) + tx.amount;
       }
     }
-    final sortedCats = categorySpends.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final sortedCats = topWithOther(categorySpends.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value)));
 
     // Construct waterfall steps list
     final List<Map<String, dynamic>> waterfallSteps = [];
@@ -76,12 +68,12 @@ class ChartsTab extends ConsumerWidget {
       'amount': monthlyIncome,
       'runningBalance': startingBalance + monthlyIncome,
       'isTotal': false,
-      'color': isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71),
+      'color': isDark ? AppColors.income : AppColors.incomeLight,
     });
 
     double currentBal = startingBalance + monthlyIncome;
     if (sortedCats.isNotEmpty) {
-      for (int i = 0; i < math.min(sortedCats.length, 4); i++) {
+      for (int i = 0; i < sortedCats.length; i++) {
         final amt = sortedCats[i].value;
         currentBal -= amt;
         waterfallSteps.add({
@@ -89,7 +81,7 @@ class ChartsTab extends ConsumerWidget {
           'amount': -amt,
           'runningBalance': currentBal,
           'isTotal': false,
-          'color': const Color(0xFFE53935),
+          'color': AppColors.expense,
         });
       }
     }
@@ -98,7 +90,7 @@ class ChartsTab extends ConsumerWidget {
       'amount': totalBalance,
       'runningBalance': totalBalance,
       'isTotal': true,
-      'color': isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37),
+      'color': isDark ? AppColors.goldHighlightDk : AppColors.gold,
     });
 
     // Calculate scaling limits for waterfall bars
@@ -194,7 +186,7 @@ class ChartsTab extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Activity Calendar (4 Weeks)',
+                'Activity Calendar (This Month)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               const SizedBox(height: 16),
@@ -213,19 +205,20 @@ class ChartsTab extends ConsumerWidget {
                       );
                     }).toList(),
                   ),
-                  for (int w = 0; w < 4; w++)
+                  for (int w = 0; w < heatmap.length; w++)
                     TableRow(
                       children: List.generate(7, (d) {
-                        final val = heatmapGrid[w][d];
+                        final cell = heatmap[w][d];
+                        final val = cell.amount;
                         final double opacity = val > 0 ? (val / maxHeat).clamp(0.15, 0.95) : 0.0;
                         return Tooltip(
-                          message: val > 0 ? 'Spend: ${CurrencyFormatter.format(val, currency)}' : 'No spending',
+                          message: cell.day == null ? '' : (val > 0 ? 'Spend: ${CurrencyFormatter.format(val, currency)}' : 'No spending'),
                           child: Container(
                             height: 28,
                             margin: const EdgeInsets.all(2.0),
                             decoration: BoxDecoration(
                               color: val > 0 
-                                  ? const Color(0xFFE53935).withValues(alpha: opacity)
+                                  ? AppColors.expense.withValues(alpha: opacity)
                                   : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02)),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
@@ -235,9 +228,9 @@ class ChartsTab extends ConsumerWidget {
                             ),
                             child: Center(
                               child: Text(
-                                '${(w * 7) + d + 1}',
+                                cell.day?.toString() ?? '',
                                 style: TextStyle(
-                                  fontSize: 8,
+                                  fontSize: 10,
                                   color: val > 0 ? Colors.white : Colors.grey,
                                   fontWeight: val > 0 ? FontWeight.bold : FontWeight.normal,
                                 ),
@@ -276,13 +269,13 @@ class ChartsTab extends ConsumerWidget {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               const SizedBox(height: 16),
-              _buildWeekdayAverageRow('Mon', weekdayAverages[0], currency, isDark),
-              _buildWeekdayAverageRow('Tue', weekdayAverages[1], currency, isDark),
-              _buildWeekdayAverageRow('Wed', weekdayAverages[2], currency, isDark),
-              _buildWeekdayAverageRow('Thu', weekdayAverages[3], currency, isDark),
-              _buildWeekdayAverageRow('Fri', weekdayAverages[4], currency, isDark),
-              _buildWeekdayAverageRow('Sat', weekdayAverages[5], currency, isDark),
-              _buildWeekdayAverageRow('Sun', weekdayAverages[6], currency, isDark),
+              _buildWeekdayAverageRow('Mon', weekdayAverages[0], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Tue', weekdayAverages[1], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Wed', weekdayAverages[2], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Thu', weekdayAverages[3], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Fri', weekdayAverages[4], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Sat', weekdayAverages[5], maxWeekday, currency, isDark),
+              _buildWeekdayAverageRow('Sun', weekdayAverages[6], maxWeekday, currency, isDark),
             ],
           ),
         ),
@@ -290,7 +283,7 @@ class ChartsTab extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeekdayAverageRow(String label, double amount, String currency, bool isDark) {
+  Widget _buildWeekdayAverageRow(String label, double amount, double largest, String currency, bool isDark) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
       child: Row(
@@ -306,11 +299,11 @@ class ChartsTab extends ConsumerWidget {
               ),
               child: amount > 0 
                   ? FractionallySizedBox(
-                      widthFactor: (amount / 200.0).clamp(0.05, 1.0), // Scale maxing at $200
+                      widthFactor: barFraction(amount, largest),
                       child: Container(
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [Color(0xFFE53935), Color(0xFFFF7043)],
+                            colors: [AppColors.expense, Color(0xFFFF7043)],
                           ),
                           borderRadius: BorderRadius.circular(4),
                         ),
@@ -324,7 +317,7 @@ class ChartsTab extends ConsumerWidget {
             width: 70,
             child: Text(
               CurrencyFormatter.format(amount, currency),
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
               textAlign: TextAlign.end,
             ),
           ),
@@ -412,8 +405,7 @@ class ChartsTab extends ConsumerWidget {
                   style: TextStyle(
                     fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
                     fontSize: 11,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                   textAlign: TextAlign.end,
                 ),
               ),

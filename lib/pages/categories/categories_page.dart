@@ -6,6 +6,7 @@ import '../../../core/utils/category_icon_helper.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import 'category_delete_dialog.dart';
 import 'category_form.dart';
+import '../../theme/app_theme.dart';
 
 class CategoriesPage extends ConsumerStatefulWidget {
   const CategoriesPage({super.key});
@@ -51,13 +52,14 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add category',
         onPressed: () => _openCategoryForm(context),
-        backgroundColor: const Color(0xFFE53935),
+        backgroundColor: AppColors.expense,
         foregroundColor: Colors.white,
         child: const Icon(Icons.add),
       ),
       body: categoriesState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
+          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
           : () {
               final expenseCategories = visible.where((c) => c.type == 'expense' && c.parentId == null).toList();
               final incomeCategories = visible.where((c) => c.type == 'income' && c.parentId == null).toList();
@@ -154,7 +156,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
           if (message != null) {
             messenger.showSnackBar(SnackBar(
               content: Text(message),
-              backgroundColor: const Color(0xFF1E1E2E),
+              backgroundColor: AppColors.dialogDark,
             ));
           } else {
             final error = ref.read(categoriesProvider).errorMessage;
@@ -168,7 +170,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20),
           decoration: BoxDecoration(
-            color: const Color(0xFFE53935),
+            color: AppColors.expense,
             borderRadius: BorderRadius.circular(16),
           ),
           child: const Icon(Icons.delete, color: Colors.white),
@@ -217,7 +219,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
                             '${category.type == 'both' ? 'EXPENSE & INCOME' : category.type.toUpperCase()}${category.isArchived ? ' • ARCHIVED' : ''}',
                             style: const TextStyle(
                               color: Colors.grey,
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.5,
                             ),

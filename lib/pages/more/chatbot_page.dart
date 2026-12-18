@@ -544,7 +544,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             Text(
               "Financial Assistant",
               style: TextStyle(
-                fontFamily: 'Inter',
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
                 color: textColor,
@@ -641,7 +640,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   child: Text(
                     msg.text,
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontSize: 13,
                       color: isDark ? Colors.white : Colors.black87,
                       height: 1.4,
@@ -690,7 +688,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           child: Text(
                             msg.text,
                             style: TextStyle(
-                              fontFamily: 'Inter',
                               fontSize: 13,
                               color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
                               height: 1.4,
@@ -726,7 +723,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Text(
                   "💰 Net worth",
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white70 : Colors.black54,
@@ -737,7 +733,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Text(
                   "${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}",
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 32,
                     fontWeight: FontWeight.w900,
                     color: isDark ? Colors.tealAccent : const Color(0xFF008080),
@@ -762,7 +757,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         Text(
                           name,
                           style: TextStyle(
-                            fontFamily: 'Inter',
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                             color: isDark ? Colors.white70 : Colors.black87,
@@ -771,7 +765,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         Text(
                           "${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}",
                           style: TextStyle(
-                            fontFamily: 'Inter',
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: isDark ? Colors.white : Colors.black87,
@@ -801,7 +794,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Text(
                   "📑 Recent Activity",
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white70 : Colors.black54,
@@ -890,7 +882,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Text(
                   "🗺️ Monthly Money Blueprint",
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white70 : Colors.black54,
@@ -975,7 +966,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                                 ),
                                 child: Text(
                                   statusText,
-                                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: statusColor),
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
                                 ),
                               ),
                             ],
@@ -1034,7 +1025,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   Text(
                     title,
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: accentColor,
@@ -1044,7 +1034,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   Text(
                     detail,
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontSize: 13,
                       color: isDark ? Colors.white : Colors.black87,
                       height: 1.4,
@@ -1362,7 +1351,6 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             child: Text(
               text,
               style: TextStyle(
-                fontFamily: 'Inter',
                 fontSize: 13,
                 color: isDark ? Colors.white : Colors.black87,
                 height: 1.4,
@@ -1570,7 +1558,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           CircleAvatar(
             radius: 20,
             backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.teal,
-            child: IconButton(
+            child: IconButton(tooltip: 'Send', 
               icon: Icon(Icons.send, color: isDark ? Colors.tealAccent : Colors.white, size: 16),
               onPressed: () => _handleSubmitted(_textController.text),
             ),
@@ -1613,7 +1601,7 @@ class ChatPieChart extends StatelessWidget {
         title: '${e.key}\n$currencySymbol${e.value.toStringAsFixed(0)}',
         radius: 45,
         titleStyle: const TextStyle(
-          fontSize: 8,
+          fontSize: 10,
           fontWeight: FontWeight.bold,
           color: Colors.white,
         ),

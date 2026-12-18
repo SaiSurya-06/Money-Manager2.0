@@ -7,6 +7,7 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/budgets_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class BudgetsTab extends ConsumerWidget {
   const BudgetsTab({super.key});
@@ -186,7 +187,7 @@ class BudgetsTab extends ConsumerWidget {
                             children: [
                               Icon(
                                 isUp ? Icons.arrow_upward : (diff == 0 ? Icons.remove : Icons.arrow_downward),
-                                color: diff == 0 ? Colors.grey : (isUp ? const Color(0xFFE53935) : Colors.green),
+                                color: diff == 0 ? Colors.grey : (isUp ? AppColors.expense : Colors.green),
                                 size: 14,
                               ),
                               const SizedBox(width: 4),
@@ -196,7 +197,7 @@ class BudgetsTab extends ConsumerWidget {
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 12,
-                                  color: diff == 0 ? Colors.grey : (isUp ? const Color(0xFFE53935) : Colors.green),
+                                  color: diff == 0 ? Colors.grey : (isUp ? AppColors.expense : Colors.green),
                                 ),
                               ),
                             ],
@@ -256,7 +257,7 @@ class BudgetsTab extends ConsumerWidget {
                           showTitles: true,
                           reservedSize: 36,
                           getTitlesWidget: (value, meta) {
-                            return Text('${value.toInt()}%', style: const TextStyle(fontSize: 9, color: Colors.grey));
+                            return Text('${value.toInt()}%', style: const TextStyle(fontSize: 10, color: Colors.grey));
                           },
                         ),
                       ),
@@ -268,7 +269,7 @@ class BudgetsTab extends ConsumerWidget {
                           getTitlesWidget: (value, meta) {
                             final idx = value.toInt();
                             if (idx > 0 && idx <= daysInMonth && idx % 5 == 0) {
-                              return Text('Day $idx', style: const TextStyle(fontSize: 9, color: Colors.grey));
+                              return Text('Day $idx', style: const TextStyle(fontSize: 10, color: Colors.grey));
                             }
                             return const SizedBox.shrink();
                           },
@@ -289,20 +290,20 @@ class BudgetsTab extends ConsumerWidget {
                       LineChartBarData(
                         spots: actualSpots,
                         isCurved: true,
-                        color: runningActualPct > 100.0 ? const Color(0xFFE53935) : (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)),
+                        color: runningActualPct > 100.0 ? AppColors.expense : (isDark ? AppColors.income : AppColors.incomeLight),
                         barWidth: 3,
                         isStrokeCapRound: true,
                         dotData: const FlDotData(show: false),
                         belowBarData: BarAreaData(
                           show: true,
-                          color: (runningActualPct > 100.0 ? const Color(0xFFE53935) : (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71))).withValues(alpha: 0.08),
+                          color: (runningActualPct > 100.0 ? AppColors.expense : (isDark ? AppColors.income : AppColors.incomeLight)).withValues(alpha: 0.08),
                         ),
                       ),
                       // 3. Projected pace trajectory
                       LineChartBarData(
                         spots: projectedSpots,
                         isCurved: false,
-                        color: (isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37)).withValues(alpha: 0.4),
+                        color: (isDark ? AppColors.goldHighlightDk : AppColors.gold).withValues(alpha: 0.4),
                         barWidth: 2,
                         dashArray: [5, 5],
                         dotData: const FlDotData(show: false),
@@ -315,9 +316,9 @@ class BudgetsTab extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _buildChartLegendItem('Projected Pace', isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37), isDashed: true),
+                  _buildChartLegendItem('Projected Pace', isDark ? AppColors.goldHighlightDk : AppColors.gold, isDashed: true),
                   const SizedBox(width: 16),
-                  _buildChartLegendItem('Actual Spend', runningActualPct > 100.0 ? const Color(0xFFE53935) : (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71))),
+                  _buildChartLegendItem('Actual Spend', runningActualPct > 100.0 ? AppColors.expense : (isDark ? AppColors.income : AppColors.incomeLight)),
                 ],
               ),
             ],

@@ -6,6 +6,7 @@ import 'package:quick_actions/quick_actions.dart';
 import '../common/premium_background.dart';
 import '../../pages/transactions/transaction_form.dart';
 import '../../providers/budgets_provider.dart';
+import '../../theme/app_theme.dart';
 
 class ScaffoldWithBottomNavBar extends ConsumerStatefulWidget {
   final Widget child;
@@ -142,7 +143,7 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
         child: PremiumBackground(child: widget.child),
       ),
       bottomNavigationBar: Container(
-        color: isDark ? const Color(0xFF141420) : const Color(0xFFF8F9FA),
+        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
         child: SafeArea(
           top: false,
           child: Container(
@@ -156,12 +157,12 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
             ),
             child: BottomNavigationBar(
               type: BottomNavigationBarType.fixed,
-              backgroundColor: isDark ? const Color(0xFF141420) : const Color(0xFFF8F9FA),
-              selectedItemColor: const Color(0xFFD4AF37),
+              backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              selectedItemColor: AppColors.gold,
               unselectedItemColor: isDark ? const Color(0xFF9090A8) : const Color(0xFF5A5A72),
               showUnselectedLabels: true,
-              selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'Roboto'),
-              unselectedLabelStyle: const TextStyle(fontSize: 11, fontFamily: 'Roboto'),
+              selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              unselectedLabelStyle: const TextStyle(fontSize: 11),
               elevation: 8,
               currentIndex: selectedIndex,
               onTap: (index) => _onItemTapped(index, context),

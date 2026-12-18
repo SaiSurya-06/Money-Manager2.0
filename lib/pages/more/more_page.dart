@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../categories/categories_page.dart';
 import '../savings/savings_goals_page.dart';
 import '../debts/debts_page.dart';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
 
 // Class representation of a feature in the More page
 class FeatureItem {
@@ -82,7 +84,7 @@ class _MorePageState extends ConsumerState<MorePage> {
         label: 'Monthly Financial Reports',
         subtitle: 'Automated A4 income, expense & budget PDFs',
         icon: Icons.picture_as_pdf_outlined,
-        gradientColors: [const Color(0xFFE53935), const Color(0xFFFF5252)],
+        gradientColors: [AppColors.expense, const Color(0xFFFF5252)],
         routeName: '/monthly-reports',
         onTap: () {
           ref.read(recentlyUsedProvider.notifier).addFeature('/monthly-reports');
@@ -190,7 +192,7 @@ class _MorePageState extends ConsumerState<MorePage> {
         label: 'Partner Sharing',
         subtitle: 'Sync accounts & transactions with your partner',
         icon: Icons.people_outline,
-        gradientColors: [const Color(0xFFE53935), const Color(0xFFFF5252)],
+        gradientColors: [AppColors.expense, const Color(0xFFFF5252)],
         routeName: '/partner-sharing',
         onTap: () {
           ref.read(recentlyUsedProvider.notifier).addFeature('/partner-sharing');
@@ -242,7 +244,6 @@ class _MorePageState extends ConsumerState<MorePage> {
         title: Text(
           'More',
           style: TextStyle(
-            fontFamily: 'Inter',
             fontWeight: FontWeight.bold,
             fontSize: 20,
             color: textColor,
@@ -251,7 +252,7 @@ class _MorePageState extends ConsumerState<MorePage> {
       ),
       body: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 750),
+        duration: entranceDuration(context),
         curve: Curves.easeOutQuart,
         builder: (context, value, child) {
           return Transform.translate(
@@ -274,7 +275,7 @@ class _MorePageState extends ConsumerState<MorePage> {
                   hintText: 'Search features...',
                   prefixIcon: const Icon(Icons.search, color: Colors.grey),
                   suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
+                      ? IconButton(tooltip: 'Clear', 
                           icon: const Icon(Icons.clear, color: Colors.grey),
                           onPressed: () => _searchController.clear(),
                         )
@@ -298,7 +299,7 @@ class _MorePageState extends ConsumerState<MorePage> {
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
                     borderSide: const BorderSide(
-                      color: Color(0xFFE53935),
+                      color: AppColors.expense,
                       width: 1,
                     ),
                   ),
@@ -312,7 +313,6 @@ class _MorePageState extends ConsumerState<MorePage> {
                 Text(
                   'Recently Used',
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
                     color: isDark ? Colors.white54 : Colors.black45,
@@ -341,7 +341,6 @@ class _MorePageState extends ConsumerState<MorePage> {
               Text(
                 _searchQuery.isEmpty ? 'All Features' : 'Search Results',
                 style: TextStyle(
-                  fontFamily: 'Inter',
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                   color: isDark ? Colors.white54 : Colors.black45,
@@ -453,7 +452,6 @@ class _MorePageState extends ConsumerState<MorePage> {
             Text(
               item.label,
               style: const TextStyle(
-                fontFamily: 'Inter',
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
                 color: Colors.white,
@@ -506,7 +504,6 @@ class _MorePageState extends ConsumerState<MorePage> {
                 Text(
                   item.label,
                   style: const TextStyle(
-                    fontFamily: 'Inter',
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                     color: Colors.white,
@@ -518,7 +515,6 @@ class _MorePageState extends ConsumerState<MorePage> {
                 Text(
                   item.subtitle,
                   style: TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 10,
                     color: Colors.white.withValues(alpha: 0.8),
                   ),
@@ -573,7 +569,6 @@ class _MorePageState extends ConsumerState<MorePage> {
                   Text(
                     item.label,
                     style: const TextStyle(
-                      fontFamily: 'Inter',
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
                       color: Colors.white,
@@ -585,7 +580,6 @@ class _MorePageState extends ConsumerState<MorePage> {
                   Text(
                     item.subtitle,
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontSize: 11,
                       color: Colors.white.withValues(alpha: 0.85),
                     ),

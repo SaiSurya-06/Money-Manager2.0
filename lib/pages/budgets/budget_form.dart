@@ -6,6 +6,7 @@ import '../../../widgets/common/toast_notification.dart';
 import '../../core/database/database.dart';
 import '../../../models/budget.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../theme/app_theme.dart';
 
 class BudgetForm extends ConsumerStatefulWidget {
   final int? categoryId;
@@ -136,7 +137,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -172,7 +173,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
@@ -206,8 +207,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
               
               const SizedBox(height: 20),
@@ -246,7 +246,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                     labelText: 'Category',
                     prefixIcon: Icon(Icons.category_outlined),
                   ),
-                  dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                  dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                   items: _categories.map((cat) {
                     return DropdownMenuItem(
                       value: cat['id'] as int,
@@ -271,7 +271,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                   labelText: 'Recurrence',
                   prefixIcon: Icon(Icons.repeat),
                 ),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: const [
                   DropdownMenuItem(value: 'monthly', child: Text('Monthly')),
                   DropdownMenuItem(value: 'weekly', child: Text('Weekly')),
@@ -303,7 +303,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                     ),
                   ),
                 ),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: const [
                   DropdownMenuItem(value: null, child: Text('None (Ungrouped)')),
                   DropdownMenuItem(value: 'Essentials', child: Text('Essentials')),
@@ -385,8 +385,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                               fontSize: 11.5,
                               color: isDark ? Colors.white70 : Colors.black87,
                               height: 1.4,
-                              fontFamily: 'Inter',
-                            ),
+                              ),
                           ),
                         ),
                       ],
@@ -413,14 +412,14 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE53935).withValues(alpha: 0.08),
+                      color: AppColors.expense.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.2)),
+                      border: Border.all(color: AppColors.expense.withValues(alpha: 0.2)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.lightbulb_outline, color: Color(0xFFE53935), size: 16),
+                        const Icon(Icons.lightbulb_outline, color: AppColors.expense, size: 16),
                         const SizedBox(width: 8),
                         Builder(
                           builder: (context) {
@@ -435,11 +434,10 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                             return Text(
                               '$label: $currencySymbol${amount.toStringAsFixed(0)} / mo (Tap to apply)',
                               style: const TextStyle(
-                                color: Color(0xFFE53935),
+                                color: AppColors.expense,
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
-                                fontFamily: 'Inter',
-                              ),
+                                ),
                             );
                           }
                         ),
@@ -460,8 +458,8 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/premium_background.dart';
+import '../../theme/app_theme.dart';
 
 class PinSetupPage extends ConsumerStatefulWidget {
   const PinSetupPage({super.key});
@@ -73,7 +74,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                   if (authState.profiles.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 16.0),
-                      child: IconButton(
+                      child: IconButton(tooltip: 'Back', 
                         icon: Icon(Icons.arrow_back, color: isDark ? Colors.white70 : Colors.black87),
                         onPressed: () => ref.read(authProvider.notifier).showSelector(),
                       ),
@@ -82,7 +83,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                     LinearProgressIndicator(
                       value: 0.5,
                       backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE53935)),
+                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.expense),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -90,9 +91,8 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.grey : const Color(0xFF6C6C7D),
-                        fontFamily: 'Inter',
-                      ),
+                        color: isDark ? Colors.grey : AppColors.mutedText,
+                        ),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -102,7 +102,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                     style: Theme.of(context).textTheme.headlineLarge?.copyWith(
                           fontWeight: FontWeight.w800,
                           height: 1.2,
-                          color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                          color: isDark ? Colors.white : AppColors.inkDark,
                         ),
                   ),
                   const SizedBox(height: 12),
@@ -153,7 +153,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.monetization_on_outlined),
                     ),
-                    dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                    dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                     items: _currencies.map((currency) {
                       return DropdownMenuItem<String>(
                         value: currency,

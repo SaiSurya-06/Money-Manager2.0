@@ -12,6 +12,7 @@ import '../../../models/category.dart';
 import '../../../core/utils/category_icon_helper.dart';
 import '../../transactions/transaction_form.dart';
 import 'package:intl/intl.dart';
+import '../../../theme/app_theme.dart';
 
 
 class SummaryCards extends ConsumerStatefulWidget {
@@ -109,8 +110,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
-              fontFamily: 'Inter',
-            ),
+              ),
           ),
         ],
       ),
@@ -130,7 +130,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     if (score >= 85) return Colors.greenAccent;
     if (score >= 70) return Colors.tealAccent;
     if (score >= 50) return Colors.orangeAccent;
-    return const Color(0xFFE53935);
+    return AppColors.expense;
   }
 
   @override
@@ -175,13 +175,13 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFE53935), Color(0xFFD4AF37)],
+                    colors: [AppColors.expense, AppColors.gold],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFE53935).withValues(alpha: 0.3),
+                      color: AppColors.expense.withValues(alpha: 0.3),
                       blurRadius: 16,
                       offset: const Offset(0, 8),
                     ),
@@ -202,8 +202,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 1.5,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                         IconButton(
                           icon: Icon(
@@ -230,8 +229,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                   color: Colors.white,
                                   fontSize: 24,
                                   fontWeight: FontWeight.w800,
-                                  fontFamily: 'Inter',
-                                ),
+                                  ),
                                 formatter: (val) => CurrencyFormatter.format(val, widget.currency),
                               ),
                             )
@@ -244,8 +242,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                   color: Colors.white,
                                   fontSize: 24,
                                   fontWeight: FontWeight.w800,
-                                  fontFamily: 'Inter',
-                                ),
+                                  ),
                               ),
                             ),
                     ),
@@ -264,9 +261,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white70,
-                              fontSize: 9,
-                              fontFamily: 'Inter',
-                            ),
+                              fontSize: 10,
+                              ),
                           ),
                         ),
                       ],
@@ -291,12 +287,11 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       const Text(
                         'HEALTH SCORE',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: Colors.grey,
                           letterSpacing: 1.0,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       
                       // Circular Score indicator
@@ -308,8 +303,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: _getHealthScoreColor(widget.healthScore),
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     ],
                   ),
@@ -330,9 +324,9 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                 padding: EdgeInsets.zero,
                 borderRadius: 20,
                 color: isDark 
-                    ? const Color(0xFF00E676).withValues(alpha: 0.08) 
-                    : const Color(0xFF2ECC71).withValues(alpha: 0.08),
-                borderColor: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.25),
+                    ? AppColors.income.withValues(alpha: 0.08) 
+                    : AppColors.incomeLight.withValues(alpha: 0.08),
+                borderColor: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.25),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: () => _showTransactionsSheet(context, 'income'),
@@ -343,17 +337,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.arrow_downward, color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71), size: 12),
+                            Icon(Icons.arrow_downward, color: isDark ? AppColors.income : AppColors.incomeLight, size: 12),
                             const SizedBox(width: 4),
                             const Text(
                               'INCOME',
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                                 letterSpacing: 0.5,
-                                fontFamily: 'Inter',
-                              ),
+                                ),
                             ),
                           ],
                         ),
@@ -368,9 +361,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                fontFamily: 'Inter',
-                              ),
+                                color: isDark ? Colors.white : AppColors.inkDark,
+                                ),
                               formatter: (val) => CurrencyFormatter.format(val, widget.currency),
                             ),
                           ),
@@ -390,9 +382,9 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                 padding: EdgeInsets.zero,
                 borderRadius: 20,
                 color: isDark 
-                    ? const Color(0xFFE53935).withValues(alpha: 0.06) 
-                    : const Color(0xFFE53935).withValues(alpha: 0.04),
-                borderColor: const Color(0xFFE53935).withValues(alpha: 0.15),
+                    ? AppColors.expense.withValues(alpha: 0.06) 
+                    : AppColors.expense.withValues(alpha: 0.04),
+                borderColor: AppColors.expense.withValues(alpha: 0.15),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: () => _showTransactionsSheet(context, 'expense'),
@@ -403,17 +395,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.arrow_upward, color: Color(0xFFE53935), size: 12),
+                            Icon(Icons.arrow_upward, color: AppColors.expense, size: 12),
                             SizedBox(width: 4),
                             Text(
                               'EXPENSES',
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                                 letterSpacing: 0.5,
-                                fontFamily: 'Inter',
-                              ),
+                                ),
                             ),
                           ],
                         ),
@@ -428,9 +419,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                fontFamily: 'Inter',
-                              ),
+                                color: isDark ? Colors.white : AppColors.inkDark,
+                                ),
                               formatter: (val) => CurrencyFormatter.format(val, widget.currency),
                             ),
                           ),
@@ -462,12 +452,11 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                         Text(
                           'NET FLOW',
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: Colors.grey,
                             letterSpacing: 0.5,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
@@ -484,9 +473,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                             fontWeight: FontWeight.bold,
                             color: widget.netSavings >= 0 
                                 ? Colors.green 
-                                : const Color(0xFFE53935),
-                            fontFamily: 'Inter',
-                          ),
+                                : AppColors.expense,
+                            ),
                           formatter: (val) => CurrencyFormatter.format(val, widget.currency),
                         ),
                       ),
@@ -507,8 +495,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final accountsState = ref.read(accountsProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBgColor = isDark ? const Color(0xFF1E1E2E) : Colors.white;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
+    final sheetBgColor = isDark ? AppColors.dialogDark : Colors.white;
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
     
     final now = DateTime.now();
     final currentYear = now.year;
@@ -526,7 +514,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final accountMap = {for (var a in accountsState.accounts) a.id ?? 0: a.name};
 
     final totalAmount = type == 'income' ? widget.monthlyIncome : widget.monthlyExpenses;
-    final themeColor = type == 'income' ? Colors.green : const Color(0xFFE53935);
+    final themeColor = type == 'income' ? Colors.green : AppColors.expense;
     final titleLabel = type == 'income' ? 'Income Transactions' : 'Expense Transactions';
     final formattedMonth = DateFormat('MMMM yyyy').format(now);
 
@@ -566,8 +554,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: themeColor,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -575,8 +562,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                     style: const TextStyle(
                       fontSize: 12,
                       color: Colors.grey,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                   const SizedBox(height: 12),
                   Container(
@@ -593,8 +579,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                         color: themeColor,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -608,7 +593,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                 const SizedBox(height: 12),
                                 Text(
                                   'No transactions recorded this month.',
-                                  style: TextStyle(color: Colors.grey.withValues(alpha: 0.8), fontSize: 13, fontFamily: 'Inter'),
+                                  style: TextStyle(color: Colors.grey.withValues(alpha: 0.8), fontSize: 13),
                                 ),
                               ],
                             ),
@@ -645,8 +630,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                     color: textColor,
-                                    fontFamily: 'Inter',
-                                  ),
+                                    ),
                                 ),
                                 subtitle: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,8 +641,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: isDark ? Colors.white54 : Colors.black54,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                     if (tx.note != null && tx.note!.trim().isNotEmpty) ...[
                                       const SizedBox(height: 2),
@@ -670,8 +653,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                           fontSize: 10,
                                           fontStyle: FontStyle.italic,
                                           color: isDark ? Colors.white38 : Colors.black38,
-                                          fontFamily: 'Inter',
-                                        ),
+                                          ),
                                       ),
                                     ],
                                   ],
@@ -682,8 +664,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: themeColor,
-                                    fontFamily: 'Inter',
-                                  ),
+                                    ),
                                 ),
                                 onTap: () {
                                   Navigator.pop(context);
@@ -758,7 +739,7 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Dialog(
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -770,18 +751,16 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                fontFamily: 'Inter',
-              ),
+                color: isDark ? Colors.white : AppColors.inkDark,
+                ),
             ),
             const SizedBox(height: 8),
             Text(
               _isError ? 'Incorrect PIN. Try again.' : 'Enter your PIN to show Net Worth',
               style: TextStyle(
                 fontSize: 13,
-                color: _isError ? const Color(0xFFE53935) : (isDark ? Colors.grey : const Color(0xFF6C6C7D)),
-                fontFamily: 'Inter',
-              ),
+                color: _isError ? AppColors.expense : (isDark ? Colors.grey : AppColors.mutedText),
+                ),
             ),
             const SizedBox(height: 24),
             Row(
@@ -795,11 +774,11 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: active
-                        ? const Color(0xFFE53935)
+                        ? AppColors.expense
                         : (isDark ? Colors.white12 : Colors.black12),
                     border: Border.all(
                       color: active 
-                          ? const Color(0xFFE53935) 
+                          ? AppColors.expense 
                           : (isDark ? Colors.white30 : Colors.black38),
                       width: 1.5,
                     ),
@@ -841,7 +820,7 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    IconButton(
+                    IconButton(tooltip: 'Close', 
                       icon: Icon(Icons.close, color: isDark ? Colors.white70 : Colors.black54),
                       onPressed: () => Navigator.of(context).pop(false),
                     ),
@@ -867,7 +846,7 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
       height: 50,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.02),
+        color: isDark ? AppColors.insetDark : Colors.black.withValues(alpha: 0.02),
       ),
       child: InkWell(
         customBorder: const CircleBorder(),
@@ -878,9 +857,8 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1A1A26),
-              fontFamily: 'Inter',
-            ),
+              color: isDark ? Colors.white : AppColors.inkDark,
+              ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
+import '../../core/utils/motion.dart';
 
 import '../../providers/partner_sync_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
@@ -18,6 +19,7 @@ import '../transactions/transaction_list_item.dart';
 import '../../core/utils/share_code_encoder.dart';
 import '../../models/transaction.dart';
 import 'widgets/partner_credit_card_usage_card.dart';
+import '../../theme/app_theme.dart';
 
 
 
@@ -176,7 +178,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           appBar: AppBar(
             backgroundColor: Colors.black,
             title: const Text('Scan QR Code', style: TextStyle(color: Colors.white)),
-            leading: IconButton(
+            leading: IconButton(tooltip: 'Close', 
               icon: const Icon(Icons.close, color: Colors.white),
               onPressed: () => Navigator.pop(context),
             ),
@@ -229,7 +231,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), minimumSize: const Size(80, 40)),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense, minimumSize: const Size(80, 40)),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Disconnect'),
           ),
@@ -254,9 +256,9 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
     final syncState = ref.watch(partnerSyncProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF0D0D14) : const Color(0xFFF5F5F7);
-    final cardBg = isDark ? const Color(0xFF1E1E2E) : Colors.white;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
-    final subTextColor = isDark ? const Color(0xFFB0B0C0) : const Color(0xFF6C6C7D);
+    final cardBg = isDark ? AppColors.dialogDark : Colors.white;
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
+    final subTextColor = isDark ? const Color(0xFFB0B0C0) : AppColors.mutedText;
 
     return Scaffold(
       backgroundColor: bg,
@@ -264,7 +266,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
         title: const Text('Partner Sharing'),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: Icon(Icons.arrow_back, color: textColor),
           onPressed: () => context.pop(),
         ),
@@ -272,7 +274,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
       body: SafeArea(
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 750),
+          duration: entranceDuration(context),
           curve: Curves.easeOutQuart,
           builder: (context, value, child) {
             return Transform.translate(
@@ -300,7 +302,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           // Onboarding Banner Card
           GlassmorphismCard(
             padding: const EdgeInsets.all(20),
-            color: isDark ? const Color(0xFF1E1E2E).withValues(alpha: 0.4) : Colors.white.withValues(alpha: 0.8),
+            color: isDark ? AppColors.dialogDark.withValues(alpha: 0.4) : Colors.white.withValues(alpha: 0.8),
             borderColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -310,10 +312,10 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE53935).withValues(alpha: 0.12),
+                        color: AppColors.expense.withValues(alpha: 0.12),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.people_alt, color: Color(0xFFE53935), size: 24),
+                      child: const Icon(Icons.people_alt, color: AppColors.expense, size: 24),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -323,8 +325,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                           color: textColor,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     ),
                   ],
@@ -336,8 +337,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                     fontSize: 13,
                     color: subTextColor,
                     height: 1.4,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
               ],
             ),
@@ -380,7 +380,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
       height: 48,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : const Color(0xFFE0E0E6),
+        color: isDark ? AppColors.insetDark : const Color(0xFFE0E0E6),
         borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
@@ -395,7 +395,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFFE53935) : Colors.transparent,
+                  color: isSelected ? AppColors.expense : Colors.transparent,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: FittedBox(
@@ -404,12 +404,11 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                     tabs[index],
                     maxLines: 1,
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                       fontSize: 13,
                       color: isSelected
                           ? Colors.white
-                          : (isDark ? const Color(0xFFB0B0C0) : const Color(0xFF6C6C7D)),
+                          : (isDark ? const Color(0xFFB0B0C0) : AppColors.mutedText),
                     ),
                   ),
                 ),
@@ -491,14 +490,14 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               child: ElevatedButton(
                 onPressed: _isTestingConnection || _isHosting ? null : _testConnection,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                  foregroundColor: const Color(0xFFE53935),
-                  side: const BorderSide(color: Color(0xFFE53935), width: 1),
+                  backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
+                  foregroundColor: AppColors.expense,
+                  side: const BorderSide(color: AppColors.expense, width: 1),
                   minimumSize: const Size(0, 48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 child: _isTestingConnection
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE53935)))
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.expense))
                     : const Text('Verify Connection'),
               ),
             ),
@@ -507,7 +506,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               child: ElevatedButton(
                 onPressed: _testingSuccess && !_isHosting ? _startHosting : null,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFE53935),
+                  backgroundColor: AppColors.expense,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(0, 48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -548,7 +547,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               child: Icon(Icons.vpn_key),
             ),
             suffixIcon: IconButton(
-              icon: const Icon(Icons.qr_code_scanner, color: Color(0xFFE53935)),
+              icon: const Icon(Icons.qr_code_scanner, color: AppColors.expense),
               onPressed: _scanQrCode,
               tooltip: 'Scan QR Code',
             ),
@@ -559,7 +558,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
         ElevatedButton(
           onPressed: _joinCodeController.text.isNotEmpty ? _joinRoom : null,
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFE53935),
+            backgroundColor: AppColors.expense,
             foregroundColor: Colors.white,
             minimumSize: const Size(double.infinity, 50),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -668,10 +667,10 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               borderRadius: BorderRadius.circular(12),
               child: GlassmorphismCard(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                color: isDark ? const Color(0xFF161625) : const Color(0xFFEBEBEF),
+                color: isDark ? AppColors.insetDark : const Color(0xFFEBEBEF),
                 child: Row(
                   children: [
-                    const Icon(Icons.copy_rounded, size: 18, color: Color(0xFFE53935)),
+                    const Icon(Icons.copy_rounded, size: 18, color: AppColors.expense),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -715,9 +714,9 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : const Color(0xFFF0F0F8),
+                color: isDark ? AppColors.dialogDark : const Color(0xFFF0F0F8),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.3)),
+                border: Border.all(color: AppColors.expense.withValues(alpha: 0.3)),
               ),
               child: Row(
                 children: [
@@ -760,18 +759,18 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE53935).withValues(alpha: 0.08),
+                    color: AppColors.expense.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.3)),
+                    border: Border.all(color: AppColors.expense.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline, color: Color(0xFFE53935), size: 18),
+                      const Icon(Icons.error_outline, color: AppColors.expense, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           syncState.errorMessage!,
-                          style: const TextStyle(fontSize: 12, color: Color(0xFFE53935)),
+                          style: const TextStyle(fontSize: 12, color: AppColors.expense),
                         ),
                       ),
                     ],
@@ -783,7 +782,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             const SizedBox(height: 32),
             TextButton(
               onPressed: syncState.isSyncing ? null : _disconnect,
-              style: TextButton.styleFrom(foregroundColor: const Color(0xFFE53935)),
+              style: TextButton.styleFrom(foregroundColor: AppColors.expense),
               child: const Text('Disconnect Room'),
             ),
           ],
@@ -848,12 +847,12 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                   turns: _syncIconController,
                   child: const Icon(Icons.sync),
                 ),
-                color: const Color(0xFFE53935),
+                color: AppColors.expense,
                 onPressed: syncState.isSyncing ? null : _manualSync,
               ),
               IconButton(
                 icon: const Icon(Icons.power_settings_new),
-                color: const Color(0xFFE53935),
+                color: AppColors.expense,
                 onPressed: _disconnect,
               ),
             ],
@@ -895,8 +894,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: textColor,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -906,9 +904,8 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFFE53935),
-                          fontFamily: 'Inter',
-                        ),
+                          color: AppColors.expense,
+                          ),
                       ),
                     ],
                   ),
@@ -929,7 +926,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                           backgroundColor: isDark 
                               ? Colors.white.withValues(alpha: 0.08) 
                               : Colors.black.withValues(alpha: 0.05),
-                          valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE53935)),
+                          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.expense),
                         );
                       },
                     ),
@@ -946,11 +943,11 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: isDark 
-                  ? const Color(0xFFE53935).withValues(alpha: 0.08) 
-                  : const Color(0xFFE53935).withValues(alpha: 0.05),
+                  ? AppColors.expense.withValues(alpha: 0.08) 
+                  : AppColors.expense.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: const Color(0xFFE53935).withValues(alpha: 0.3),
+                color: AppColors.expense.withValues(alpha: 0.3),
                 width: 1,
               ),
             ),
@@ -959,7 +956,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               children: [
                 const Icon(
                   Icons.info_outline,
-                  color: Color(0xFFE53935),
+                  color: AppColors.expense,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
@@ -970,8 +967,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                       fontSize: 12,
                       color: textColor.withValues(alpha: 0.85),
                       height: 1.4,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 ),
               ],
@@ -1096,7 +1092,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               hintText: 'Search partner transactions...',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
+                  ? IconButton(tooltip: 'Clear', 
                       icon: const Icon(Icons.clear),
                       onPressed: () {
                         _searchController.clear();
@@ -1168,7 +1164,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildDetailRow('Amount', '${tx.type == 'income' ? '+' : '-'}${CurrencyFormatter.format(tx.amount, currency)}', valueColor: tx.type == 'income' ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : const Color(0xFFE53935)),
+            _buildDetailRow('Amount', '${tx.type == 'income' ? '+' : '-'}${CurrencyFormatter.format(tx.amount, currency)}', valueColor: tx.type == 'income' ? (isDark ? AppColors.income : AppColors.incomeLight) : AppColors.expense),
             _buildDetailRow('Account', tx.accountName),
             _buildDetailRow('Category', tx.categoryName),
             _buildDetailRow('Date', tx.date.toIso8601String().substring(0, 10)),
@@ -1220,7 +1216,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               const SizedBox(width: 8),
               Text(
                 'Data Sharing & Security',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textColor, fontFamily: 'Inter'),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textColor),
               ),
             ],
           ),
@@ -1248,12 +1244,12 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           const SizedBox(height: 14),
           Text(
             '• You choose what is sent: only accounts with "Share with partner" switched on, and their transactions that are not marked Private. A shared account\'s balance still includes its private transactions.',
-            style: TextStyle(fontSize: 11.5, color: subTextColor, height: 1.4, fontFamily: 'Inter'),
+            style: TextStyle(fontSize: 11.5, color: subTextColor, height: 1.4),
           ),
           const SizedBox(height: 4),
           Text(
             '• Secure Encryption: Sync credentials, keys, and connection details are stored using secure storage.',
-            style: TextStyle(fontSize: 11.5, color: subTextColor, height: 1.4, fontFamily: 'Inter'),
+            style: TextStyle(fontSize: 11.5, color: subTextColor, height: 1.4),
           ),
         ],
       ),
@@ -1263,12 +1259,12 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
   Widget _buildDiagramNode(String label, IconData icon) {
     return Column(
       children: [
-        Icon(icon, size: 20, color: const Color(0xFFE53935)),
+        Icon(icon, size: 20, color: AppColors.expense),
         const SizedBox(height: 4),
         Text(
           label,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
         ),
       ],
     );
@@ -1336,8 +1332,8 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
-    final subColor = isDark ? const Color(0xFFB0B0C0) : const Color(0xFF6C6C7D);
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
+    final subColor = isDark ? const Color(0xFFB0B0C0) : AppColors.mutedText;
     final daily = _dailyMap;
 
     final firstDay = DateTime(_focusedMonth.year, _focusedMonth.month, 1);
@@ -1352,7 +1348,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              IconButton(
+              IconButton(tooltip: 'Previous', 
                 icon: const Icon(Icons.chevron_left),
                 onPressed: () => setState(() {
                   _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month - 1, 1);
@@ -1360,9 +1356,9 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
               ),
               Text(
                 DateFormat('MMMM yyyy').format(_focusedMonth),
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textColor, fontFamily: 'Inter'),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textColor),
               ),
-              IconButton(
+              IconButton(tooltip: 'Next', 
                 icon: const Icon(Icons.chevron_right),
                 onPressed: () => setState(() {
                   _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + 1, 1);
@@ -1377,7 +1373,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
             children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) {
               return Expanded(
                 child: Center(
-                  child: Text(d, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: subColor, fontFamily: 'Inter')),
+                  child: Text(d, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: subColor)),
                 ),
               );
             }).toList(),
@@ -1415,7 +1411,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
               if (totalExpense > 0 && totalIncome > 0) {
                 dotColor = Colors.amber;
               } else if (totalExpense > 0) {
-                dotColor = const Color(0xFFE53935);
+                dotColor = AppColors.expense;
               } else if (totalIncome > 0) {
                 dotColor = Colors.green;
               }
@@ -1449,8 +1445,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                           fontSize: 12,
                           fontWeight: hasActivity ? FontWeight.bold : FontWeight.normal,
                           color: hasActivity ? dotColor : subColor,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       if (hasActivity)
                         Container(
@@ -1476,7 +1471,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
             children: [
               _legendDot(Colors.green, 'Income'),
               const SizedBox(width: 16),
-              _legendDot(const Color(0xFFE53935), 'Expense'),
+              _legendDot(AppColors.expense, 'Expense'),
               const SizedBox(width: 16),
               _legendDot(Colors.amber, 'Both'),
             ],
@@ -1496,7 +1491,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11, fontFamily: 'Inter')),
+        Text(label, style: const TextStyle(fontSize: 11)),
       ],
     );
   }
@@ -1516,7 +1511,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
           builder: (context, scrollController) {
             return Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                color: isDark ? AppColors.dialogDark : Colors.white,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               ),
               padding: const EdgeInsets.all(20),
@@ -1535,8 +1530,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 17,
-                      fontFamily: 'Inter',
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                      color: isDark ? Colors.white : AppColors.inkDark,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -1549,7 +1543,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                         final tx = txs[i];
                         final isExpense = tx.type == 'expense';
                         final amountColor = isExpense
-                            ? const Color(0xFFE53935)
+                            ? AppColors.expense
                             : Colors.green;
                         return ListTile(
                           leading: Container(
@@ -1566,11 +1560,11 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                           ),
                           title: Text(
                             tx.title,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, fontFamily: 'Inter'),
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                           ),
                           subtitle: Text(
                             '${tx.categoryName} · ${tx.accountName}',
-                            style: const TextStyle(fontSize: 11, fontFamily: 'Inter'),
+                            style: const TextStyle(fontSize: 11),
                           ),
                           trailing: Text(
                             '${isExpense ? '-' : '+'}${CurrencyFormatter.format(tx.amount, widget.currency)}',
@@ -1578,8 +1572,7 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
                               color: amountColor,
-                              fontFamily: 'Inter',
-                            ),
+                              ),
                           ),
                         );
                       },

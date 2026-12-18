@@ -11,6 +11,7 @@ import '../../core/utils/money.dart';
 import '../../providers/transactions_provider.dart' show transactionsProvider;
 import '../budgets/widgets/financial_info.dart';
 import 'account_form_preview.dart';
+import '../../theme/app_theme.dart';
 
 class AccountForm extends ConsumerStatefulWidget {
   final Account? account;
@@ -413,7 +414,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD4AF37),
+                backgroundColor: AppColors.gold,
                 foregroundColor: Colors.black,
               ),
               onPressed: () => Navigator.pop(context, true),
@@ -448,7 +449,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -495,7 +496,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF141420) : const Color(0xFFF8F9FA),
+        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
@@ -528,8 +529,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 widget.account == null ? 'Create New Account' : 'Edit Account',
                 style: const TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Inter'),
+                    fontWeight: FontWeight.bold),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
@@ -615,7 +615,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   labelText: 'Account Type',
                   prefixIcon: Icon(Icons.category_outlined),
                 ),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: _types.map((type) {
                   return DropdownMenuItem(value: type, child: Text(type));
                 }).toList(),
@@ -642,8 +642,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 'Color Tag',
                 style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    fontFamily: 'Inter'),
+                    fontSize: 13),
               ),
               const SizedBox(height: 8),
               SizedBox(
@@ -686,8 +685,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 'Card Icon',
                 style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    fontFamily: 'Inter'),
+                    fontSize: 13),
               ),
               const SizedBox(height: 8),
               SizedBox(
@@ -721,20 +719,20 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                         margin: const EdgeInsets.only(right: 12),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? const Color(0xFFE53935).withValues(alpha: 0.15)
+                              ? AppColors.expense.withValues(alpha: 0.15)
                               : (isDark
                                   ? Colors.white.withValues(alpha: 0.04)
                                   : Colors.black.withValues(alpha: 0.03)),
                           borderRadius: BorderRadius.circular(12),
                           border: isSelected
                               ? Border.all(
-                                  color: const Color(0xFFE53935), width: 2)
+                                  color: AppColors.expense, width: 2)
                               : null,
                         ),
                         child: Icon(
                           iconData,
                           color: isSelected
-                              ? const Color(0xFFE53935)
+                              ? AppColors.expense
                               : Colors.grey,
                         ),
                       ),
@@ -756,7 +754,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 value: _isShared,
-                activeColor: const Color(0xFFE53935),
+                activeColor: AppColors.expense,
                 onChanged: (val) => setState(() => _isShared = val),
               ),
               const SizedBox(height: 12),
@@ -772,8 +770,8 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFD4AF37),
-                    side: const BorderSide(color: Color(0xFFD4AF37)),
+                    foregroundColor: AppColors.gold,
+                    side: const BorderSide(color: AppColors.gold),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
@@ -792,8 +790,8 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),

@@ -8,6 +8,7 @@ import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../../providers/auth_provider.dart';
 import 'combined_credit_card_sheet.dart';
+import '../../../theme/app_theme.dart';
 
 class CreditCardUsageCard extends ConsumerWidget {
   const CreditCardUsageCard({super.key});
@@ -55,9 +56,9 @@ class CreditCardUsageCard extends ConsumerWidget {
       padding: EdgeInsets.zero,
       borderRadius: 20,
       color: isDark
-          ? const Color(0xFFE53935).withValues(alpha: 0.08)
-          : const Color(0xFFE53935).withValues(alpha: 0.04),
-      borderColor: const Color(0xFFE53935).withValues(alpha: 0.2),
+          ? AppColors.expense.withValues(alpha: 0.08)
+          : AppColors.expense.withValues(alpha: 0.04),
+      borderColor: AppColors.expense.withValues(alpha: 0.2),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => _openCombinedSheet(context),
@@ -70,14 +71,14 @@ class CreditCardUsageCard extends ConsumerWidget {
                 height: 44,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFE53935), Color(0xFFFF6B6B)],
+                    colors: [AppColors.expense, Color(0xFFFF6B6B)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFE53935).withValues(alpha: 0.3),
+                      color: AppColors.expense.withValues(alpha: 0.3),
                       blurRadius: 8,
                       offset: const Offset(0, 4),
                     ),
@@ -100,8 +101,7 @@ class CreditCardUsageCard extends ConsumerWidget {
                             fontWeight: FontWeight.bold,
                             color: Colors.grey,
                             letterSpacing: 0.8,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                         const Row(
                           children: [
@@ -124,16 +124,15 @@ class CreditCardUsageCard extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
-                            color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                            fontFamily: 'Inter',
-                          ),
+                            color: isDark ? Colors.white : AppColors.inkDark,
+                            ),
                           formatter: (val) => CurrencyFormatter.format(val, currency),
                         ),
                         if (pctOfExpenses > 0)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE53935).withValues(alpha: 0.15),
+                              color: AppColors.expense.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
@@ -141,7 +140,7 @@ class CreditCardUsageCard extends ConsumerWidget {
                               style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFFE53935),
+                                color: AppColors.expense,
                               ),
                             ),
                           ),

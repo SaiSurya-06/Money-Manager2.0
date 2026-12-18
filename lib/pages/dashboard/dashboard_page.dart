@@ -10,6 +10,7 @@ import '../../providers/accounts_provider.dart';
 import '../transactions/transaction_form.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/utils/motion.dart';
 
 // Sub-widgets
 import 'widgets/summary_cards.dart';
@@ -17,6 +18,7 @@ import 'widgets/chart_section.dart';
 import 'widgets/calendar_widget.dart';
 import 'widgets/today_summary_card.dart';
 import 'widgets/credit_card_usage_card.dart';
+import '../../theme/app_theme.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
@@ -89,6 +91,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
         ),
         child: FloatingActionButton(
+        tooltip: 'Add transaction',
             onPressed: () {
               showModalBottomSheet(
                 context: context,
@@ -97,7 +100,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 builder: (context) => const TransactionForm(),
               );
             },
-            backgroundColor: const Color(0xFFE53935),
+            backgroundColor: AppColors.expense,
             foregroundColor: Colors.white,
             child: const Icon(Icons.add),
         ),
@@ -109,10 +112,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             ref.read(accountsProvider.notifier).loadAccounts();
             ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
           },
-          color: const Color(0xFFE53935),
+          color: AppColors.expense,
           child: TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 750),
+            duration: entranceDuration(context),
             curve: Curves.easeOutQuart,
             builder: (context, value, child) {
               return Transform.translate(
@@ -144,7 +147,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          fontFamily: 'Inter',
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -164,9 +166,8 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                               '${_getLocaleGreeting(ref)},',
                               style: TextStyle(
                                 fontSize: 14,
-                                color: isDark ? Colors.grey : const Color(0xFF6C6C7D),
-                                fontFamily: 'Inter',
-                              ),
+                                color: isDark ? Colors.grey : AppColors.mutedText,
+                                ),
                             ),
                             Text(
                               userName,
@@ -175,9 +176,8 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                               style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                fontFamily: 'Inter',
-                              ),
+                                color: isDark ? Colors.white : AppColors.inkDark,
+                                ),
                             ),
                           ],
                         ),

@@ -6,6 +6,7 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class OverviewTab extends ConsumerStatefulWidget {
   const OverviewTab({super.key});
@@ -52,14 +53,14 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                         backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
                         valueColor: AlwaysStoppedAnimation<Color>(
                           (derivedValues.healthScore ?? 0) > 75 
-                              ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) 
-                              : ((derivedValues.healthScore ?? 0) > 45 ? const Color(0xFFFFD700) : const Color(0xFFE53935)),
+                              ? (isDark ? AppColors.income : AppColors.incomeLight) 
+                              : ((derivedValues.healthScore ?? 0) > 45 ? AppColors.goldHighlightDk : AppColors.expense),
                         ),
                       ),
                     ),
                     Text(
                       derivedValues.healthScore?.toStringAsFixed(0) ?? '--',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),
@@ -192,7 +193,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                               style: TextStyle(
                                 fontSize: 16, 
                                 fontWeight: FontWeight.bold,
-                                color: derivedValues.velocity > 0 ? const Color(0xFFE53935) : Colors.green,
+                                color: derivedValues.velocity > 0 ? AppColors.expense : Colors.green,
                               ),
                             ),
                           ],
@@ -210,7 +211,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                               style: TextStyle(
                                 fontSize: 16, 
                                 fontWeight: FontWeight.bold,
-                                color: derivedValues.acceleration > 0 ? const Color(0xFFE53935) : Colors.green,
+                                color: derivedValues.acceleration > 0 ? AppColors.expense : Colors.green,
                               ),
                             ),
                           ],
@@ -224,7 +225,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       children: [
                         Icon(
                           derivedValues.acceleration > 0 ? Icons.speed : Icons.thumb_up_alt_outlined,
-                          color: derivedValues.acceleration > 0 ? const Color(0xFFE53935) : Colors.green,
+                          color: derivedValues.acceleration > 0 ? AppColors.expense : Colors.green,
                           size: 16,
                         ),
                         const SizedBox(width: 8),
@@ -273,7 +274,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     _buildCompareRow(
                       label: 'Income',
                       thisMonth: derivedValues.monthlyIncome,
-                      lastMonth: derivedValues.runwayDays != double.infinity && derivedValues.runwayDays > 0 && analyticsState.monthlyData.length >= 2 
+                      lastMonth: analyticsState.monthlyData.length >= 2 
                           ? analyticsState.monthlyData[analyticsState.monthlyData.length - 2].income 
                           : 0.0,
                       currency: currency,
@@ -284,7 +285,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     _buildCompareRow(
                       label: 'Expenses',
                       thisMonth: derivedValues.monthlyExpense,
-                      lastMonth: derivedValues.runwayDays != double.infinity && derivedValues.runwayDays > 0 && analyticsState.monthlyData.length >= 2 
+                      lastMonth: analyticsState.monthlyData.length >= 2 
                           ? analyticsState.monthlyData[analyticsState.monthlyData.length - 2].expense 
                           : 0.0,
                       currency: currency,
@@ -331,7 +332,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       maxAmount: [derivedValues.spendThisYearMonth, derivedValues.spendLastYearMonth, derivedValues.spendTwoYearsAgoMonth].reduce((a, b) => a > b ? a : b),
                       currency: currency,
                       isDark: isDark,
-                      color: const Color(0xFFE53935),
+                      color: AppColors.expense,
                     ),
                     const SizedBox(height: 8),
                     _buildYoYRow(
@@ -434,7 +435,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.help_outline, size: 16, color: Color(0xFFE53935)),
+                const Icon(Icons.help_outline, size: 16, color: AppColors.expense),
                 const SizedBox(width: 6),
                 Text(
                   "Show Layman's Guide & Explanation",
@@ -470,12 +471,12 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
-                        color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                        color: isDark ? Colors.white : AppColors.inkDark,
                       ),
                     ),
                   ],
                 ),
-                IconButton(
+                IconButton(tooltip: 'Close', 
                   icon: const Icon(Icons.close, size: 16),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
@@ -567,14 +568,13 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: highlightColor ?? (isDark ? Colors.white : const Color(0xFF1A1A26)),
-              fontFamily: 'Inter',
-            ),
+              color: highlightColor ?? (isDark ? Colors.white : AppColors.inkDark),
+              ),
           ),
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: const TextStyle(fontSize: 9, color: Colors.grey),
+            style: const TextStyle(fontSize: 10, color: Colors.grey),
           ),
         ],
       ),
@@ -608,13 +608,13 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
-                    color: diff == 0 ? Colors.grey : (isGood ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : const Color(0xFFE53935)),
+                    color: diff == 0 ? Colors.grey : (isGood ? (isDark ? AppColors.income : AppColors.incomeLight) : AppColors.expense),
                   ),
                 ),
                 const SizedBox(width: 4),
                 Icon(
                   isIncrease ? Icons.arrow_upward : (diff == 0 ? Icons.remove : Icons.arrow_downward),
-                  color: diff == 0 ? Colors.grey : (isGood ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : const Color(0xFFE53935)),
+                  color: diff == 0 ? Colors.grey : (isGood ? (isDark ? AppColors.income : AppColors.incomeLight) : AppColors.expense),
                   size: 14,
                 ),
               ],
@@ -628,11 +628,11 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('This Month', style: TextStyle(color: Colors.grey[400], fontSize: 9)),
+                  Text('This Month', style: TextStyle(color: Colors.grey[400], fontSize: 10)),
                   const SizedBox(height: 2),
                   Text(
                     CurrencyFormatter.format(thisMonth, currency),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Inter'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ],
               ),
@@ -641,11 +641,11 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('Last Month', style: TextStyle(color: Colors.grey[400], fontSize: 9)),
+                  Text('Last Month', style: TextStyle(color: Colors.grey[400], fontSize: 10)),
                   const SizedBox(height: 2),
                   Text(
                     CurrencyFormatter.format(lastMonth, currency),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Inter'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ],
               ),
@@ -692,7 +692,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
           width: 70,
           child: Text(
             CurrencyFormatter.format(amount, currency),
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
             textAlign: TextAlign.end,
           ),
         ),

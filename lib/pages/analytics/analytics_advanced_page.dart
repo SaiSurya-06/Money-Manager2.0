@@ -9,6 +9,8 @@ import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_helpers.dart';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
 
 class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
   const AnalyticsAdvancedPage({super.key});
@@ -18,7 +20,6 @@ class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
 }
 
 class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
-  DateTimeRange? _customRange;
   int _selectedTab = 0;
   bool _showGuide = true;
   int _selectedYoYMonth = DateTime.now().month;
@@ -189,7 +190,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
       ),
       body: AnalyticsLoadGuard(child: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 750),
+        duration: entranceDuration(context),
         curve: Curves.easeOutQuart,
         builder: (context, value, child) {
           return Transform.translate(
@@ -202,49 +203,6 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         },
         child: Column(
           children: [
-            // Date range picker
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () async {
-                        final picked = await showDateRangePicker(
-                          context: context,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime.now(),
-                          initialDateRange: _customRange,
-                        );
-                        if (picked != null) {
-                          setState(() => _customRange = picked);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          _customRange != null
-                              ? '${DateFormat('MMM dd, yyyy').format(_customRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_customRange!.end)}'
-                              : 'Select Date Range',
-                          style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black54),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (_customRange != null)
-                    IconButton(
-                      icon: const Icon(Icons.clear, size: 18),
-                      onPressed: () => setState(() => _customRange = null),
-                    ),
-                ],
-              ),
-            ),
-
             // Layman Guide Card
             _buildGuideCard(isDark),
 
@@ -261,10 +219,10 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                         margin: const EdgeInsets.symmetric(horizontal: 3),
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
-                          color: isSelected ? const Color(0xFFE53935) : Colors.transparent,
+                          color: isSelected ? AppColors.expense : Colors.transparent,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: isSelected ? const Color(0xFFE53935) : Colors.grey.withValues(alpha: 0.2),
+                            color: isSelected ? AppColors.expense : Colors.grey.withValues(alpha: 0.2),
                           ),
                         ),
                         child: Text(
@@ -330,7 +288,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: (isOver ? const Color(0xFFE53935) : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
+                        color: (isOver ? AppColors.expense : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -338,7 +296,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: isOver ? const Color(0xFFE53935) : const Color(0xFF4CAF50),
+                          color: isOver ? AppColors.expense : const Color(0xFF4CAF50),
                         ),
                       ),
                     ),
@@ -365,7 +323,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
   Widget _trendMetric(String label, String value, bool isDark) {
     return Column(
       children: [
-        Text(label, style: TextStyle(fontSize: 8, color: isDark ? Colors.white38 : Colors.black26)),
+        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
         const SizedBox(height: 2),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -436,7 +394,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('Current', style: TextStyle(fontSize: 9, color: isDark ? Colors.white38 : Colors.black26)),
+                                  Text('Current', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
                                   Text(CurrencyFormatter.format(cur, currency), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                 ],
                               ),
@@ -444,7 +402,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: (diff > 0 ? const Color(0xFFE53935) : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
+                                color: (diff > 0 ? AppColors.expense : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
@@ -452,7 +410,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: diff > 0 ? const Color(0xFFE53935) : const Color(0xFF4CAF50),
+                                  color: diff > 0 ? AppColors.expense : const Color(0xFF4CAF50),
                                 ),
                               ),
                             ),
@@ -461,7 +419,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Text('Previous', style: TextStyle(fontSize: 9, color: isDark ? Colors.white38 : Colors.black26)),
+                                  Text('Previous', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
                                   Text(CurrencyFormatter.format(prev, currency), style: TextStyle(fontSize: 13, color: isDark ? Colors.white54 : Colors.black38)),
                                 ],
                               ),
@@ -495,18 +453,17 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             children: [
               const Text(
                 'YoY Month:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter'),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               DropdownButton<int>(
                 value: _selectedYoYMonth,
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 underline: const SizedBox(),
                 style: TextStyle(
                   color: isDark ? Colors.white : Colors.black87,
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
-                  fontFamily: 'Inter',
-                ),
+                  ),
                 items: List.generate(12, (index) {
                   return DropdownMenuItem<int>(
                     value: index + 1,
@@ -541,7 +498,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
               final allZero = yoyData.every((d) => (d['income'] as double) == 0 && (d['expenses'] as double) == 0);
               if (allZero) {
                 return const Center(
-                  child: Text('No YoY data available for this month.', style: TextStyle(color: Colors.grey, fontFamily: 'Inter')),
+                  child: Text('No YoY data available for this month.', style: TextStyle(color: Colors.grey)),
                 );
               }
 
@@ -570,7 +527,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                                 ),
                                 BarChartRodData(
                                   toY: data['expenses'] as double,
-                                  color: const Color(0xFFE53935),
+                                  color: AppColors.expense,
                                   width: 16,
                                   borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
                                 ),
@@ -592,8 +549,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                                         fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                         color: isDark ? Colors.white70 : Colors.black87,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     );
                                   }
                                   return const Text('');
@@ -616,7 +572,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                     children: [
                       _legendDot(const Color(0xFF4CAF50), 'Income', isDark),
                       const SizedBox(width: 16),
-                      _legendDot(const Color(0xFFE53935), 'Expenses', isDark),
+                      _legendDot(AppColors.expense, 'Expenses', isDark),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -636,15 +592,15 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                           children: [
                             Text(
                               '${data['month']} ${data['year']}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, fontFamily: 'Inter'),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                             const SizedBox(height: 10),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 _yoyMetric('Income', CurrencyFormatter.format(income, currency), const Color(0xFF4CAF50)),
-                                _yoyMetric('Expenses', CurrencyFormatter.format(expenses, currency), const Color(0xFFE53935)),
-                                _yoyMetric('Net', CurrencyFormatter.format(net, currency), net >= 0 ? const Color(0xFF4CAF50) : const Color(0xFFE53935)),
+                                _yoyMetric('Expenses', CurrencyFormatter.format(expenses, currency), AppColors.expense),
+                                _yoyMetric('Net', CurrencyFormatter.format(net, currency), net >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
                               ],
                             ),
                           ],
@@ -744,7 +700,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                                           final idx = val.toInt();
                                           if (idx < months.length) {
                                             final m = DateTime.parse('${months[idx]}-01');
-                                            return Text(DateFormat('MMM').format(m), style: const TextStyle(fontSize: 8));
+                                            return Text(DateFormat('MMM').format(m), style: const TextStyle(fontSize: 10));
                                           }
                                           return const Text('');
                                         },
@@ -818,7 +774,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.help_outline, size: 16, color: Color(0xFFE53935)),
+                const Icon(Icons.help_outline, size: 16, color: AppColors.expense),
                 const SizedBox(width: 6),
                 Text(
                   "Show Layman's Guide & Explanations",
@@ -854,12 +810,12 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                        color: isDark ? Colors.white : AppColors.inkDark,
                       ),
                     ),
                   ],
                 ),
-                IconButton(
+                IconButton(tooltip: 'Close', 
                   icon: const Icon(Icons.close, size: 16),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),

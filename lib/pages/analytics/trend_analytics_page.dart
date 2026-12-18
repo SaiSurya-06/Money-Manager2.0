@@ -24,6 +24,7 @@ import '../../models/savings_goal.dart';
 import '../../widgets/common/premium_background.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
+import '../../core/utils/motion.dart';
 
 import 'widgets/overview_tab.dart';
 import 'widgets/charts_tab.dart';
@@ -33,6 +34,7 @@ import 'widgets/merchants_tags_tab.dart';
 import 'widgets/monthly_reports_tab.dart';
 import 'widgets/trends_tab.dart';
 import 'widgets/lifestyle_inflation_tab.dart';
+import '../../theme/app_theme.dart';
 
 class DerivedAnalyticsValues {
   final double? healthScore;
@@ -333,9 +335,9 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: ColorScheme.dark(
-              primary: const Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
-              surface: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E1E2E) : Colors.white,
+              surface: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
             ),
           ),
           child: child!,
@@ -366,7 +368,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
       return Scaffold(
         appBar: AppBar(title: const Text('Advanced Analytics')),
         body: const Center(
-          child: CircularProgressIndicator(color: Color(0xFFE53935)),
+          child: CircularProgressIndicator(color: AppColors.expense),
         ),
       );
     }
@@ -421,7 +423,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
       body: AnalyticsLoadGuard(child: PremiumBackground(
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 750),
+          duration: entranceDuration(context),
           curve: Curves.easeOutQuart,
           builder: (context, value, child) {
             return Transform.translate(
@@ -450,7 +452,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
                        ),
                        onSelected: (_) => _selectCustomDateRange(),
                        selected: _selectedRange != null,
-                       selectedColor: const Color(0xFFE53935),
+                       selectedColor: AppColors.expense,
                      ),
                      if (_selectedRange != null)
                        IconButton(
@@ -552,8 +554,8 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
             setState(() => _activeTab = index);
           }
         },
-        selectedColor: const Color(0xFFE53935),
-        backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.04),
+        selectedColor: AppColors.expense,
+        backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.04),
         labelStyle: TextStyle(
           color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
           fontWeight: active ? FontWeight.bold : FontWeight.normal,

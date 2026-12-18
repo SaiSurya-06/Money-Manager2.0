@@ -13,6 +13,7 @@ import '../../providers/card_billing_provider.dart';
 import 'account_billing_card.dart';
 import 'account_form.dart';
 import 'package:intl/intl.dart';
+import '../../theme/app_theme.dart';
 
 class AccountTransactionsPage extends ConsumerStatefulWidget {
   final Account account;
@@ -105,7 +106,7 @@ class _AccountTransactionsPageState
     return Scaffold(
       appBar: AppBar(
         title: Text(account.name),
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
@@ -114,7 +115,7 @@ class _AccountTransactionsPageState
             icon: Icon(
               Icons.date_range,
               color:
-                  _selectedDateRange != null ? const Color(0xFFE53935) : null,
+                  _selectedDateRange != null ? AppColors.expense : null,
             ),
             tooltip: 'Filter by Date Range',
             onPressed: () async {
@@ -132,10 +133,10 @@ class _AccountTransactionsPageState
                   return Theme(
                     data: Theme.of(context).copyWith(
                       colorScheme: ColorScheme.dark(
-                        primary: const Color(0xFFE53935),
+                        primary: AppColors.expense,
                         onPrimary: Colors.white,
                         surface:
-                            isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                            isDark ? AppColors.dialogDark : Colors.white,
                       ),
                     ),
                     child: child!,
@@ -186,24 +187,23 @@ class _AccountTransactionsPageState
                             fontWeight: FontWeight.bold,
                             color: Colors.grey,
                             letterSpacing: 1.0,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                         if (account.isArchived)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFD4AF37)
+                              color: AppColors.gold
                                   .withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: const Text(
                               'ARCHIVED',
                               style: TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.bold,
-                                  color: Color(0xFFD4AF37)),
+                                  color: AppColors.gold),
                             ),
                           ),
                       ],
@@ -221,15 +221,14 @@ class _AccountTransactionsPageState
                             ? (account.availableCredit >= 0
                                 ? (isDark
                                     ? Colors.white
-                                    : const Color(0xFF1A1A26))
-                                : const Color(0xFFE53935))
+                                    : AppColors.inkDark)
+                                : AppColors.expense)
                             : (account.balance >= 0
                                 ? (isDark
                                     ? Colors.white
-                                    : const Color(0xFF1A1A26))
-                                : const Color(0xFFE53935)),
-                        fontFamily: 'Inter',
-                      ),
+                                    : AppColors.inkDark)
+                                : AppColors.expense),
+                        ),
                     ),
                     if (isCreditCard) ...[
                       const SizedBox(height: 10),
@@ -243,7 +242,7 @@ class _AccountTransactionsPageState
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: account.pendingPayment > 0
-                                  ? const Color(0xFFE53935)
+                                  ? AppColors.expense
                                   : Colors.green,
                             ),
                           ),
@@ -262,7 +261,7 @@ class _AccountTransactionsPageState
                           style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFFD4AF37)),
+                              color: AppColors.gold),
                         ),
                       ],
                     ],
@@ -299,7 +298,7 @@ class _AccountTransactionsPageState
                           if (val) setState(() => _selectedViewTab = 0);
                         },
                         selectedColor:
-                            const Color(0xFFE53935).withValues(alpha: 0.15),
+                            AppColors.expense.withValues(alpha: 0.15),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -335,17 +334,15 @@ class _AccountTransactionsPageState
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey,
-                          fontFamily: 'Inter'),
+                          color: Colors.grey),
                     ),
                     TextButton(
                       onPressed: () =>
                           setState(() => _selectedDateRange = null),
                       child: const Text('Clear Filter',
                           style: TextStyle(
-                              color: Color(0xFFE53935),
-                              fontSize: 11,
-                              fontFamily: 'Inter')),
+                              color: AppColors.expense,
+                              fontSize: 11)),
                     ),
                   ],
                 ),
@@ -358,7 +355,7 @@ class _AccountTransactionsPageState
                     child: txState.isLoading
                         ? const Center(
                             child: CircularProgressIndicator(
-                                color: Color(0xFFE53935)))
+                                color: AppColors.expense))
                         : Center(
                             child: Text(
                               isCreditCard && _selectedViewTab == 1

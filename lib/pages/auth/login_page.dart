@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/premium_background.dart';
+import '../../theme/app_theme.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -103,9 +104,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                      fontFamily: 'Inter',
-                    ),
+                      color: isDark ? Colors.white : AppColors.inkDark,
+                      ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -129,13 +129,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               children: [
                                 CircleAvatar(
                                   radius: 36,
-                                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : const Color(0xFFF5F5F7),
+                                  backgroundColor: isDark ? AppColors.dialogDark : const Color(0xFFF5F5F7),
                                   child: Text(
                                     p.name.substring(0, 1).toUpperCase(),
                                     style: TextStyle(
                                       fontSize: 28,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark ? const Color(0xFFE53935) : Colors.red,
+                                      color: isDark ? AppColors.expense : Colors.red,
                                     ),
                                   ),
                                 ),
@@ -149,8 +149,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
                                     color: isDark ? Colors.white70 : Colors.black87,
-                                    fontFamily: 'Inter',
-                                  ),
+                                    ),
                                 ),
                               ],
                             ),
@@ -193,7 +192,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 const Icon(
                   Icons.security_outlined,
                   size: 80,
-                  color: Color(0xFFE53935),
+                  color: AppColors.expense,
                 ),
                 const SizedBox(height: 24),
                 const Text(
@@ -201,8 +200,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
                 const SizedBox(height: 12),
                 const Text(
@@ -211,25 +209,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   style: TextStyle(
                     color: Colors.grey,
                     fontSize: 14,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
                 const SizedBox(height: 32),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE53935).withValues(alpha: 0.1),
+                    color: AppColors.expense.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.3)),
+                    border: Border.all(color: AppColors.expense.withValues(alpha: 0.3)),
                   ),
                   child: Text(
                     'Try again in: $min:$sec',
                     style: const TextStyle(
-                      color: Color(0xFFE53935),
+                      color: AppColors.expense,
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 ),
               ],
@@ -258,7 +254,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   alignment: Alignment.topLeft,
                   child: Padding(
                     padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                    child: IconButton(
+                    child: IconButton(tooltip: 'Back', 
                       icon: Icon(Icons.arrow_back, color: isDark ? Colors.white70 : Colors.black87),
                       onPressed: () => ref.read(authProvider.notifier).showSelector(),
                     ),
@@ -276,9 +272,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     'Welcome Back,',
                     style: TextStyle(
                       fontSize: 16,
-                      color: isDark ? Colors.grey : const Color(0xFF6C6C7D),
-                      fontFamily: 'Inter',
-                    ),
+                      color: isDark ? Colors.grey : AppColors.mutedText,
+                      ),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -286,9 +281,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                      fontFamily: 'Inter',
-                    ),
+                      color: isDark ? Colors.white : AppColors.inkDark,
+                      ),
                   ),
                 ],
               ),
@@ -311,11 +305,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: active
-                              ? const Color(0xFFE53935).withValues(alpha: _obscurePin ? 1.0 : 0.15)
+                              ? AppColors.expense.withValues(alpha: _obscurePin ? 1.0 : 0.15)
                               : (isDark ? Colors.white12 : Colors.black12),
                           border: Border.all(
                             color: active 
-                                ? const Color(0xFFE53935) 
+                                ? AppColors.expense 
                                 : (isDark ? Colors.white30 : Colors.black38),
                             width: 1.5,
                           ),
@@ -326,7 +320,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                              color: isDark ? Colors.white : AppColors.inkDark,
                             ),
                           ),
                         ),
@@ -408,11 +402,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 child: const Text(
                   'Switch Profile',
                   style: TextStyle(
-                    color: Color(0xFFE53935),
+                    color: AppColors.expense,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -432,7 +425,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       height: 70,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+        color: isDark ? AppColors.dialogDark : Colors.white,
         border: Border.all(
           color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04),
           width: 1,
@@ -447,9 +440,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             style: TextStyle(
               fontSize: 26,
               fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1A1A26),
-              fontFamily: 'Inter',
-            ),
+              color: isDark ? Colors.white : AppColors.inkDark,
+              ),
           ),
         ),
       ),
@@ -464,7 +456,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       height: 70,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.02),
+        color: isDark ? AppColors.insetDark : Colors.black.withValues(alpha: 0.02),
       ),
       child: InkWell(
         customBorder: const CircleBorder(),
@@ -474,7 +466,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             iconData,
             size: 26,
             color: iconData == Icons.fingerprint
-                ? const Color(0xFFE53935)
+                ? AppColors.expense
                 : (isDark ? Colors.white70 : Colors.black87),
           ),
         ),

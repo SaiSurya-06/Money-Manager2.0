@@ -7,6 +7,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class MerchantsTagsTab extends ConsumerStatefulWidget {
   const MerchantsTagsTab({super.key});
@@ -47,7 +48,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
+          backgroundColor: isDark ? AppColors.insetDark : Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text(
             'Transactions: ${_capitalize(merchantKey)}',
@@ -72,7 +73,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                         ),
                         trailing: Text(
                           '-${CurrencyFormatter.format(tx.amount, currency)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFFE53935)),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.expense),
                         ),
                       );
                     },
@@ -99,7 +100,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
+          backgroundColor: isDark ? AppColors.insetDark : Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text(
             'Transactions: #$tagKey',
@@ -124,7 +125,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                         ),
                         trailing: Text(
                           '-${CurrencyFormatter.format(tx.amount, currency)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFFE53935)),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.expense),
                         ),
                       );
                     },
@@ -242,7 +243,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                                 children: [
                                   Text(
                                     CurrencyFormatter.format(item.value, currency),
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                   ),
                                   const SizedBox(width: 4),
                                   const Icon(Icons.chevron_right, size: 16, color: Colors.grey),
@@ -258,7 +259,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                 if (sortedMerchants.length > 5) ...[
                   const SizedBox(height: 8),
                   TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: const Color(0xFFE53935)),
+                    style: TextButton.styleFrom(foregroundColor: AppColors.expense),
                     onPressed: () => setState(() => _showAllMerchants = !_showAllMerchants),
                     icon: Icon(_showAllMerchants ? Icons.expand_less : Icons.expand_more, size: 16),
                     label: Text(_showAllMerchants ? 'Show Less' : 'Show More'),
@@ -330,7 +331,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                                 children: [
                                   Text(
                                     CurrencyFormatter.format(item.value, currency),
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                   ),
                                   const SizedBox(width: 4),
                                   const Icon(Icons.chevron_right, size: 16, color: Colors.grey),
@@ -346,7 +347,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
                 if (sortedTags.length > 5) ...[
                   const SizedBox(height: 8),
                   TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: const Color(0xFFE53935)),
+                    style: TextButton.styleFrom(foregroundColor: AppColors.expense),
                     onPressed: () => setState(() => _showAllTags = !_showAllTags),
                     icon: Icon(_showAllTags ? Icons.expand_less : Icons.expand_more, size: 16),
                     label: Text(_showAllTags ? 'Show Less' : 'Show More'),

@@ -6,6 +6,7 @@ import '../../../widgets/common/animated_counter.dart';
 import '../../../providers/partner_sync_provider.dart';
 import '../../../models/transaction.dart';
 import '../../transactions/transaction_list_item.dart';
+import '../../../theme/app_theme.dart';
 
 class PartnerCreditCardUsageCard extends StatelessWidget {
   final PartnerSyncState syncState;
@@ -61,9 +62,9 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       borderRadius: 20,
       color: isDark
-          ? const Color(0xFFE53935).withValues(alpha: 0.08)
-          : const Color(0xFFE53935).withValues(alpha: 0.04),
-      borderColor: const Color(0xFFE53935).withValues(alpha: 0.2),
+          ? AppColors.expense.withValues(alpha: 0.08)
+          : AppColors.expense.withValues(alpha: 0.04),
+      borderColor: AppColors.expense.withValues(alpha: 0.2),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => _openCombinedSheet(context),
@@ -76,14 +77,14 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
                 height: 44,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFE53935), Color(0xFFFFD700)],
+                    colors: [AppColors.expense, AppColors.goldHighlightDk],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFE53935).withValues(alpha: 0.3),
+                      color: AppColors.expense.withValues(alpha: 0.3),
                       blurRadius: 8,
                       offset: const Offset(0, 4),
                     ),
@@ -107,24 +108,23 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white70 : const Color(0xFF6C6C7D),
+                              color: isDark ? Colors.white70 : AppColors.mutedText,
                               letterSpacing: 0.8,
-                              fontFamily: 'Inter',
-                            ),
+                              ),
                           ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE53935).withValues(alpha: 0.12),
+                            color: AppColors.expense.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             '${creditCardAccounts.length} Card${creditCardAccounts.length > 1 ? 's' : ''}',
                             style: const TextStyle(
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFFE53935),
+                              color: AppColors.expense,
                             ),
                           ),
                         ),
@@ -139,9 +139,8 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFFE53935),
-                            fontFamily: 'Inter',
-                          ),
+                            color: AppColors.expense,
+                            ),
                           formatter: (val) => CurrencyFormatter.format(val, currency),
                         ),
                         Text(
@@ -150,8 +149,7 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: isDark ? Colors.white54 : Colors.black45,
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
@@ -240,7 +238,7 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF141420) : Colors.white,
+        color: isDark ? AppColors.darkSurface : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -266,10 +264,10 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE53935).withValues(alpha: 0.12),
+                    color: AppColors.expense.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.credit_card, color: Color(0xFFE53935), size: 20),
+                  child: const Icon(Icons.credit_card, color: AppColors.expense, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -282,8 +280,7 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                           color: isDark ? Colors.white : const Color(0xFF161622),
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       Text(
                         'Combined activity across ${creditCardAccounts.length} credit card account${creditCardAccounts.length > 1 ? 's' : ''}',
@@ -292,7 +289,7 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                     ],
                   ),
                 ),
-                IconButton(
+                IconButton(tooltip: 'Close', 
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(context),
                 ),
@@ -305,11 +302,11 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
           // Month Navigator Bar
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: isDark ? const Color(0xFF1C1C2E) : const Color(0xFFF8F9FA),
+            color: isDark ? const Color(0xFF1C1C2E) : AppColors.lightSurface,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
+                IconButton(tooltip: 'Previous', 
                   icon: const Icon(Icons.chevron_left),
                   onPressed: () => _changeMonth(-1),
                 ),
@@ -319,10 +316,9 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: isDark ? Colors.white : const Color(0xFF161622),
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
-                IconButton(
+                IconButton(tooltip: 'Next', 
                   icon: const Icon(Icons.chevron_right),
                   onPressed: () => _changeMonth(1),
                 ),
@@ -341,8 +337,8 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                     selected: _filterAccountName == null,
                     label: const Text('All Partner Cards'),
                     onSelected: (_) => setState(() => _filterAccountName = null),
-                    selectedColor: const Color(0xFFE53935).withValues(alpha: 0.2),
-                    checkmarkColor: const Color(0xFFE53935),
+                    selectedColor: AppColors.expense.withValues(alpha: 0.2),
+                    checkmarkColor: AppColors.expense,
                   ),
                   const SizedBox(width: 8),
                   ...creditCardAccounts.map((acc) {
@@ -357,8 +353,8 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                             _filterAccountName = isSel ? null : acc.name;
                           });
                         },
-                        selectedColor: const Color(0xFFE53935).withValues(alpha: 0.2),
-                        checkmarkColor: const Color(0xFFE53935),
+                        selectedColor: AppColors.expense.withValues(alpha: 0.2),
+                        checkmarkColor: AppColors.expense,
                       ),
                     );
                   }),
@@ -377,7 +373,7 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                 hintText: 'Search credit card transactions...',
                 prefixIcon: const Icon(Icons.search, size: 20),
                 suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
+                    ? IconButton(tooltip: 'Clear', 
                         icon: const Icon(Icons.clear, size: 18),
                         onPressed: () {
                           _searchController.clear();
@@ -396,9 +392,9 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFFE53935).withValues(alpha: 0.08),
+              color: AppColors.expense.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.2)),
+              border: Border.all(color: AppColors.expense.withValues(alpha: 0.2)),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -421,9 +417,8 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFFE53935),
-                        fontFamily: 'Inter',
-                      ),
+                        color: AppColors.expense,
+                        ),
                     ),
                   ],
                 ),

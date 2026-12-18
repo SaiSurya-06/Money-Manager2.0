@@ -9,6 +9,7 @@ import '../../providers/partner_sync_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../transactions/transaction_list_item.dart';
+import '../../theme/app_theme.dart';
 
 class PartnerDetailPage extends ConsumerStatefulWidget {
   final Account account;
@@ -39,7 +40,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildDetailRow('Amount', '${tx.type == 'income' ? '+' : '-'}${CurrencyFormatter.format(tx.amount, currency)}', valueColor: tx.type == 'income' ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : const Color(0xFFE53935)),
+            _buildDetailRow('Amount', '${tx.type == 'income' ? '+' : '-'}${CurrencyFormatter.format(tx.amount, currency)}', valueColor: tx.type == 'income' ? (isDark ? AppColors.income : AppColors.incomeLight) : AppColors.expense),
             _buildDetailRow('Account', tx.accountName),
             _buildDetailRow('Category', tx.categoryName),
             _buildDetailRow('Date', tx.date.toIso8601String().substring(0, 10)),
@@ -82,8 +83,8 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
     final syncState = ref.watch(partnerSyncProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF0D0D14) : const Color(0xFFF5F5F7);
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
-    final subTextColor = isDark ? const Color(0xFFB0B0C0) : const Color(0xFF6C6C7D);
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
+    final subTextColor = isDark ? const Color(0xFFB0B0C0) : AppColors.mutedText;
 
     // Filter transactions that belong to this account
     final List<PartnerTransaction> accountTxs = syncState.partnerTransactions.where((tx) {
@@ -109,7 +110,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
         title: Text(widget.account.name),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: Icon(Icons.arrow_back, color: textColor),
           onPressed: () => context.pop(),
         ),
@@ -154,9 +155,8 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                       fontWeight: FontWeight.bold,
                       color: widget.account.balance >= 0 
                           ? textColor
-                          : const Color(0xFFE53935),
-                      fontFamily: 'Inter',
-                    ),
+                          : AppColors.expense,
+                      ),
                   ),
                   if (widget.account.type == 'Credit Card') ...[
                     const SizedBox(height: 8),
@@ -164,7 +164,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                       children: [
                         Icon(
                           Icons.warning_amber_rounded,
-                          color: widget.account.pendingPayment > 0 ? const Color(0xFFE53935) : Colors.green,
+                          color: widget.account.pendingPayment > 0 ? AppColors.expense : Colors.green,
                           size: 16,
                         ),
                         const SizedBox(width: 6),
@@ -174,7 +174,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: widget.account.pendingPayment > 0
-                                ? const Color(0xFFE53935)
+                                ? AppColors.expense
                                 : Colors.green,
                           ),
                         ),
@@ -194,7 +194,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                         const SizedBox(width: 6),
                         Text(
                           'Last Synced: ${DateFormat('yyyy-MM-dd HH:mm').format(syncState.lastSyncTime!.toLocal())}',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey, fontFamily: 'Inter'),
+                          style: const TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ],
                     ),
@@ -220,7 +220,7 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                 hintText: 'Search account transactions...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
+                    ? IconButton(tooltip: 'Clear', 
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();

@@ -32,6 +32,7 @@ import 'pages/accounts/account_comparison_page.dart';
 import 'pages/partners/partners_page.dart';
 import 'pages/partners/partner_detail_page.dart';
 import 'models/account.dart';
+import 'theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>();
@@ -286,7 +287,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
         home: Scaffold(
           body: Center(
             child: authState.errorMessage == null
-                ? const CircularProgressIndicator(color: Color(0xFFE53935))
+                ? const CircularProgressIndicator(color: AppColors.expense)
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [

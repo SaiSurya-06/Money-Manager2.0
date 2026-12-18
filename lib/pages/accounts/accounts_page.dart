@@ -10,6 +10,8 @@ import '../../widgets/common/toast_notification.dart';
 import 'account_card.dart';
 import 'account_form.dart';
 import 'account_transactions_page.dart';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
 
 class AccountsPage extends ConsumerStatefulWidget {
   const AccountsPage({super.key});
@@ -155,12 +157,10 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
         ],
       ),
       body: accountsState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
+          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
           : TweenAnimationBuilder<double>(
               tween: Tween<double>(begin: 0.0, end: 1.0),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 750),
+              duration: entranceDuration(context),
               curve: Curves.easeOutQuart,
               builder: (context, value, child) {
                 return Transform.translate(
@@ -185,7 +185,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                           gradient: LinearGradient(
                             colors: [
                               Color.alphaBlend(
-                                const Color(0xFFD4AF37).withValues(alpha: 0.15),
+                                AppColors.gold.withValues(alpha: 0.15),
                                 theme.colorScheme.surface,
                               ),
                               theme.colorScheme.surface,
@@ -194,7 +194,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                             end: Alignment.bottomRight,
                           ),
                           border: Border.all(
-                            color: const Color(0xFFD4AF37).withValues(alpha: 0.32),
+                            color: AppColors.gold.withValues(alpha: 0.32),
                           ),
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -222,7 +222,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                 Icon(
                                   Icons.account_balance_wallet,
                                   color: isDark
-                                      ? const Color(0xFFD4AF37)
+                                      ? AppColors.gold
                                       : const Color(0xFF7A5A00),
                                   size: 24,
                                 ),
@@ -259,7 +259,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                       final isHighUtilization = utilization >= 30.0;
                       
                       final Color progressColor = isOverLimit 
-                          ? const Color(0xFFE53935) 
+                          ? AppColors.expense 
                           : (isHighUtilization ? Colors.orange : Colors.green);
 
                       return SliverPadding(
@@ -286,8 +286,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                         color: progressColor,
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ],
                                 ),
@@ -338,10 +337,9 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                               : 'High utilization (>30%). May affect credit score.',
                                           style: TextStyle(
                                             color: progressColor,
-                                            fontSize: 9,
+                                            fontSize: 10,
                                             fontWeight: FontWeight.w600,
-                                            fontFamily: 'Inter',
-                                          ),
+                                            ),
                                         ),
                                       ),
                                     ],
@@ -373,9 +371,9 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               onSelected: (val) {
                                 if (val) setState(() => _showArchived = false);
                               },
-                              selectedColor: const Color(0xFFE53935).withValues(alpha: 0.15),
+                              selectedColor: AppColors.expense.withValues(alpha: 0.15),
                               labelStyle: TextStyle(
-                                color: !_showArchived ? const Color(0xFFE53935) : (isDark ? Colors.white70 : Colors.black87),
+                                color: !_showArchived ? AppColors.expense : (isDark ? Colors.white70 : Colors.black87),
                               ),
                             ),
                           ),
@@ -392,9 +390,9 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               onSelected: (val) {
                                 if (val) setState(() => _showArchived = true);
                               },
-                              selectedColor: const Color(0xFFD4AF37).withValues(alpha: 0.15),
+                              selectedColor: AppColors.gold.withValues(alpha: 0.15),
                               labelStyle: TextStyle(
-                                color: _showArchived ? const Color(0xFFD4AF37) : (isDark ? Colors.white70 : Colors.black87),
+                                color: _showArchived ? AppColors.gold : (isDark ? Colors.white70 : Colors.black87),
                               ),
                             ),
                           ),
@@ -410,18 +408,18 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                         child: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFD4AF37).withValues(alpha: 0.1),
+                            color: AppColors.gold.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.25)),
+                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
                           ),
                           child: const Row(
                             children: [
-                              Icon(Icons.info_outline, color: Color(0xFFD4AF37), size: 14),
+                              Icon(Icons.info_outline, color: AppColors.gold, size: 14),
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   'Archived accounts preserve all history & balances. Long-press to edit or restore.',
-                                  style: TextStyle(fontSize: 10, color: Color(0xFFD4AF37)),
+                                  style: TextStyle(fontSize: 10, color: AppColors.gold),
                                 ),
                               ),
                             ],
@@ -498,7 +496,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               alignment: Alignment.centerRight,
                               padding: const EdgeInsets.only(right: 20.0),
                               decoration: BoxDecoration(
-                                color: account.isArchived ? const Color(0xFFD4AF37) : const Color(0xFFE53935),
+                                color: account.isArchived ? AppColors.gold : AppColors.expense,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Icon(
@@ -522,7 +520,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                 final shouldArchive = await showDialog<bool>(
                                   context: context,
                                   builder: (context) => AlertDialog(
-                                    backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                    backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
                                     title: const Text('Account Has Transactions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                     content: Text('Account "${account.name}" has $txCount transactions. To safeguard your financial history, it cannot be permanently deleted.\n\nArchive it instead?'),
                                     actions: [
@@ -532,7 +530,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                       ),
                                       ElevatedButton(
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFFD4AF37),
+                                          backgroundColor: AppColors.gold,
                                           foregroundColor: Colors.black,
                                         ),
                                         onPressed: () => Navigator.pop(context, true),
@@ -556,7 +554,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               return await showDialog<bool>(
                                 context: context,
                                 builder: (context) => AlertDialog(
-                                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                  backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
                                   title: const Text('Delete Account', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                                   content: Text('Delete empty account "${account.name}"?'),
                                   actions: [
@@ -566,7 +564,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                     ),
                                     ElevatedButton(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFFE53935),
+                                        backgroundColor: AppColors.expense,
                                         foregroundColor: Colors.white,
                                       ),
                                       onPressed: () => Navigator.pop(context, true),

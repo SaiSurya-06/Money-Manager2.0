@@ -15,6 +15,8 @@ import '../../core/database/category_rules.dart';
 import '../../core/finance/input_rules.dart';
 import '../../core/utils/money.dart';
 import '../categories/category_form.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/color_swatch_button.dart';
 
 class TransactionForm extends ConsumerStatefulWidget {
   final Transaction? transaction;
@@ -287,7 +289,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
             ),
           ),
@@ -312,7 +314,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
             ),
           ),
@@ -535,7 +537,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -651,7 +653,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           builder: (context) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
             return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
               title: const Text('Discard Changes?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               content: const Text('You have unsaved changes. Are you sure you want to discard them?'),
               actions: [
@@ -661,7 +663,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
+                    backgroundColor: AppColors.expense,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () => Navigator.pop(context, true),
@@ -677,7 +679,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF161625) : Colors.white,
+          color: isDark ? AppColors.insetDark : Colors.white,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
         padding: const EdgeInsets.only(
@@ -711,8 +713,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
               
               const SizedBox(height: 16),
@@ -720,11 +721,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               // Transaction Type Selector Row
               Row(
                 children: [
-                  _buildTypeButton('expense', 'Expense', const Color(0xFFE53935)),
+                  _buildTypeButton('expense', 'Expense', AppColors.expense),
                   const SizedBox(width: 8),
-                  _buildTypeButton('income', 'Income', isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)),
+                  _buildTypeButton('income', 'Income', isDark ? AppColors.income : AppColors.incomeLight),
                   const SizedBox(width: 8),
-                  _buildTypeButton('transfer', 'Transfer', isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37)),
+                  _buildTypeButton('transfer', 'Transfer', isDark ? AppColors.goldHighlightDk : AppColors.gold),
                 ],
               ),
               
@@ -784,7 +785,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           labelText: _selectedType == 'transfer' ? 'Source Account' : 'Account',
                           prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                         ),
-                        dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                        dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                         items: sourceChoices.map((acc) {
                           return DropdownMenuItem(
                             value: acc.id,
@@ -818,7 +819,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      icon: const Icon(Icons.add_circle_outline, color: Color(0xFFE53935)),
+                      icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
                       onPressed: () => _showQuickAddAccountDialog(context),
                       tooltip: 'Quick Add Account',
                     ),
@@ -877,7 +878,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     labelText: 'Destination Account',
                     prefixIcon: Icon(Icons.account_balance_wallet_outlined),
                   ),
-                  dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                  dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                   items: transferChoices.map((acc) {
                     return DropdownMenuItem(value: acc.id, enabled: !acc.isArchived, child: Text(acc.isArchived ? '${acc.name} (Archived)' : acc.name));
                   }).toList(),
@@ -896,7 +897,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               if (_selectedType != 'transfer') ...[
                 SwitchListTile(
                   value: _isSplitMode,
-                  activeColor: const Color(0xFFE53935),
+                  activeColor: AppColors.expense,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Split transaction across categories', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                   onChanged: (val) {
@@ -940,12 +941,12 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           height: 40,
                           decoration: BoxDecoration(
                             color: _categorizeMode == 'category'
-                                ? const Color(0xFFE53935)
-                                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+                                ? AppColors.expense
+                                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: _categorizeMode == 'category'
-                                  ? const Color(0xFFE53935)
+                                  ? AppColors.expense
                                   : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
                             ),
                           ),
@@ -980,7 +981,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           decoration: BoxDecoration(
                             color: _categorizeMode == 'person'
                                 ? Colors.purple
-                                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+                                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: _categorizeMode == 'person'
@@ -1016,7 +1017,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             labelText: 'Category',
                             prefixIcon: Icon(Icons.category_outlined),
                           ),
-                          dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                          dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                           items: standardCategories.map((cat) {
                             return DropdownMenuItem(
                               value: cat.id,
@@ -1037,7 +1038,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       ),
                       const SizedBox(width: 8),
                       IconButton(
-                        icon: const Icon(Icons.add_circle_outline, color: Color(0xFFE53935)),
+                        icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
                         onPressed: () => _showQuickAddCategoryDialog(context),
                         tooltip: 'Quick Add Category',
                       ),
@@ -1055,8 +1056,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
                             color: isDark ? Colors.purple[200] : Colors.purple[700],
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
@@ -1081,7 +1081,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                   labelText: 'Sub-category (Optional)',
                                   prefixIcon: Icon(Icons.subdirectory_arrow_right),
                                 ),
-                                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                                 items: [
                                   const DropdownMenuItem<int?>(
                                     value: null,
@@ -1103,7 +1103,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             ),
                             const SizedBox(width: 8),
                             IconButton(
-                              icon: const Icon(Icons.add_circle_outline, color: Color(0xFFE53935)),
+                              icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
                               onPressed: () => _showQuickAddSubcategoryDialog(context),
                               tooltip: 'Quick Add Sub-category',
                             ),
@@ -1124,7 +1124,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                               labelText: 'Select Person',
                               prefixIcon: Icon(Icons.person_outline),
                             ),
-                            dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                            dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                             items: personCategories.map((cat) {
                               return DropdownMenuItem(
                                 value: cat.id,
@@ -1144,7 +1144,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.add_circle_outline, color: Color(0xFFE53935)),
+                          icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
                           onPressed: () => _showQuickAddPersonDialog(context),
                           tooltip: 'Quick Add Person',
                         ),
@@ -1228,7 +1228,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             labelText: 'Select Credit Card to Pay',
                             prefixIcon: Icon(Icons.credit_card_outlined),
                           ),
-                          dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                          dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                           items: creditCards.map((cc) {
                             return DropdownMenuItem(value: cc.id, enabled: !cc.isArchived, child: Text(cc.isArchived ? '${cc.name} (Archived)' : cc.name));
                           }).toList(),
@@ -1259,7 +1259,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+                      color: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
                     ),
@@ -1273,7 +1273,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                               child: DropdownButtonFormField<int>(
                                 value: split['categoryId'] as int?,
                                 decoration: const InputDecoration(labelText: 'Split Category', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                                 items: filteredCategories.map((cat) {
                                   return DropdownMenuItem(value: cat.id, child: Text(cat.name));
                                 }).toList(),
@@ -1303,8 +1303,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                               ),
                             ),
                             if (_splits.length > 1) ...[
-                              IconButton(
-                                icon: const Icon(Icons.remove_circle_outline, color: Color(0xFFE53935)),
+                              IconButton(tooltip: 'Remove', 
+                                icon: const Icon(Icons.remove_circle_outline, color: AppColors.expense),
                                 onPressed: () {
                                   setState(() {
                                     _splits.removeAt(idx);
@@ -1360,9 +1360,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     return Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: isMatched ? Colors.green.withValues(alpha: 0.08) : const Color(0xFFE53935).withValues(alpha: 0.08),
+                        color: isMatched ? Colors.green.withValues(alpha: 0.08) : AppColors.expense.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: isMatched ? Colors.green.withValues(alpha: 0.2) : const Color(0xFFE53935).withValues(alpha: 0.2)),
+                        border: Border.all(color: isMatched ? Colors.green.withValues(alpha: 0.2) : AppColors.expense.withValues(alpha: 0.2)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1372,7 +1372,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
-                              color: isMatched ? Colors.green : const Color(0xFFE53935),
+                              color: isMatched ? Colors.green : AppColors.expense,
                             ),
                           ),
                           Text(
@@ -1380,7 +1380,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
-                              color: isMatched ? Colors.green : const Color(0xFFE53935),
+                              color: isMatched ? Colors.green : AppColors.expense,
                             ),
                           ),
                         ],
@@ -1405,7 +1405,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 value: _isPrivate,
-                activeColor: const Color(0xFFE53935),
+                activeColor: AppColors.expense,
                 onChanged: (val) => setState(() => _isPrivate = val),
               ),
 
@@ -1422,7 +1422,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   value: _isBudgetIncluded,
-                  activeColor: const Color(0xFFE53935),
+                  activeColor: AppColors.expense,
                   onChanged: (val) {
                     setState(() {
                       _isBudgetIncluded = val;
@@ -1483,7 +1483,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   labelText: 'Recurrence',
                   prefixIcon: Icon(Icons.autorenew),
                 ),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: _recurrenceOptions.map((opt) {
                   return DropdownMenuItem(value: opt, child: Text(opt.toUpperCase()));
                 }).toList(),
@@ -1527,7 +1527,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               if (widget.transaction == null) ...[
                 SwitchListTile(
                   value: _saveAsTemplate,
-                  activeColor: const Color(0xFFE53935),
+                  activeColor: AppColors.expense,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Save as Quick-Add Template', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                   onChanged: (val) {
@@ -1548,8 +1548,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -1604,7 +1604,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           decoration: BoxDecoration(
             color: active 
                 ? color 
-                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: active 
@@ -1620,8 +1620,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                 fontWeight: active ? FontWeight.bold : FontWeight.w500,
                 fontSize: 13,
-                fontFamily: 'Inter',
-              ),
+                ),
             ),
           ),
         ),
@@ -1668,7 +1667,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
               title: const Text('Quick Add Category', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               content: SingleChildScrollView(
                 child: Column(
@@ -1688,15 +1687,15 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        _buildDialogTypeBtn(setDialogState, 'expense', 'Expense', const Color(0xFFE53935), selectedType, (type) {
+                        _buildDialogTypeBtn(setDialogState, 'expense', 'Expense', AppColors.expense, selectedType, (type) {
                           selectedType = type;
                         }),
                         const SizedBox(width: 8),
-                        _buildDialogTypeBtn(setDialogState, 'income', 'Income', isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71), selectedType, (type) {
+                        _buildDialogTypeBtn(setDialogState, 'income', 'Income', isDark ? AppColors.income : AppColors.incomeLight, selectedType, (type) {
                           selectedType = type;
                         }),
                         const SizedBox(width: 8),
-                        _buildDialogTypeBtn(setDialogState, 'both', 'Both', isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37), selectedType, (type) {
+                        _buildDialogTypeBtn(setDialogState, 'both', 'Both', isDark ? AppColors.goldHighlightDk : AppColors.gold, selectedType, (type) {
                           selectedType = type;
                         }),
                       ],
@@ -1705,25 +1704,16 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     const Text('Select Color', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
                     const SizedBox(height: 8),
                     Row(
-                      children: popularColors.map((colorHex) {
-                        final color = Color(int.parse('0xFF$colorHex'));
-                        final isSelected = selectedColor == colorHex;
-                        return GestureDetector(
-                          onTap: () => setDialogState(() => selectedColor = colorHex),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            margin: const EdgeInsets.only(right: 8),
-                            decoration: BoxDecoration(
-                              color: color,
-                              shape: BoxShape.circle,
-                              border: isSelected
-                                  ? Border.all(color: isDark ? Colors.white : Colors.black, width: 2)
-                                  : null,
-                            ),
+                      children: [
+                        for (final entry in popularColors.asMap().entries)
+                          ColorSwatchButton(
+                            color: Color(int.parse('0xFF${entry.value}')),
+                            label: 'Colour ${entry.key + 1} of ${popularColors.length}',
+                            selected: selectedColor == entry.value,
+                            ringColor: isDark ? Colors.white : Colors.black,
+                            onTap: () => setDialogState(() => selectedColor = entry.value),
                           ),
-                        );
-                      }).toList(),
+                      ],
                     ),
                   ],
                 ),
@@ -1735,7 +1725,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
+                    backgroundColor: AppColors.expense,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () async {
@@ -1826,7 +1816,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
           title: Text('Quick Add Sub-category under ${parentCat.name}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           content: TextField(
             controller: nameController,
@@ -1843,7 +1833,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
+                backgroundColor: AppColors.expense,
                 foregroundColor: Colors.white,
               ),
               onPressed: () async {
@@ -1884,7 +1874,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
           title: const Text('Quick Add Person', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
           content: TextField(
             controller: nameController,
@@ -1901,7 +1891,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
+                backgroundColor: AppColors.expense,
                 foregroundColor: Colors.white,
               ),
               onPressed: () async {
@@ -1950,7 +1940,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
               title: const Text('Quick Add Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               content: SingleChildScrollView(
                 child: Column(
@@ -1970,7 +1960,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       decoration: const InputDecoration(
                         labelText: 'Account Type',
                       ),
-                      dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                      dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                       items: types.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
                       onChanged: (val) {
                         if (val != null) {
@@ -1998,7 +1988,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
+                    backgroundColor: AppColors.expense,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () async {

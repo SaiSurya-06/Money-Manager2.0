@@ -149,8 +149,8 @@ class DiagnosticPdfService {
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
-                          pw.Text('PREPARED FOR:', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
-                          pw.Text('DATE GENERATED:', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                          pw.Text('PREPARED FOR:', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
+                          pw.Text('DATE GENERATED:', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                         ],
                       ),
                       pw.SizedBox(height: 4),
@@ -173,7 +173,7 @@ class DiagnosticPdfService {
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
-                          pw.Text('FINANCIAL HEALTH VERDICT:', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                          pw.Text('FINANCIAL HEALTH VERDICT:', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                           pw.Container(
                             padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: pw.BoxDecoration(
@@ -225,7 +225,7 @@ class DiagnosticPdfService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('NET WORTH', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                            pw.Text('NET WORTH', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                             pw.SizedBox(height: 4),
                             pw.Text(formatAmount(report.netWorth), style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: report.netWorth >= 0 ? PdfColors.green900 : PdfColors.red900)),
                           ],
@@ -240,7 +240,7 @@ class DiagnosticPdfService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('MONTHLY SURPLUS', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                            pw.Text('MONTHLY SURPLUS', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                             pw.SizedBox(height: 4),
                             pw.Text(formatAmount(report.monthlySurplus), style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: report.monthlySurplus >= 0 ? PdfColors.green900 : PdfColors.red900)),
                           ],
@@ -255,7 +255,7 @@ class DiagnosticPdfService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('EMERGENCY BUFFER', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                            pw.Text('EMERGENCY BUFFER', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                             pw.SizedBox(height: 4),
                             pw.Text('${report.emergencyFundTargetMonths} MONTHS', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: darkGrey)),
                           ],
@@ -297,7 +297,7 @@ class DiagnosticPdfService {
                               ],
                             ),
                             pw.SizedBox(height: 4),
-                            pw.Text(item.description, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
+                            pw.Text(item.description, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey800)),
                           ],
                         ),
                       );
@@ -436,7 +436,7 @@ class DiagnosticPdfService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('TOTAL OUTSTANDING', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                            pw.Text('TOTAL OUTSTANDING', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                             pw.SizedBox(height: 4),
                             pw.Text(
                               formatAmount(profile.loans.loans.map((l) => l.outstandingPrincipal).fold(0.0, (a, b) => a + b)),
@@ -454,7 +454,7 @@ class DiagnosticPdfService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('MONTHLY EMI BLEND', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                            pw.Text('MONTHLY EMI BLEND', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
                             pw.SizedBox(height: 4),
                             pw.Text(
                               formatAmount(profile.loans.loans.map((l) => l.monthlyEMI).fold(0.0, (a, b) => a + b)),
@@ -481,23 +481,23 @@ class DiagnosticPdfService {
                       pw.TableRow(
                         decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                         children: [
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('METHOD', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('MONTHS TO PAYOFF', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('TOTAL INTEREST PAID', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('METHOD', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('MONTHS TO PAYOFF', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('TOTAL INTEREST PAID', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
                         ],
                       ),
                       pw.TableRow(
                         children: [
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Avalanche (Highest Rate first)', style: const pw.TextStyle(fontSize: 9))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${report.debtPayoff.avalancheMonths} Months', style: const pw.TextStyle(fontSize: 9))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(report.debtPayoff.totalInterestAvalanche), style: const pw.TextStyle(fontSize: 9))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Avalanche (Highest Rate first)', style: const pw.TextStyle(fontSize: 10))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${report.debtPayoff.avalancheMonths} Months', style: const pw.TextStyle(fontSize: 10))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(report.debtPayoff.totalInterestAvalanche), style: const pw.TextStyle(fontSize: 10))),
                         ],
                       ),
                       pw.TableRow(
                         children: [
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Snowball (Smallest Balance first)', style: const pw.TextStyle(fontSize: 9))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${report.debtPayoff.snowballMonths} Months', style: const pw.TextStyle(fontSize: 9))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(report.debtPayoff.totalInterestSnowball), style: const pw.TextStyle(fontSize: 9))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Snowball (Smallest Balance first)', style: const pw.TextStyle(fontSize: 10))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${report.debtPayoff.snowballMonths} Months', style: const pw.TextStyle(fontSize: 10))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(report.debtPayoff.totalInterestSnowball), style: const pw.TextStyle(fontSize: 10))),
                         ],
                       ),
                     ],
@@ -514,19 +514,19 @@ class DiagnosticPdfService {
                       pw.TableRow(
                         decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                         children: [
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('LABEL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('PRINCIPAL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('RATE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('EMI', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('LABEL', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('PRINCIPAL', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('RATE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('EMI', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
                         ],
                       ),
                       ...profile.loans.loans.map((loan) {
                         return pw.TableRow(
                           children: [
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(loan.label, style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(loan.outstandingPrincipal), style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${loan.annualInterestRate}%', style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(loan.monthlyEMI), style: const pw.TextStyle(fontSize: 8))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(loan.label, style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(loan.outstandingPrincipal), style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${loan.annualInterestRate}%', style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(loan.monthlyEMI), style: const pw.TextStyle(fontSize: 10))),
                           ],
                         );
                       }),
@@ -569,50 +569,50 @@ class DiagnosticPdfService {
                     pw.TableRow(
                       decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                       children: [
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('INSURANCE TYPE', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('REQUIRED COVER', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('CURRENT COVER', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GAP', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('INSURANCE TYPE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('REQUIRED COVER', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('CURRENT COVER', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GAP', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
                       ],
                     ),
                     pw.TableRow(
                       children: [
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Term Life Cover', style: const pw.TextStyle(fontSize: 9))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(FinancialEngine.requiredTermCover(profile)), style: const pw.TextStyle(fontSize: 9))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Term Life Cover', style: const pw.TextStyle(fontSize: 10))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(FinancialEngine.requiredTermCover(profile)), style: const pw.TextStyle(fontSize: 10))),
                         pw.Padding(
                           padding: const pw.EdgeInsets.all(6),
                           child: pw.Text(
                             formatAmount(profile.lifeCover.personalTermCoverAmount +
                                 profile.lifeCover.corporateGroupTermAmount +
                                 profile.lifeCover.personalEndowmentCoverAmount),
-                            style: const pw.TextStyle(fontSize: 9),
+                            style: const pw.TextStyle(fontSize: 10),
                           ),
                         ),
                         pw.Padding(
                           padding: const pw.EdgeInsets.all(6),
                           child: pw.Text(
                             termGap > 0 ? formatAmount(termGap) : 'No Gap (Adequate)',
-                            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: termGap > 0 ? PdfColors.red900 : PdfColors.green900),
+                            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: termGap > 0 ? PdfColors.red900 : PdfColors.green900),
                           ),
                         ),
                       ],
                     ),
                     pw.TableRow(
                       children: [
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Health Insurance', style: const pw.TextStyle(fontSize: 9))),
-                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(FinancialEngine.requiredHealthCover(profile)), style: const pw.TextStyle(fontSize: 9))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Health Insurance', style: const pw.TextStyle(fontSize: 10))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(FinancialEngine.requiredHealthCover(profile)), style: const pw.TextStyle(fontSize: 10))),
                         pw.Padding(
                           padding: const pw.EdgeInsets.all(6),
                           child: pw.Text(
                             formatAmount(profile.healthCover.personalHealthCoverAmount + profile.healthCover.corporateHealthCoverAmount),
-                            style: const pw.TextStyle(fontSize: 9),
+                            style: const pw.TextStyle(fontSize: 10),
                           ),
                         ),
                         pw.Padding(
                           padding: const pw.EdgeInsets.all(6),
                           child: pw.Text(
                             healthGap > 0 ? formatAmount(healthGap) : 'No Gap (Adequate)',
-                            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: healthGap > 0 ? PdfColors.red900 : PdfColors.green900),
+                            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: healthGap > 0 ? PdfColors.red900 : PdfColors.green900),
                           ),
                         ),
                       ],
@@ -697,25 +697,25 @@ class DiagnosticPdfService {
                       pw.TableRow(
                         decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                         children: [
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GOAL NAME', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('TARGET', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('YEARS', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('PROJECTED SAVINGS', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
-                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GAP', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GOAL NAME', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('TARGET', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('YEARS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('PROJECTED SAVINGS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                          pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('GAP', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
                         ],
                       ),
                       ...report.goalFunding.map((goal) {
                         return pw.TableRow(
                           children: [
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(goal.name, style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(goal.targetAmount), style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${goal.yearsNeeded} yrs', style: const pw.TextStyle(fontSize: 8))),
-                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(goal.projectedSavings), style: const pw.TextStyle(fontSize: 8))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(goal.name, style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(goal.targetAmount), style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${goal.yearsNeeded} yrs', style: const pw.TextStyle(fontSize: 10))),
+                            pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(formatAmount(goal.projectedSavings), style: const pw.TextStyle(fontSize: 10))),
                             pw.Padding(
                               padding: const pw.EdgeInsets.all(6),
                               child: pw.Text(
                                 goal.fundingGap > 0 ? formatAmount(goal.fundingGap) : 'Funded',
-                                style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: goal.fundingGap > 0 ? PdfColors.red900 : PdfColors.green900),
+                                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: goal.fundingGap > 0 ? PdfColors.red900 : PdfColors.green900),
                               ),
                             ),
                           ],
@@ -774,14 +774,14 @@ class DiagnosticPdfService {
                                 if (item.monetaryTarget != null)
                                   pw.Text(
                                     'Target: ${formatAmount(item.monetaryTarget!)}',
-                                    style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: priorityColor),
+                                    style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: priorityColor),
                                   ),
                               ],
                             ),
                             pw.SizedBox(height: 4),
                             pw.Text(
                               item.description,
-                              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+                              style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey800),
                             ),
                           ],
                         ),

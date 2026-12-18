@@ -10,6 +10,7 @@ import '../../models/debt_loan.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../theme/app_theme.dart';
 
 class DebtsPage extends ConsumerStatefulWidget {
   const DebtsPage({super.key});
@@ -91,7 +92,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
+                backgroundColor: AppColors.expense,
                 foregroundColor: Colors.white,
               ),
               onPressed: selected == null ? null : () async {
@@ -140,14 +141,14 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
       appBar: AppBar(
         title: const Text('Debt & Loan Tracker'),
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Add', 
             onPressed: () => _openAddDebtSheet(),
             icon: const Icon(Icons.add_circle_outline),
           ),
         ],
       ),
       body: debtsState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
+          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
           : debtsState.debts.isEmpty
               ? Center(
                   child: Column(
@@ -203,7 +204,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                         const SizedBox(height: 2),
                                         Text(
                                           debt.type.toUpperCase(),
-                                          style: const TextStyle(fontSize: 9, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
+                                          style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                                         ),
                                         for (final account in ref.watch(accountsProvider).activeAccounts)
                                           if (account.id == debt.linkedAccountId)
@@ -216,12 +217,12 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFE53935).withValues(alpha: 0.1),
+                                        color: AppColors.expense.withValues(alpha: 0.1),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
                                         CurrencyFormatter.format(debt.balance, currency),
-                                        style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935), fontSize: 15),
+                                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.expense, fontSize: 15),
                                       ),
                                     ),
                                   ],
@@ -249,7 +250,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                     value: progress,
                                     minHeight: 6,
                                     backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.04),
-                                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE53935)),
+                                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.expense),
                                   ),
                                 ),
                                 const SizedBox(height: 16),
@@ -317,8 +318,8 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                     ),
                                     IconButton(
                                       style: IconButton.styleFrom(
-                                        backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.1),
-                                        foregroundColor: const Color(0xFFE53935),
+                                        backgroundColor: AppColors.expense.withValues(alpha: 0.1),
+                                        foregroundColor: AppColors.expense,
                                       ),
                                       onPressed: () => _showRecordPaymentDialog(debt, currency),
                                       icon: const Icon(Icons.payment, size: 18),
@@ -407,7 +408,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
             ),
           ),
@@ -468,7 +469,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E1E2E) : Colors.white,
+        backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
         title: const Text('Delete Debt Tracker', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         content: const Text('Are you sure you want to delete this debt tracker?'),
         actions: [
@@ -478,7 +479,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -508,7 +509,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
@@ -537,7 +538,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 16),
               Text(
                 widget.debt == null ? 'Track Debt / Loan' : 'Edit Debt Details',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
               
@@ -552,7 +553,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               DropdownButtonFormField<String>(
                 value: _selectedType,
                 decoration: const InputDecoration(labelText: 'Type', prefixIcon: Icon(Icons.category_outlined)),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: _types.map((type) => DropdownMenuItem(value: type, child: Text(type.replaceAll('_', ' ').toUpperCase()))).toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedType = val);
@@ -616,7 +617,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       'Net worth then counts it once, using that account\'s balance.',
                   helperMaxLines: 3,
                 ),
-                dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                 items: [
                   const DropdownMenuItem(value: 0, child: Text('Not linked')),
                   for (final a in linkable)
@@ -647,8 +648,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -696,7 +697,7 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
         padding: EdgeInsets.symmetric(vertical: 8),
         child: Text(
           'The monthly payment does not cover the interest, so this debt will keep growing.',
-          style: TextStyle(fontSize: 12, color: Color(0xFFE53935)),
+          style: TextStyle(fontSize: 12, color: AppColors.expense),
         ),
       );
     }
@@ -732,7 +733,7 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
               children: [
                 const Text(
                   'Amortization Schedule (Next 12 Mos)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, fontFamily: 'Inter'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
                 ),
                 Icon(
                   _isExpanded ? Icons.expand_less : Icons.expand_more,
@@ -789,7 +790,7 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, fontFamily: 'Inter'),
+        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
         textAlign: TextAlign.center,
       ),
     );
@@ -800,7 +801,7 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10, fontFamily: 'Inter'),
+        style: const TextStyle(fontSize: 10),
         textAlign: TextAlign.center,
       ),
     );
@@ -828,25 +829,25 @@ class StrategyComparisonCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       child: GlassmorphismCard(
         padding: const EdgeInsets.all(16),
-        color: isDark ? const Color(0xFF1E1E2E).withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.02),
-        borderColor: const Color(0xFFE53935).withValues(alpha: 0.2),
+        color: isDark ? AppColors.dialogDark.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.02),
+        borderColor: AppColors.expense.withValues(alpha: 0.2),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Row(
               children: [
-                Icon(Icons.analytics_outlined, color: Color(0xFFE53935), size: 20),
+                Icon(Icons.analytics_outlined, color: AppColors.expense, size: 20),
                 SizedBox(width: 8),
                 Text(
                   'Debt Payoff Strategy Guide',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, fontFamily: 'Inter'),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             const Text(
               'Compare two popular payoff strategies for your current debts:',
-              style: TextStyle(fontSize: 12, color: Colors.grey, fontFamily: 'Inter'),
+              style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 12),
             Row(
@@ -863,21 +864,20 @@ class StrategyComparisonCard extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                           color: isDark ? Colors.blue.shade300 : Colors.blue.shade700,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
                         'Pay smallest balance first for quick wins and motivation.',
-                        style: TextStyle(fontSize: 10, color: Colors.grey, fontFamily: 'Inter'),
+                        style: TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                       const SizedBox(height: 8),
-                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Colors.grey, fontFamily: 'Inter')),
+                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
                       ...snowballList.map((d) => Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(
                           '- ${d.name} (${CurrencyFormatter.format(d.balance, currency)})',
-                          style: const TextStyle(fontSize: 9.5, fontFamily: 'Inter'),
+                          style: const TextStyle(fontSize: 10),
                         ),
                       )),
                     ],
@@ -895,21 +895,20 @@ class StrategyComparisonCard extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                           color: isDark ? Colors.amber.shade300 : Colors.amber.shade700,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
                         'Pay highest interest first. Mathematically saves the most interest.',
-                        style: TextStyle(fontSize: 10, color: Colors.grey, fontFamily: 'Inter'),
+                        style: TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                       const SizedBox(height: 8),
-                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Colors.grey, fontFamily: 'Inter')),
+                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
                       ...avalancheList.map((d) => Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(
                           '- ${d.name} (${d.interestRate.toStringAsFixed(1)}%)',
-                          style: const TextStyle(fontSize: 9.5, fontFamily: 'Inter'),
+                          style: const TextStyle(fontSize: 10),
                         ),
                       )),
                     ],

@@ -8,8 +8,8 @@ class ScreenOverrides {
   static BoxDecoration netWorthCardDecoration(bool isDark) => BoxDecoration(
     gradient: LinearGradient(
       colors: isDark
-          ? [const Color(0xFFE53935), AppColors.gold]
-          : [const Color(0xFFE53935), const Color(0xFFD4AF37)],
+          ? [AppColors.expense, AppColors.gold]
+          : [AppColors.expense, AppColors.gold],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     ),

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../theme/app_theme.dart';
 
 class TodaySummaryCard extends StatelessWidget {
   final double todayIncome;
@@ -49,12 +50,11 @@ class TodaySummaryCard extends StatelessWidget {
                       Text(
                         "TODAY'S SUMMARY",
                         style: TextStyle(
-                          color: isDark ? Colors.white70 : const Color(0xFF6C6C7D),
+                          color: isDark ? Colors.white70 : AppColors.mutedText,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1.5,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -62,8 +62,7 @@ class TodaySummaryCard extends StatelessWidget {
                         style: const TextStyle(
                           color: Colors.grey,
                           fontSize: 10,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     ],
                   ),
@@ -71,7 +70,7 @@ class TodaySummaryCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: hasTransactions
-                          ? const Color(0xFFE53935).withValues(alpha: 0.12)
+                          ? AppColors.expense.withValues(alpha: 0.12)
                           : Colors.grey.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -80,19 +79,18 @@ class TodaySummaryCard extends StatelessWidget {
                         Icon(
                           Icons.circle,
                           size: 8,
-                          color: hasTransactions ? const Color(0xFFE53935) : Colors.grey,
+                          color: hasTransactions ? AppColors.expense : Colors.grey,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           hasTransactions ? "Active Today" : "No Activity",
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: hasTransactions
-                                ? const Color(0xFFE53935)
+                                ? AppColors.expense
                                 : (isDark ? Colors.grey : Colors.black45),
-                            fontFamily: 'Inter',
-                          ),
+                            ),
                         ),
                       ],
                     ),
@@ -112,8 +110,7 @@ class TodaySummaryCard extends StatelessWidget {
                         fontSize: 13,
                         color: Colors.grey,
                         fontStyle: FontStyle.italic,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                   ),
                 )
@@ -128,10 +125,10 @@ class TodaySummaryCard extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.12),
+                              color: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.12),
                               shape: BoxShape.circle,
                             ),
-                            child: Icon(Icons.arrow_downward, color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71), size: 14),
+                            child: Icon(Icons.arrow_downward, color: isDark ? AppColors.income : AppColors.incomeLight, size: 14),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -140,7 +137,7 @@ class TodaySummaryCard extends StatelessWidget {
                               children: [
                                 const Text(
                                   "INFLOW",
-                                  style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold),
                                 ),
                                 const SizedBox(height: 2),
                                 FittedBox(
@@ -151,9 +148,8 @@ class TodaySummaryCard extends StatelessWidget {
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                      fontFamily: 'Inter',
-                                    ),
+                                      color: isDark ? Colors.white : AppColors.inkDark,
+                                      ),
                                   ),
                                 ),
                               ],
@@ -177,10 +173,10 @@ class TodaySummaryCard extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE53935).withValues(alpha: 0.12),
+                              color: AppColors.expense.withValues(alpha: 0.12),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.arrow_upward, color: Color(0xFFE53935), size: 14),
+                            child: const Icon(Icons.arrow_upward, color: AppColors.expense, size: 14),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -189,7 +185,7 @@ class TodaySummaryCard extends StatelessWidget {
                               children: [
                                 const Text(
                                   "OUTFLOW",
-                                  style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold),
                                 ),
                                 const SizedBox(height: 2),
                                 FittedBox(
@@ -200,9 +196,8 @@ class TodaySummaryCard extends StatelessWidget {
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                      fontFamily: 'Inter',
-                                    ),
+                                      color: isDark ? Colors.white : AppColors.inkDark,
+                                      ),
                                   ),
                                 ),
                               ],
@@ -228,12 +223,12 @@ class TodaySummaryCard extends StatelessWidget {
                         children: [
                           const Text(
                             "MAJOR SPENDING",
-                            style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                            style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             majorExpenseCategory != "None" ? majorExpenseCategory : "N/A",
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                           ),
                           if (majorExpenseAmount > 0)
                             Padding(
@@ -243,7 +238,7 @@ class TodaySummaryCard extends StatelessWidget {
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   CurrencyFormatter.format(majorExpenseAmount, currency),
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFFE53935), fontWeight: FontWeight.bold),
+                                  style: const TextStyle(fontSize: 11, color: AppColors.expense, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ),
@@ -258,12 +253,12 @@ class TodaySummaryCard extends StatelessWidget {
                         children: [
                           const Text(
                             "PRIMARY SOURCE",
-                            style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                            style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             majorIncomeCategory != "None" ? majorIncomeCategory : "N/A",
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                           ),
                           if (majorIncomeAmount > 0)
                             Padding(
@@ -298,8 +293,7 @@ class TodaySummaryCard extends StatelessWidget {
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
                         color: isDark ? Colors.white54 : Colors.black45,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                     const SizedBox(width: 4),
                     Icon(

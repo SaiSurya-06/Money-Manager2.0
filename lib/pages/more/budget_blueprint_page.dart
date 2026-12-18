@@ -15,6 +15,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/budgets_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/premium_background.dart';
+import '../../theme/app_theme.dart';
 
 class BudgetBlueprintPage extends ConsumerStatefulWidget {
   const BudgetBlueprintPage({super.key});
@@ -204,7 +205,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense),
             child: const Text("Apply"),
           ),
         ],
@@ -387,7 +388,6 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         title: Text(
           "Budgeting Blueprint",
           style: TextStyle(
-            fontFamily: 'Inter',
             fontWeight: FontWeight.bold,
             fontSize: 18,
             color: textColor,
@@ -418,11 +418,11 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(16),
                       gradient: const LinearGradient(
-                        colors: [Color(0xFFE53935), Color(0xFFFF5252)],
+                        colors: [AppColors.expense, Color(0xFFFF5252)],
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFE53935).withValues(alpha: 0.25),
+                          color: AppColors.expense.withValues(alpha: 0.25),
                           blurRadius: 10,
                           offset: const Offset(0, 4),
                         ),
@@ -772,7 +772,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   }) {
     final percent = target > 0 ? (actual / target) : 0.0;
     final progress = percent.clamp(0.0, 1.0);
-    final statusColor = percent > 1.0 ? const Color(0xFFE53935) : color;
+    final statusColor = percent > 1.0 ? AppColors.expense : color;
 
     return GlassmorphismCard(
       child: Column(
@@ -812,7 +812,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: percent > 1.0 ? const Color(0xFFE53935) : null,
+                    color: percent > 1.0 ? AppColors.expense : null,
                   ),
                 ),
                 Text(
@@ -859,7 +859,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     if (_actualNeedsAvg > _targetNeeds) {
       list.add(_buildRecommendationRow(
         icon: Icons.warning_amber_rounded,
-        color: const Color(0xFFE53935),
+        color: AppColors.expense,
         text: "Your average Needs spending ($currencySymbol${_actualNeedsAvg.toStringAsFixed(0)}) is higher than the recommended $currencySymbol${_targetNeeds.toStringAsFixed(0)}. Review bills or contracts to see where you can trim fixed costs.",
       ));
     } else {
@@ -882,7 +882,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     if (_fixedExpenses + _savingsGoal > _income) {
       list.add(_buildRecommendationRow(
         icon: Icons.error_outline,
-        color: const Color(0xFFE53935),
+        color: AppColors.expense,
         text: "Warning: Your combined fixed expenses and savings goal exceed your total income! Consider adjusting your savings target down or finding additional income sources.",
       ));
     } else {
@@ -932,7 +932,6 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
             child: Text(
               text,
               style: const TextStyle(
-                fontFamily: 'Inter',
                 fontSize: 13,
                 height: 1.4,
               ),

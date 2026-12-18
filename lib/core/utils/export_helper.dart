@@ -72,7 +72,7 @@ class ExportHelper {
                 pw.TableRow(
                   decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                   children: ['CATEGORY', 'LIMIT', 'SPENT', 'REMAINING', 'GROUP'].map((h) =>
-                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(h, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)))
+                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(h, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)))
                   ).toList(),
                 ),
                 ...budgetRows.map((row) => pw.TableRow(
@@ -84,7 +84,7 @@ class ExportHelper {
                     row['group'] ?? '',
                   ].map((val) => pw.Padding(
                     padding: const pw.EdgeInsets.all(6),
-                    child: pw.Text(val.toString(), style: const pw.TextStyle(fontSize: 8)),
+                    child: pw.Text(val.toString(), style: const pw.TextStyle(fontSize: 10)),
                   )).toList(),
                 )),
               ],
@@ -129,7 +129,7 @@ class ExportHelper {
                 pw.TableRow(
                   decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                   children: ['ACCOUNT', 'TYPE', 'BALANCE', 'INCOME', 'EXPENSES', 'NET'].map((h) =>
-                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(h, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)))
+                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(h, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)))
                   ).toList(),
                 ),
                 ...accounts.map((a) => pw.TableRow(
@@ -142,7 +142,7 @@ class ExportHelper {
                     a['net'] ?? '',
                   ].map((val) => pw.Padding(
                     padding: const pw.EdgeInsets.all(6),
-                    child: pw.Text(val.toString(), style: const pw.TextStyle(fontSize: 8)),
+                    child: pw.Text(val.toString(), style: const pw.TextStyle(fontSize: 10)),
                   )).toList(),
                 )),
               ],

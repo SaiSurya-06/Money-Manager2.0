@@ -23,6 +23,8 @@ import '../../core/utils/pdf_report_helper.dart';
 import '../../core/utils/category_icon_helper.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
 
 class TransactionsPage extends ConsumerStatefulWidget {
   const TransactionsPage({super.key});
@@ -56,8 +58,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        title: const Text('Bulk Change Category', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+        backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
+        title: const Text('Bulk Change Category', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         content: SizedBox(
           width: double.maxFinite,
           height: 300,
@@ -109,7 +111,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense, foregroundColor: Colors.white),
             onPressed: () async {
               final success = await ref.read(transactionsProvider.notifier).bulkDeleteTransactions(_selectedTxs.toList());
               if (!success && mounted && context.mounted) {
@@ -172,7 +174,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 } else if (tmpl.type == 'transfer') {
                   typeColor = Colors.blueAccent;
                 } else {
-                  typeColor = const Color(0xFFE53935);
+                  typeColor = AppColors.expense;
                 }
 
                 return GestureDetector(
@@ -195,7 +197,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
                           ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense, foregroundColor: Colors.white),
                             onPressed: () async {
                               await ref.read(transactionTemplatesProvider.notifier).deleteTemplate(tmpl.id!);
                               if (context.mounted) Navigator.pop(context);
@@ -235,7 +237,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               ),
                               child: Text(
                                 tmpl.type.toUpperCase(),
-                                style: TextStyle(color: typeColor, fontSize: 8.5, fontWeight: FontWeight.bold),
+                                style: TextStyle(color: typeColor, fontSize: 10, fontWeight: FontWeight.bold),
                               ),
                             ),
                             InkWell(
@@ -282,15 +284,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFE53935).withValues(alpha: 0.15),
+                                  color: AppColors.expense.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.bolt, size: 10, color: Color(0xFFE53935)),
+                                    Icon(Icons.bolt, size: 10, color: AppColors.expense),
                                     SizedBox(width: 2),
-                                    Text('Quick Log', style: TextStyle(color: Color(0xFFE53935), fontSize: 8.5, fontWeight: FontWeight.bold)),
+                                    Text('Quick Log', style: TextStyle(color: AppColors.expense, fontSize: 10, fontWeight: FontWeight.bold)),
                                   ],
                                 ),
                               ),
@@ -326,11 +328,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 cat['name'] as String,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 9.5, color: isDark ? Colors.white60 : Colors.black54),
+                                style: TextStyle(fontSize: 10, color: isDark ? Colors.white60 : Colors.black54),
                               ),
                             ),
                             const SizedBox(width: 4),
-                            const Text('•', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                            const Text('•', style: TextStyle(fontSize: 10, color: Colors.grey)),
                             const SizedBox(width: 4),
                             Icon(
                               Icons.account_balance_wallet_outlined,
@@ -346,7 +348,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 9.5,
+                                  fontSize: 10,
                                   color: isAccountMissing || isAccountArchived ? Colors.amber : (isDark ? Colors.white60 : Colors.black54),
                                   fontWeight: isAccountMissing || isAccountArchived ? FontWeight.bold : FontWeight.normal,
                                 ),
@@ -373,11 +375,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       builder: (context) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text(
             'Select Export Date Range',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -406,9 +408,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     return Theme(
                       data: Theme.of(context).copyWith(
                         colorScheme: ColorScheme.dark(
-                          primary: const Color(0xFFE53935),
+                          primary: AppColors.expense,
                           onPrimary: Colors.white,
-                          surface: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                          surface: isDark ? AppColors.dialogDark : Colors.white,
                         ),
                       ),
                       child: child!,
@@ -441,7 +443,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       height: 48,
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
-          backgroundColor: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.03),
+          backgroundColor: isDark ? AppColors.insetDark : Colors.black.withValues(alpha: 0.03),
           foregroundColor: isDark ? Colors.white : Colors.black87,
           elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -449,7 +451,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         onPressed: onTap,
         child: Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter'),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
         ),
       ),
     );
@@ -483,7 +485,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       builder: (context) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
           title: const Text('Choose PDF Report Style', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -618,7 +620,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     return Scaffold(
       appBar: _isSelectionMode
           ? AppBar(
-              leading: IconButton(
+              leading: IconButton(tooltip: 'Close', 
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   setState(() {
@@ -791,14 +793,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               ],
             ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add transaction',
         onPressed: () => _openTransactionForm(context),
-        backgroundColor: const Color(0xFFE53935),
+        backgroundColor: AppColors.expense,
         foregroundColor: Colors.white,
         child: const Icon(Icons.add),
       ),
       body: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 750),
+        duration: entranceDuration(context),
         curve: Curves.easeOutQuart,
         builder: (context, value, child) {
           return Transform.translate(
@@ -828,7 +831,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               'LOGGED',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 color: isDark ? Colors.white38 : Colors.black38,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 1.0,
@@ -840,8 +843,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
-                                fontFamily: 'Inter',
-                              ),
+                                ),
                             ),
                           ],
                         ),
@@ -854,8 +856,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       flex: 2,
                       child: GlassmorphismCard(
                         padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12.0),
-                        color: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.08),
-                        borderColor: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.2),
+                        color: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.08),
+                        borderColor: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.2),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -863,7 +865,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               'FILTERED INFLOW',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 color: isDark ? Colors.white38 : Colors.black38,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 0.5,
@@ -878,9 +880,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71),
-                                  fontFamily: 'Inter',
-                                ),
+                                  color: isDark ? AppColors.income : AppColors.incomeLight,
+                                  ),
                               ),
                             ),
                           ],
@@ -895,9 +896,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       child: GlassmorphismCard(
                         padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12.0),
                         color: isDark 
-                            ? const Color(0xFFE53935).withValues(alpha: 0.06) 
-                            : const Color(0xFFE53935).withValues(alpha: 0.04),
-                        borderColor: const Color(0xFFE53935).withValues(alpha: 0.15),
+                            ? AppColors.expense.withValues(alpha: 0.06) 
+                            : AppColors.expense.withValues(alpha: 0.04),
+                        borderColor: AppColors.expense.withValues(alpha: 0.15),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -905,7 +906,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               'FILTERED OUTFLOW',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 color: isDark ? Colors.white38 : Colors.black38,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 0.5,
@@ -920,9 +921,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
-                                  color: Color(0xFFE53935),
-                                  fontFamily: 'Inter',
-                                ),
+                                  color: AppColors.expense,
+                                  ),
                               ),
                             ),
                           ],
@@ -947,7 +947,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       hintText: 'Search title or note...',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
+                          ? IconButton(tooltip: 'Clear', 
                               onPressed: () {
                                 _searchController.clear();
                                 _searchDebounce?.cancel();
@@ -1048,7 +1048,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             // Ledger List
             Expanded(
               child: txState.isLoading && txState.transactions.isEmpty
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
+                  ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
                   : filteredTxs.isEmpty
                       ? Center(
                           child: Column(
@@ -1148,7 +1148,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                   builder: (context) {
                                     final isDark = Theme.of(context).brightness == Brightness.dark;
                                     return AlertDialog(
-                                      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
                                       title: const Text('Delete Transaction', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                                       content: Text('Are you sure you want to delete "${tx.title}"? This will modify your account balance.'),
                                       actions: [
@@ -1158,7 +1158,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                         ),
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFFE53935),
+                                            backgroundColor: AppColors.expense,
                                             foregroundColor: Colors.white,
                                           ),
                                           onPressed: () => Navigator.pop(context, true),
@@ -1188,7 +1188,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                   messenger.showSnackBar(
                                     SnackBar(
                                       content: Text('Deleted "${tx.title}"'),
-                                      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                                      backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
                                       behavior: SnackBarBehavior.floating,
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
@@ -1198,7 +1198,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                       ),
                                       action: SnackBarAction(
                                         label: 'Undo',
-                                        textColor: const Color(0xFFE53935),
+                                        textColor: AppColors.expense,
                                         onPressed: () async {
                                           await notifier.restoreTransaction(tx);
                                         },
@@ -1216,7 +1216,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                       children: [
                                         Checkbox(
                                           value: isSelected,
-                                          activeColor: const Color(0xFFE53935),
+                                          activeColor: AppColors.expense,
                                           onChanged: (val) {
                                             setState(() {
                                               if (val == true) {
@@ -1256,21 +1256,20 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       selected: isSelected,
       onSelected: onSelected,
       checkmarkColor: Colors.white,
-      selectedColor: const Color(0xFFE53935),
+      selectedColor: AppColors.expense,
       labelStyle: TextStyle(
         color: isSelected 
             ? Colors.white 
             : (isDark ? Colors.white70 : Colors.black87),
         fontSize: 12,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        fontFamily: 'Inter',
-      ),
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+        ),
+      backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(
           color: isSelected 
-              ? const Color(0xFFE53935) 
+              ? AppColors.expense 
               : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
         ),
       ),
@@ -1281,7 +1280,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
+      backgroundColor: isDark ? AppColors.insetDark : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1304,13 +1303,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     children: [
                       const Text(
                         'Filter by Accounts',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       TextButton(
                         onPressed: () {
                           ref.read(transactionsProvider.notifier).setFilterAccounts([]);
                         },
-                        child: const Text('Reset All', style: TextStyle(color: Color(0xFFE53935))),
+                        child: const Text('Reset All', style: TextStyle(color: AppColors.expense)),
                       ),
                     ],
                   ),
@@ -1318,7 +1317,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   ListTile(
                     leading: Icon(
                       isAllSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                      color: isAllSelected ? const Color(0xFFE53935) : Colors.grey,
+                      color: isAllSelected ? AppColors.expense : Colors.grey,
                     ),
                     title: const Text('All Accounts', style: TextStyle(fontWeight: FontWeight.bold)),
                     onTap: () {
@@ -1336,7 +1335,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         final color = Color(int.tryParse(hex) ?? 0xFFE53935);
 
                         return CheckboxListTile(
-                          activeColor: const Color(0xFFE53935),
+                          activeColor: AppColors.expense,
                           secondary: CircleAvatar(
                             radius: 14,
                             backgroundColor: color.withValues(alpha: 0.2),
@@ -1359,7 +1358,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     width: double.infinity,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFE53935),
+                        backgroundColor: AppColors.expense,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1402,12 +1401,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected 
-              ? const Color(0xFFE53935) 
-              : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+              ? AppColors.expense 
+              : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected 
-                ? const Color(0xFFE53935) 
+                ? AppColors.expense 
                 : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
           ),
         ),
@@ -1426,8 +1425,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontFamily: 'Inter',
-              ),
+                ),
             ),
             const SizedBox(width: 4),
             Icon(
@@ -1449,7 +1447,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final hasSub = txState.filterSubcategoryId != null;
 
     String label = 'All Categories';
-    Color chipColor = isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02);
+    Color chipColor = isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02);
     bool isSelected = false;
 
     if (hasParent) {
@@ -1470,7 +1468,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       if (parent.color.isNotEmpty) {
         chipColor = Color(int.parse('0xFF${parent.color}')).withValues(alpha: 0.15);
       } else {
-        chipColor = const Color(0xFFE53935);
+        chipColor = AppColors.expense;
       }
     }
 
@@ -1479,13 +1477,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? chipColor : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+          color: isSelected ? chipColor : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected
                 ? (hasParent && categories.any((c) => c.id == txState.filterCategoryId && c.color.isNotEmpty)
                     ? Color(int.parse('0xFF${categories.firstWhere((c) => c.id == txState.filterCategoryId).color}')).withValues(alpha: 0.5)
-                    : const Color(0xFFE53935))
+                    : AppColors.expense)
                 : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
           ),
         ),
@@ -1506,8 +1504,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 color: isSelected ? (isDark ? Colors.white : Colors.black87) : (isDark ? Colors.white70 : Colors.black87),
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontFamily: 'Inter',
-              ),
+                ),
             ),
             const SizedBox(width: 4),
             Icon(
@@ -1535,7 +1532,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             final txState = ref.watch(transactionsProvider);
             return Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                color: isDark ? AppColors.dialogDark : Colors.white,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
               ),
               padding: const EdgeInsets.only(top: 16, left: 16, right: 16, bottom: 24),
@@ -1562,14 +1559,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     children: [
                       const Text(
                         'Filter by Category',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       TextButton(
                         onPressed: () {
                           ref.read(transactionsProvider.notifier).setFilterCategory(null);
                           Navigator.pop(context);
                         },
-                        child: const Text('Clear Filter', style: TextStyle(color: Color(0xFFE53935), fontSize: 13)),
+                        child: const Text('Clear Filter', style: TextStyle(color: AppColors.expense, fontSize: 13)),
                       ),
                     ],
                   ),
@@ -1605,11 +1602,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: txState.filterCategoryId == parent.id ? FontWeight.bold : FontWeight.normal,
-                                  fontFamily: 'Inter',
-                                ),
+                                  ),
                               ),
                               trailing: isParentSelected
-                                  ? const Icon(Icons.check_circle, color: Color(0xFFE53935), size: 20)
+                                  ? const Icon(Icons.check_circle, color: AppColors.expense, size: 20)
                                   : null,
                               onTap: () {
                                 ref.read(transactionsProvider.notifier).setFilterCategory(parent.id);
@@ -1625,20 +1621,20 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                   children: sublist.map((sub) {
                                     final isSubSelected = txState.filterSubcategoryId == sub.id;
                                     return ChoiceChip(
-                                      label: Text(sub.name, style: const TextStyle(fontSize: 11, fontFamily: 'Inter')),
+                                      label: Text(sub.name, style: const TextStyle(fontSize: 11)),
                                       selected: isSubSelected,
                                       labelStyle: TextStyle(
                                         color: isSubSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                                         fontWeight: isSubSelected ? FontWeight.bold : FontWeight.normal,
                                       ),
-                                      selectedColor: const Color(0xFFE53935),
-                                      backgroundColor: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.02),
+                                      selectedColor: AppColors.expense,
+                                      backgroundColor: isDark ? AppColors.insetDark : Colors.black.withValues(alpha: 0.02),
                                       checkmarkColor: Colors.white,
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8),
                                         side: BorderSide(
                                           color: isSubSelected
-                                              ? const Color(0xFFE53935)
+                                              ? AppColors.expense
                                               : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05)),
                                         ),
                                       ),
@@ -1709,7 +1705,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     }
 
     return Theme(
-      data: Theme.of(context).copyWith(canvasColor: isDark ? const Color(0xFF161625) : Colors.white),
+      data: Theme.of(context).copyWith(canvasColor: isDark ? AppColors.insetDark : Colors.white),
       child: PopupMenuButton<String>(
         initialValue: isSelected ? 'custom' : 'all',
         onSelected: (val) async {
@@ -1790,12 +1786,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFFE53935)
-                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+                ? AppColors.expense
+                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFFE53935)
+                  ? AppColors.expense
                   : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
             ),
           ),
@@ -1814,8 +1810,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                   fontSize: 12,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
               const SizedBox(width: 4),
               Icon(
@@ -1847,15 +1842,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-              title: const Text('Select Month', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
+              title: const Text('Select Month', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
+                      IconButton(tooltip: 'Previous', 
                         icon: const Icon(Icons.chevron_left),
                         onPressed: () {
                           setDialogState(() {
@@ -1865,9 +1860,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       ),
                       Text(
                         '$selectedYear',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       ),
-                      IconButton(
+                      IconButton(tooltip: 'Next', 
                         icon: const Icon(Icons.chevron_right),
                         onPressed: () {
                           setDialogState(() {
@@ -1899,10 +1894,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         },
                         child: Container(
                           decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFFE53935) : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.02)),
+                            color: isSelected ? AppColors.expense : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.02)),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: isSelected ? const Color(0xFFE53935) : Colors.transparent,
+                              color: isSelected ? AppColors.expense : Colors.transparent,
                             ),
                           ),
                           alignment: Alignment.center,
@@ -1911,7 +1906,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             style: TextStyle(
                               color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontFamily: 'Inter',
                               fontSize: 13,
                             ),
                           ),
@@ -1932,7 +1926,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     final end = DateTime(selectedYear, selectedMonth + 1, 0, 23, 59, 59);
                     Navigator.pop(context, tp.DateTimeRange(start: start, end: end));
                   },
-                  child: const Text('Select', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+                  child: const Text('Select', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -1994,7 +1988,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
@@ -2021,11 +2015,11 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
             const SizedBox(height: 16),
             const Text(
               'Advanced Filters',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 20),
 
-            const Text('Amount Range', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
+            const Text('Amount Range', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2039,7 +2033,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
               min: 0.0,
               max: maxTransactionAmount,
               divisions: maxTransactionAmount > 0 ? maxTransactionAmount.round().clamp(1, 100) : 1,
-              activeColor: const Color(0xFFE53935),
+              activeColor: AppColors.expense,
               inactiveColor: Colors.grey.withValues(alpha: 0.3),
               labels: RangeLabels(
                 CurrencyFormatter.format(currentMin, currency),
@@ -2052,7 +2046,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
             ),
             const SizedBox(height: 20),
 
-            const Text('Filter by Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
+            const Text('Filter by Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
             const SizedBox(height: 8),
             Consumer(
               builder: (context, ref, child) {
@@ -2068,7 +2062,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                       label: const Text('All Accounts'),
                       selected: selectedIds.isEmpty,
                       checkmarkColor: Colors.white,
-                      selectedColor: const Color(0xFFE53935),
+                      selectedColor: AppColors.expense,
                       labelStyle: TextStyle(
                         color: selectedIds.isEmpty ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                         fontSize: 11,
@@ -2084,7 +2078,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                         label: Text(acc.name),
                         selected: isSelected,
                         checkmarkColor: Colors.white,
-                        selectedColor: const Color(0xFFE53935),
+                        selectedColor: AppColors.expense,
                         labelStyle: TextStyle(
                           color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                           fontSize: 11,
@@ -2104,7 +2098,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
             const SizedBox(height: 20),
 
             if (allTags.isNotEmpty) ...[
-              const Text('Filter by Tag', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
+              const Text('Filter by Tag', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -2115,7 +2109,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                     label: Text('#$tag'),
                     selected: isSelected,
                     checkmarkColor: Colors.white,
-                    selectedColor: const Color(0xFFE53935),
+                    selectedColor: AppColors.expense,
                     labelStyle: TextStyle(color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87), fontSize: 11),
                     onSelected: (selected) {
                       final updated = List<String>.from(txState.selectedTags);
@@ -2132,7 +2126,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
               const SizedBox(height: 20),
             ],
 
-            const Text('Filter Presets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
+            const Text('Filter Presets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
             const SizedBox(height: 8),
             if (txState.presets.isEmpty)
               const Text('No saved filter presets yet.', style: TextStyle(fontSize: 12, color: Colors.grey))
@@ -2158,13 +2152,13 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                             Navigator.pop(context);
                           },
                         ),
-                        IconButton(
+                        IconButton(tooltip: 'Delete', 
                           icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                           onPressed: () async {
                             final confirmed = await showDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
-                                backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E1E2E) : Colors.white,
+                                backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
                                 title: const Text('Delete Filter Preset', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                                 content: Text('Are you sure you want to delete preset "${preset['name']}"?'),
                                 actions: [
@@ -2174,7 +2168,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                                   ),
                                   ElevatedButton(
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFE53935),
+                                      backgroundColor: AppColors.expense,
                                       foregroundColor: Colors.white,
                                     ),
                                     onPressed: () => Navigator.pop(context, true),

@@ -472,8 +472,8 @@ class MonthlyPdfReportService {
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text('Currency: $currency', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
-                  pw.Text('Status: Verified Production Report', style: const pw.TextStyle(fontSize: 8, color: PdfColors.green800)),
+                  pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
+                  pw.Text('Status: Verified Production Report', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
                 ],
               ),
             ],
@@ -513,9 +513,9 @@ class MonthlyPdfReportService {
               final pct = totalIncome > 0 ? (amt / totalIncome) * 100.0 : 0.0;
               return [catName, '${incomeByCatCount[e.key]}', CurrencyFormatter.format(amt, currency), '${pct.toStringAsFixed(1)}%'];
             }).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.green800),
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellStyle: const pw.TextStyle(fontSize: 10),
             cellAlignment: pw.Alignment.centerLeft,
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
@@ -532,9 +532,9 @@ class MonthlyPdfReportService {
               final pct = totalExpense > 0 ? (amt / totalExpense) * 100.0 : 0.0;
               return [catName, '${expenseByCatCount[e.key]}', CurrencyFormatter.format(amt, currency), '${pct.toStringAsFixed(1)}%'];
             }).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.red900),
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellStyle: const pw.TextStyle(fontSize: 10),
             cellAlignment: pw.Alignment.centerLeft,
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
@@ -556,9 +556,9 @@ class MonthlyPdfReportService {
                 CurrencyFormatter.format(tx.amount, currency),
               ];
             }).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.grey800),
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellStyle: const pw.TextStyle(fontSize: 10),
             cellAlignment: pw.Alignment.centerLeft,
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
@@ -577,9 +577,9 @@ class MonthlyPdfReportService {
                 acc.isArchived ? 'Archived' : 'Active',
               ];
             }).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellStyle: const pw.TextStyle(fontSize: 10),
             cellAlignment: pw.Alignment.centerLeft,
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
@@ -592,16 +592,16 @@ class MonthlyPdfReportService {
             text: savingsRate >= 20.0
                 ? 'Strong Savings Rate: You saved ${savingsRate.toStringAsFixed(1)}% of your income this month, exceeding the 20% benchmark.'
                 : 'Savings Alert: Your savings rate was ${savingsRate.toStringAsFixed(1)}%. Aim for 20% by curbing top discretionary expenses.',
-            style: const pw.TextStyle(fontSize: 9),
+            style: const pw.TextStyle(fontSize: 10),
           ),
           if (top5Expenses.isNotEmpty)
             pw.Bullet(
               text: 'Top Expense: "${top5Expenses.first.title}" accounted for ${CurrencyFormatter.format(top5Expenses.first.amount, currency)} (${totalExpense > 0 ? ((top5Expenses.first.amount / totalExpense) * 100).toStringAsFixed(1) : "0"}% of total outlays).',
-              style: const pw.TextStyle(fontSize: 9),
+              style: const pw.TextStyle(fontSize: 10),
             ),
           pw.Bullet(
             text: 'Financial Inflow vs Outflow: Total income of ${CurrencyFormatter.format(totalIncome, currency)} supported total spending of ${CurrencyFormatter.format(totalExpense, currency)}.',
-            style: const pw.TextStyle(fontSize: 9),
+            style: const pw.TextStyle(fontSize: 10),
           ),
         ],
       ),
@@ -714,8 +714,8 @@ class MonthlyPdfReportService {
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text('Currency: $currency', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
-                  pw.Text('Audit Scope: Budget-Eligible Outlays Only', style: const pw.TextStyle(fontSize: 8, color: PdfColors.blueGrey800)),
+                  pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
+                  pw.Text('Audit Scope: Budget-Eligible Outlays Only', style: const pw.TextStyle(fontSize: 10, color: PdfColors.blueGrey800)),
                 ],
               ),
             ],
@@ -773,9 +773,9 @@ class MonthlyPdfReportService {
                 status,
               ];
             }).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.red900),
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellStyle: const pw.TextStyle(fontSize: 10),
             cellAlignment: pw.Alignment.centerLeft,
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
@@ -796,23 +796,23 @@ class MonthlyPdfReportService {
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('Average Daily Allowance: ${CurrencyFormatter.format(avgDailyAllowance, currency)}', style: const pw.TextStyle(fontSize: 9.5)),
-                    pw.Text('Average Actual Spend: ${CurrencyFormatter.format(avgDailySpend, currency)}', style: const pw.TextStyle(fontSize: 9.5)),
+                    pw.Text('Average Daily Allowance: ${CurrencyFormatter.format(avgDailyAllowance, currency)}', style: const pw.TextStyle(fontSize: 10)),
+                    pw.Text('Average Actual Spend: ${CurrencyFormatter.format(avgDailySpend, currency)}', style: const pw.TextStyle(fontSize: 10)),
                   ],
                 ),
                 pw.SizedBox(height: 6),
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('Days Under/At Budget: $underDays of ${dailySummary.totalDays} days', style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.green800)),
-                    pw.Text('Days Over Budget: $overDays days', style: pw.TextStyle(fontSize: 9.5, color: overDays > 0 ? PdfColors.red800 : PdfColors.grey700)),
+                    pw.Text('Days Under/At Budget: $underDays of ${dailySummary.totalDays} days', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
+                    pw.Text('Days Over Budget: $overDays days', style: pw.TextStyle(fontSize: 10, color: overDays > 0 ? PdfColors.red800 : PdfColors.grey700)),
                   ],
                 ),
                 if (maxOverspendDate != null) ...[
                   pw.SizedBox(height: 6),
                   pw.Text(
                     'Peak Single-Day Overspend: ${CurrencyFormatter.format(maxOverspendMinor / 100.0, currency)} on ${DateFormat('yyyy-MM-dd').format(maxOverspendDate)}',
-                    style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: PdfColors.red800),
+                    style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.red800),
                   ),
                 ],
               ],
@@ -829,15 +829,15 @@ class MonthlyPdfReportService {
                 : variance > 0
                     ? 'Unused budget: ${CurrencyFormatter.format(variance, currency)}. This amount stays in the monthly report.'
                     : 'Budget overspending: ${CurrencyFormatter.format(-variance, currency)}. The next month opens with its own plan.',
-            style: const pw.TextStyle(fontSize: 9),
+            style: const pw.TextStyle(fontSize: 10),
           ),
           pw.Bullet(
             text: 'Daily Rollover Discipline: Under-spending across $underDays days preserved positive rollover capacity, smoothing out high-spend peak days.',
-            style: const pw.TextStyle(fontSize: 9),
+            style: const pw.TextStyle(fontSize: 10),
           ),
           pw.Bullet(
             text: 'Budget Exclusion Integrity: Reimbursable and non-budget items were successfully isolated from these metrics, protecting monthly envelope limits.',
-            style: const pw.TextStyle(fontSize: 9),
+            style: const pw.TextStyle(fontSize: 10),
           ),
         ],
       ),
@@ -850,7 +850,7 @@ class MonthlyPdfReportService {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.center,
       children: [
-        pw.Text(title, style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+        pw.Text(title, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
         pw.SizedBox(height: 4),
         pw.Text(value, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: valueColor)),
       ],

@@ -18,8 +18,8 @@ class AppChartColors {
 
   // ── Pie / donut chart — category palette (max 8 slices) ─────────────────
   static const List<Color> pieSlices = [
-    Color(0xFFD4AF37), // gold — primary/food
-    Color(0xFF00E676), // green — income/salary
+    AppColors.gold, // gold — primary/food
+    AppColors.income, // green — income/salary
     Color(0xFF2196F3), // blue — transport
     Color(0xFFFF9800), // amber — entertainment
     Color(0xFFE91E63), // pink — health

@@ -11,6 +11,15 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../transactions/transaction_list_item.dart';
 import '../../transactions/transaction_form.dart';
+import '../../../theme/app_theme.dart';
+
+/// A selected card shows what it paid and what it received, such as a payment
+/// transferred into it from a bank account (#51).
+@visibleForTesting
+bool cardSheetShowsTransaction(Transaction tx, int? selectedCardId) =>
+    selectedCardId == null ||
+    tx.accountId == selectedCardId ||
+    tx.effectiveDestinationAccountId == selectedCardId;
 
 class CombinedCreditCardSheet extends ConsumerStatefulWidget {
   const CombinedCreditCardSheet({super.key});
@@ -63,7 +72,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
         if (destId != null && cardIds.contains(destId)) isCreditCardTx = true;
       }
       if (!isCreditCardTx) return false;
-      return _selectedAccountId == null || tx.accountId == _selectedAccountId;
+      return cardSheetShowsTransaction(tx, _selectedAccountId);
     }).toList()
       ..sort((a, b) => b.date.compareTo(a.date));
     _baseKey = [all, _selectedMonth, _selectedAccountId, ids];
@@ -116,7 +125,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: const EdgeInsets.only(top: 16, left: 16, right: 16),
@@ -145,10 +154,10 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE53935).withValues(alpha: 0.15),
+                      color: AppColors.expense.withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.credit_card, color: Color(0xFFE53935), size: 22),
+                    child: const Icon(Icons.credit_card, color: AppColors.expense, size: 22),
                   ),
                   const SizedBox(width: 10),
                   Column(
@@ -156,7 +165,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                     children: [
                       const Text(
                         'Combined Credit Card Usage',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       Text(
                         '${creditCardAccounts.length} Credit Card Accounts Combined',
@@ -166,7 +175,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                   ),
                 ],
               ),
-              IconButton(
+              IconButton(tooltip: 'Close', 
                 icon: const Icon(Icons.close, size: 20),
                 onPressed: () => Navigator.pop(context),
               ),
@@ -178,13 +187,13 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.withValues(alpha: 0.08),
+              color: isDark ? AppColors.dialogDark : Colors.grey.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
+                IconButton(tooltip: 'Previous', 
                   icon: const Icon(Icons.chevron_left, size: 22),
                   onPressed: _previousMonth,
                   padding: EdgeInsets.zero,
@@ -192,9 +201,9 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                 ),
                 Text(
                   DateFormat('MMMM yyyy').format(_selectedMonth),
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
-                IconButton(
+                IconButton(tooltip: 'Next', 
                   icon: const Icon(Icons.chevron_right, size: 22),
                   onPressed: _nextMonth,
                   padding: EdgeInsets.zero,
@@ -216,7 +225,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                   children: [
                     const Text(
                       'TOTAL USAGE THIS MONTH',
-                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -224,9 +233,8 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFFE53935),
-                        fontFamily: 'Inter',
-                      ),
+                        color: AppColors.expense,
+                        ),
                     ),
                   ],
                 ),
@@ -235,7 +243,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                   children: [
                     Text(
                       '${monthTxs.length} Transactions',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -258,7 +266,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                   ChoiceChip(
                     label: const Text('All Credit Cards'),
                     selected: _selectedAccountId == null,
-                    selectedColor: const Color(0xFFE53935),
+                    selectedColor: AppColors.expense,
                     onSelected: (_) {
                       setState(() {
                         _selectedAccountId = null;
@@ -278,7 +286,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                       child: ChoiceChip(
                         label: Text(acc.name),
                         selected: isSel,
-                        selectedColor: const Color(0xFFE53935),
+                        selectedColor: AppColors.expense,
                         onSelected: (_) {
                           setState(() {
                             _selectedAccountId = acc.id;
@@ -301,7 +309,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
           Container(
             height: 38,
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.withValues(alpha: 0.08),
+              color: isDark ? AppColors.dialogDark : Colors.grey.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -343,7 +351,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                     separatorBuilder: (context, index) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final tx = monthTxs[index];
-                      final acc = creditCardMap[tx.accountId];
+                      final acc = creditCardMap[tx.accountId] ?? creditCardMap[tx.effectiveDestinationAccountId];
                       final accName = acc?.name ?? 'Credit Card';
                       final catInfo = categoryMap[tx.categoryId] ?? {
                         'name': 'Other',

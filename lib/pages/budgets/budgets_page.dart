@@ -74,7 +74,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                         ),
                         Row(
                           children: [
-                            IconButton(
+                            IconButton(tooltip: 'Previous', 
                               icon: const Icon(Icons.chevron_left),
                               onPressed: () {
                                 setModalState(() {
@@ -86,7 +86,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                               '$selectedYear',
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                             ),
-                            IconButton(
+                            IconButton(tooltip: 'Next', 
                               icon: const Icon(Icons.chevron_right),
                               onPressed: () {
                                 setModalState(() {
@@ -264,8 +264,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                       color: textColor,
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                   const SizedBox(height: 12),
                   const Text(
@@ -359,7 +358,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
         ),
         title: Text(
           appBarTitle,
-          style: TextStyle(color: textColor, fontFamily: 'Inter', fontWeight: FontWeight.bold, fontSize: 20),
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 20),
         ),
         actions: [
           IconButton(
@@ -372,7 +371,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
             tooltip: 'Select Month',
             onPressed: () => _selectMonth(context, ref, ref.read(budgetsProvider).selectedMonth),
           ),
-          IconButton(
+          IconButton(tooltip: 'Refresh', 
             icon: const Icon(Icons.refresh),
             onPressed: () {
               ref.read(planningStateProvider.notifier).loadPlanningMeta();
@@ -414,8 +413,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                     color: Colors.white,
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    fontFamily: 'Inter',
-                  ),
+                    ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -579,7 +577,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
           // Core Splits
           Text(
             'Core Splits',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor, fontFamily: 'Inter'),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor),
           ),
           const SizedBox(height: 12),
           GlassmorphismCard(
@@ -632,7 +630,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
           if (intelState.currentReport != null && intelState.currentReport!.insights.isNotEmpty) ...[
             Text(
               'Advisor Recommendation',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor, fontFamily: 'Inter'),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor),
             ),
             const SizedBox(height: 12),
             _buildTopRecommendation(intelState.currentReport!.insights.first, textColor),

@@ -7,6 +7,7 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class TrendsTab extends ConsumerStatefulWidget {
   const TrendsTab({super.key});
@@ -95,7 +96,7 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
                   ? _selectedTrendsCategoryId
                   : (expenseCategories.isNotEmpty ? expenseCategories.first.id : null),
               isExpanded: true,
-              dropdownColor: isDark ? const Color(0xFF161625) : Colors.white,
+              dropdownColor: isDark ? AppColors.insetDark : Colors.white,
               icon: Icon(Icons.keyboard_arrow_down, color: isDark ? Colors.white70 : Colors.black54),
               items: expenseCategories.map((cat) {
                 return DropdownMenuItem<int>(
@@ -104,10 +105,9 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
                     cat.name,
                     style: TextStyle(
                       fontSize: 14,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                      color: isDark ? Colors.white : AppColors.inkDark,
                       fontWeight: FontWeight.w600,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 );
               }).toList(),
@@ -165,7 +165,7 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
                           getTitlesWidget: (value, meta) {
                             final index = value.toInt();
                             if (index >= 0 && index < last6MonthsSpend.length) {
-                              return Text(last6MonthsSpend[index].key, style: const TextStyle(fontSize: 9, color: Colors.grey));
+                              return Text(last6MonthsSpend[index].key, style: const TextStyle(fontSize: 10, color: Colors.grey));
                             }
                             return const SizedBox.shrink();
                           },

@@ -9,6 +9,7 @@ import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../models/category.dart';
 import '../trend_analytics_page.dart';
+import '../../../theme/app_theme.dart';
 
 class LifestyleInflationTab extends ConsumerStatefulWidget {
   const LifestyleInflationTab({super.key});
@@ -160,7 +161,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
     Color riskColor = Colors.green;
     if (overallInflationRate > 25.0) {
       riskRating = 'Severe';
-      riskColor = const Color(0xFFE53935);
+      riskColor = AppColors.expense;
     } else if (overallInflationRate > 15.0) {
       riskRating = 'High';
       riskColor = Colors.orange;
@@ -196,7 +197,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                   ),
                   Text(
                     _timeframe == InflationTimeframe.monthly ? 'Monthly Creep Analysis' : 'Yearly Creep Analysis',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -235,7 +236,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                 child: Container(
                   height: 40,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.withValues(alpha: 0.1),
+                    color: isDark ? AppColors.dialogDark : Colors.grey.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   padding: const EdgeInsets.all(4),
@@ -251,7 +252,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                           child: Container(
                             decoration: BoxDecoration(
                               color: _timeframe == InflationTimeframe.monthly
-                                  ? const Color(0xFFE53935)
+                                  ? AppColors.expense
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(8),
                             ),
@@ -277,7 +278,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                           child: Container(
                             decoration: BoxDecoration(
                               color: _timeframe == InflationTimeframe.yearly
-                                  ? const Color(0xFFE53935)
+                                  ? AppColors.expense
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(8),
                             ),
@@ -303,14 +304,14 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.withValues(alpha: 0.1),
+                      color: isDark ? AppColors.dialogDark : Colors.grey.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
                     ),
                     child: DropdownButton<MonthlyBaseline>(
                       value: _monthlyBaseline,
                       isDense: true,
-                      dropdownColor: isDark ? const Color(0xFF161625) : Colors.white,
+                      dropdownColor: isDark ? AppColors.insetDark : Colors.white,
                       style: TextStyle(fontSize: 12, color: isDark ? Colors.white : Colors.black87),
                       items: const [
                         DropdownMenuItem(
@@ -352,14 +353,14 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     children: [
                       const Text(
                         'OVERALL INFLATION',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                       ),
                       const SizedBox(height: 6),
                       Row(
                         children: [
                           Icon(
                             overallInflationRate > 0 ? Icons.trending_up : Icons.trending_down,
-                            color: overallInflationRate > 0 ? const Color(0xFFE53935) : Colors.green,
+                            color: overallInflationRate > 0 ? AppColors.expense : Colors.green,
                             size: 18,
                           ),
                           const SizedBox(width: 4),
@@ -368,9 +369,8 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              color: overallInflationRate > 0 ? const Color(0xFFE53935) : Colors.green,
-                              fontFamily: 'Inter',
-                            ),
+                              color: overallInflationRate > 0 ? AppColors.expense : Colors.green,
+                              ),
                           ),
                         ],
                       ),
@@ -394,7 +394,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     children: [
                       const Text(
                         'NET SPEND DELTA',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -404,16 +404,15 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: totalDollarChange > 0 ? const Color(0xFFE53935) : Colors.green,
-                          fontFamily: 'Inter',
-                        ),
+                          color: totalDollarChange > 0 ? AppColors.expense : Colors.green,
+                          ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'vs baseline (${CurrencyFormatter.format(totalBaselineSpend, currency)})',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 9, color: Colors.grey),
+                        style: const TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                     ],
                   ),
@@ -434,7 +433,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     children: [
                       const Text(
                         'TOP CREEP DRIVER',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -443,7 +442,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                             : 'None',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -469,14 +468,14 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     children: [
                       const Text(
                         'CURRENT PERIOD SPEND',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         CurrencyFormatter.format(totalCurrentSpend, currency),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -511,7 +510,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                         children: [
                           _buildLegendDot(Colors.grey.withValues(alpha: 0.5), 'Baseline'),
                           const SizedBox(width: 12),
-                          _buildLegendDot(const Color(0xFFE53935), 'Current'),
+                          _buildLegendDot(AppColors.expense, 'Current'),
                         ],
                       ),
                     ],
@@ -543,7 +542,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                             axisNameWidget: Text(
                               'Amount',
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: isDark ? Colors.white54 : Colors.black54,
                               ),
@@ -565,7 +564,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                 return Text(
                                   text,
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 10,
                                     color: isDark ? Colors.white54 : Colors.black54,
                                   ),
                                 );
@@ -578,7 +577,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                               child: Text(
                                 'Categories',
                                 style: TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                   color: isDark ? Colors.white54 : Colors.black54,
                                 ),
@@ -597,7 +596,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                     padding: const EdgeInsets.only(top: 4.0),
                                     child: Text(
                                       name.length > 7 ? '${name.substring(0, 6)}…' : name,
-                                      style: TextStyle(fontSize: 9, color: isDark ? Colors.white70 : Colors.black87, fontWeight: FontWeight.bold),
+                                      style: TextStyle(fontSize: 10, color: isDark ? Colors.white70 : Colors.black87, fontWeight: FontWeight.bold),
                                     ),
                                   );
                                 }
@@ -637,7 +636,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                               ),
                               BarChartRodData(
                                 toY: data.currentSpend,
-                                color: const Color(0xFFE53935),
+                                color: AppColors.expense,
                                 width: 12,
                                 borderRadius: BorderRadius.circular(4),
                               ),
@@ -669,7 +668,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
           Container(
             height: 40,
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.withValues(alpha: 0.08),
+              color: isDark ? AppColors.dialogDark : Colors.grey.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -733,14 +732,14 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                               children: [
                                 Text(
                                   item.category.name,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, fontFamily: 'Inter'),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                                 ),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: isInflated
-                                        ? const Color(0xFFE53935).withValues(alpha: 0.15)
-                                        : (isDeflated ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.15)),
+                                        ? AppColors.expense.withValues(alpha: 0.15)
+                                        : (isDeflated ? (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.15)),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -749,8 +748,8 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                       color: isInflated
-                                          ? const Color(0xFFE53935)
-                                          : (isDeflated ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : Colors.grey),
+                                          ? AppColors.expense
+                                          : (isDeflated ? (isDark ? AppColors.income : AppColors.incomeLight) : Colors.grey),
                                     ),
                                   ),
                                 ),
@@ -781,7 +780,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                       value: (item.baselineSpend > 0 ? (item.currentSpend / (item.baselineSpend * 1.5)) : 1.0).clamp(0.0, 1.0),
                                       backgroundColor: isDark ? Colors.white10 : Colors.black12,
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        isInflated ? const Color(0xFFE53935) : (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)),
+                                        isInflated ? AppColors.expense : (isDark ? AppColors.income : AppColors.incomeLight),
                                       ),
                                       minHeight: 4,
                                     ),
@@ -793,7 +792,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
-                                    color: isInflated ? const Color(0xFFE53935) : (isDeflated ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : Colors.grey),
+                                    color: isInflated ? AppColors.expense : (isDeflated ? (isDark ? AppColors.income : AppColors.incomeLight) : Colors.grey),
                                   ),
                                 ),
                               ],
@@ -820,7 +819,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     SizedBox(width: 8),
                     Text(
                       'AI Lifestyle Creep Insights',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),

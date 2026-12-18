@@ -8,6 +8,8 @@ import '../../widgets/common/toast_notification.dart';
 import '../categories/categories_page.dart';
 import '../savings/savings_goals_page.dart';
 import '../debts/debts_page.dart';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
 
 const _guideTabs = {'/dashboard', '/transactions', '/accounts', '/budgets', '/partners', '/settings'};
 
@@ -115,8 +117,8 @@ class _UserGuidePageState extends State<UserGuidePage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0D0D0D) : const Color(0xFFF8F9FA);
-    final cardBg = isDark ? const Color(0xFF161625) : Colors.white;
+    final bg = isDark ? const Color(0xFF0D0D0D) : AppColors.lightSurface;
+    final cardBg = isDark ? AppColors.insetDark : Colors.white;
     final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
 
     // Filter items based on category and search query
@@ -133,14 +135,13 @@ class _UserGuidePageState extends State<UserGuidePage> {
       appBar: AppBar(
         backgroundColor: bg,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: Icon(Icons.arrow_back, color: textColor),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
           'User Guide & Help',
           style: TextStyle(
-            fontFamily: 'Inter',
             fontWeight: FontWeight.bold,
             fontSize: 18,
             color: textColor,
@@ -150,7 +151,7 @@ class _UserGuidePageState extends State<UserGuidePage> {
       body: PremiumBackground(
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 750),
+          duration: entranceDuration(context),
           curve: Curves.easeOutQuart,
           builder: (context, value, child) {
             return Transform.translate(
@@ -189,7 +190,7 @@ class _UserGuidePageState extends State<UserGuidePage> {
                       hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38),
                       prefixIcon: const Icon(Icons.search, color: Colors.grey),
                       suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
+                          ? IconButton(tooltip: 'Clear', 
                               icon: const Icon(Icons.clear, size: 18),
                               onPressed: () {
                                 _searchController.clear();
@@ -228,8 +229,8 @@ class _UserGuidePageState extends State<UserGuidePage> {
                             ),
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFFE53935),
-                          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.04),
+                          selectedColor: AppColors.expense,
+                          backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.04),
                           onSelected: (selected) {
                             if (selected) {
                               setState(() => _selectedCategory = cat);
@@ -295,7 +296,6 @@ class _UserGuidePageState extends State<UserGuidePage> {
                                               child: Text(
                                                 item['title'] as String,
                                                 style: TextStyle(
-                                                  fontFamily: 'Inter',
                                                   fontWeight: FontWeight.bold,
                                                   fontSize: 14,
                                                   color: textColor,

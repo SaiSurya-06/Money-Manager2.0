@@ -9,6 +9,7 @@ import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../theme/app_theme.dart';
 
 class MonthlyReportsTab extends ConsumerStatefulWidget {
   const MonthlyReportsTab({super.key});
@@ -107,7 +108,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
     if (_isLoadingMonths) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 40.0),
-        child: Center(child: CircularProgressIndicator(color: Color(0xFFE53935))),
+        child: Center(child: CircularProgressIndicator(color: AppColors.expense)),
       );
     }
 
@@ -166,7 +167,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                   ? _selectedReportMonth
                   : (_reportMonths.isNotEmpty ? _reportMonths.first : null),
               isExpanded: true,
-              dropdownColor: isDark ? const Color(0xFF161625) : Colors.white,
+              dropdownColor: isDark ? AppColors.insetDark : Colors.white,
               icon: Icon(Icons.keyboard_arrow_down, color: isDark ? Colors.white70 : Colors.black54),
               items: _reportMonths.map((month) {
                 return DropdownMenuItem<String>(
@@ -175,10 +176,9 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                     _formatMonthLabel(month),
                     style: TextStyle(
                       fontSize: 14,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
+                      color: isDark ? Colors.white : AppColors.inkDark,
                       fontWeight: FontWeight.w600,
-                      fontFamily: 'Inter',
-                    ),
+                      ),
                   ),
                 );
               }).toList(),
@@ -199,7 +199,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
         if (_isLoadingReport)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40.0),
-            child: Center(child: CircularProgressIndicator(color: Color(0xFFE53935))),
+            child: Center(child: CircularProgressIndicator(color: AppColors.expense)),
           )
         else if (_selectedReport != null) ...[
           // 1. Overview Card
@@ -228,12 +228,12 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.15),
+                        color: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         'Savings Rate: ${_selectedReport!.savingsRate.toStringAsFixed(1)}%',
-                        style: TextStyle(color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71), fontWeight: FontWeight.bold, fontSize: 11),
+                        style: TextStyle(color: isDark ? AppColors.income : AppColors.incomeLight, fontWeight: FontWeight.bold, fontSize: 11),
                       ),
                     ),
                   ],
@@ -249,7 +249,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                           const SizedBox(height: 2),
                           Text(
                             CurrencyFormatter.format(_selectedReport!.totalIncome, currency),
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)),
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? AppColors.income : AppColors.incomeLight),
                           ),
                         ],
                       ),
@@ -262,7 +262,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                           const SizedBox(height: 2),
                           Text(
                             CurrencyFormatter.format(_selectedReport!.totalExpense, currency),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFFE53935)),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.expense),
                           ),
                         ],
                       ),
@@ -278,7 +278,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 15,
-                              color: _selectedReport!.totalSavings >= 0 ? Colors.blue : const Color(0xFFE53935),
+                              color: _selectedReport!.totalSavings >= 0 ? Colors.blue : AppColors.expense,
                             ),
                           ),
                         ],
@@ -293,7 +293,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                     value: (_selectedReport!.savingsRate / 100.0).clamp(0.0, 1.0),
                     backgroundColor: isDark ? Colors.white10 : Colors.black12,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                      _selectedReport!.savingsRate >= 20.0 ? Colors.green : (_selectedReport!.savingsRate > 0.0 ? Colors.blue : const Color(0xFFE53935)),
+                      _selectedReport!.savingsRate >= 20.0 ? Colors.green : (_selectedReport!.savingsRate > 0.0 ? Colors.blue : AppColors.expense),
                     ),
                     minHeight: 6,
                   ),
@@ -329,7 +329,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
-                        color: _selectedReport!.budgetsExceeded > 0 ? const Color(0xFFE53935) : Colors.green,
+                        color: _selectedReport!.budgetsExceeded > 0 ? AppColors.expense : Colors.green,
                       ),
                     ),
                   ],
@@ -355,7 +355,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                             '${CurrencyFormatter.format(b['spent'] as double, currency)} / ${CurrencyFormatter.format(b['limit'] as double, currency)}',
                             style: TextStyle(
                               fontSize: 12,
-                              color: isOver ? const Color(0xFFE53935) : (isDark ? Colors.white70 : Colors.black87),
+                              color: isOver ? AppColors.expense : (isDark ? Colors.white70 : Colors.black87),
                               fontWeight: isOver ? FontWeight.bold : FontWeight.normal,
                             ),
                           ),
@@ -393,7 +393,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                     Expanded(
                       child: Text(
                         suggestion,
-                        style: const TextStyle(fontSize: 12.5, height: 1.4, fontFamily: 'Inter'),
+                        style: const TextStyle(fontSize: 12.5, height: 1.4),
                       ),
                     ),
                   ],
@@ -437,7 +437,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
             icon: const Icon(Icons.share, size: 18),
             label: const Text('Export & Share PDF Report'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
               minimumSize: const Size(double.infinity, 50),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

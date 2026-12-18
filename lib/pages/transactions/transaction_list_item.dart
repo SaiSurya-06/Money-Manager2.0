@@ -4,6 +4,7 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/date_helpers.dart';
 import '../../../core/utils/category_icon_helper.dart';
+import '../../theme/app_theme.dart';
 
 class TransactionListItem extends StatelessWidget {
   final Transaction transaction;
@@ -92,8 +93,7 @@ class TransactionListItem extends StatelessWidget {
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     ),
 
@@ -107,7 +107,7 @@ class TransactionListItem extends StatelessWidget {
                         ),
                         child: const Text(
                           'FUTURE',
-                          style: TextStyle(color: Colors.amber, fontSize: 8, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: Colors.amber, fontSize: 10, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -130,7 +130,7 @@ class TransactionListItem extends StatelessWidget {
                               'NO BUDGET',
                               style: TextStyle(
                                 color: Colors.blueGrey,
-                                fontSize: 8,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 0.4,
                               ),
@@ -149,8 +149,7 @@ class TransactionListItem extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         color: Colors.grey,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                     const SizedBox(width: 8),
                     Container(width: 4, height: 4, decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.grey)),
@@ -160,8 +159,7 @@ class TransactionListItem extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         color: Colors.grey,
-                        fontFamily: 'Inter',
-                      ),
+                        ),
                     ),
                   ],
                 ),
@@ -180,11 +178,10 @@ class TransactionListItem extends StatelessWidget {
                       child: Text(
                         tag.startsWith('#') ? tag : '#$tag',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.w600,
                           color: color,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                     )).toList(),
                   ),
@@ -203,12 +200,11 @@ class TransactionListItem extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   fontSize: 15,
                   color: isIncome
-                      ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71))
+                      ? (isDark ? AppColors.income : AppColors.incomeLight)
                       : (isTransfer
-                          ? (isCreditTransfer ? (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)) : (isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37)))
-                          : const Color(0xFFE53935)),
-                  fontFamily: 'Inter',
-                ),
+                          ? (isCreditTransfer ? (isDark ? AppColors.income : AppColors.incomeLight) : (isDark ? AppColors.goldHighlightDk : AppColors.gold))
+                          : AppColors.expense),
+                  ),
               ),
               if (transaction.recurrence != 'none')
                 Padding(
@@ -219,7 +215,7 @@ class TransactionListItem extends StatelessWidget {
                       const SizedBox(width: 2),
                       Text(
                         transaction.recurrence,
-                        style: const TextStyle(fontSize: 9, color: Colors.grey, fontFamily: 'Inter'),
+                        style: const TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                     ],
                   ),
@@ -245,7 +241,7 @@ class TransactionListItem extends StatelessWidget {
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20.0),
           decoration: BoxDecoration(
-            color: const Color(0xFFE53935),
+            color: AppColors.expense,
             borderRadius: BorderRadius.circular(16),
           ),
           child: const Icon(

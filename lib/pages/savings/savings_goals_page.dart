@@ -14,6 +14,7 @@ import '../../core/analytics/ai_analyst.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../theme/app_theme.dart';
 
 class SavingsGoalsPage extends ConsumerStatefulWidget {
   const SavingsGoalsPage({super.key});
@@ -86,7 +87,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
+                backgroundColor: AppColors.expense,
                 foregroundColor: Colors.white,
               ),
               onPressed: selected == null ? null : () async {
@@ -178,7 +179,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
+                backgroundColor: AppColors.expense,
                 foregroundColor: Colors.white,
               ),
               onPressed: selected == null ? null : () async {
@@ -244,14 +245,14 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
       appBar: AppBar(
         title: const Text('Savings Goals'),
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Add', 
             onPressed: () => _openAddGoalSheet(),
             icon: const Icon(Icons.add_circle_outline),
           ),
         ],
       ),
       body: goalsState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
+          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
           : goalsState.goals.isEmpty
               ? Center(
                   child: Column(
@@ -370,7 +371,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                         if (goal.targetDate == null) {
                                           return const Text(
                                             'No Limit',
-                                            style: TextStyle(fontSize: 9, color: Colors.grey),
+                                            style: TextStyle(fontSize: 10, color: Colors.grey),
                                           );
                                         }
                                         final now = DateTime.now();
@@ -389,7 +390,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                         }
                                         return Text(
                                           '${DateFormat('MM/yy').format(goal.targetDate!)} ($countdownText)',
-                                          style: const TextStyle(fontSize: 9, color: Colors.grey),
+                                          style: const TextStyle(fontSize: 10, color: Colors.grey),
                                         );
                                       }
                                     ),
@@ -403,13 +404,12 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                           Text(
                                             'Prob: $probabilityStr',
                                             style: TextStyle(
-                                              fontSize: 8.5, 
+                                              fontSize: 10, 
                                               color: proj.probability > 75 
                                                   ? Colors.green 
                                                   : (proj.probability > 40 ? Colors.orange : Colors.red), 
                                               fontWeight: FontWeight.bold,
-                                              fontFamily: 'Inter',
-                                            ),
+                                              ),
                                           ),
                                           const SizedBox(width: 2),
                                           Icon(
@@ -425,18 +425,18 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    IconButton(
+                                    IconButton(tooltip: 'Remove', 
                                       constraints: const BoxConstraints(),
                                       padding: EdgeInsets.zero,
                                       style: IconButton.styleFrom(
-                                        backgroundColor: const Color(0xFFE53935).withValues(alpha: 0.12),
-                                        foregroundColor: const Color(0xFFE53935),
+                                        backgroundColor: AppColors.expense.withValues(alpha: 0.12),
+                                        foregroundColor: AppColors.expense,
                                       ),
                                       onPressed: () => _showWithdrawDialog(goal, currency),
                                       icon: const Icon(Icons.remove, size: 14),
                                     ),
                                     const SizedBox(width: 8),
-                                    IconButton(
+                                    IconButton(tooltip: 'Add', 
                                       constraints: const BoxConstraints(),
                                       padding: EdgeInsets.zero,
                                       style: IconButton.styleFrom(
@@ -523,7 +523,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
+              primary: AppColors.expense,
               onPrimary: Colors.white,
             ),
           ),
@@ -575,7 +575,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E1E2E) : Colors.white,
+        backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
         title: const Text('Delete Savings Goal', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         content: const Text('Are you sure you want to delete this savings goal?'),
         actions: [
@@ -585,7 +585,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE53935),
+              backgroundColor: AppColors.expense,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -626,7 +626,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
@@ -655,7 +655,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
               const SizedBox(height: 16),
               Text(
                 widget.goal == null ? 'New Savings Goal' : 'Edit Goal Details',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
               
@@ -740,14 +740,14 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                         margin: const EdgeInsets.only(right: 10),
                         decoration: BoxDecoration(
                           color: isSelected 
-                              ? const Color(0xFFE53935).withValues(alpha: 0.15)
+                              ? AppColors.expense.withValues(alpha: 0.15)
                               : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03)),
                           borderRadius: BorderRadius.circular(10),
-                          border: isSelected ? Border.all(color: const Color(0xFFE53935), width: 1.5) : null,
+                          border: isSelected ? Border.all(color: AppColors.expense, width: 1.5) : null,
                         ),
                         child: Icon(
                           _getIconData(key),
-                          color: isSelected ? const Color(0xFFE53935) : Colors.grey,
+                          color: isSelected ? AppColors.expense : Colors.grey,
                           size: 18,
                         ),
                       ),
@@ -798,7 +798,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                         const SizedBox(height: 12),
                         const Text(
                           'Goal Trajectory Optimizer',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFFE53935)),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.expense),
                         ),
                         const SizedBox(height: 6),
                         const Text(
@@ -812,7 +812,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                             const Text('Reach goal earlier by:', style: TextStyle(fontSize: 13)),
                             DropdownButton<int>(
                               value: _monthsToReduce,
-                              dropdownColor: isDark ? const Color(0xFF161625) : Colors.white,
+                              dropdownColor: isDark ? AppColors.insetDark : Colors.white,
                               items: [1, 2, 3, 6, 12].map((m) => DropdownMenuItem(
                                 value: m,
                                 child: Text('$m month${m > 1 ? "s" : ""}'),
@@ -843,9 +843,9 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                           const SizedBox(height: 12),
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: (isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37)).withValues(alpha: 0.15),
-                              foregroundColor: isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37),
-                              side: BorderSide(color: isDark ? const Color(0xFFFFD700) : const Color(0xFFD4AF37), width: 1),
+                              backgroundColor: (isDark ? AppColors.goldHighlightDk : AppColors.gold).withValues(alpha: 0.15),
+                              foregroundColor: isDark ? AppColors.goldHighlightDk : AppColors.gold,
+                              side: BorderSide(color: isDark ? AppColors.goldHighlightDk : AppColors.gold, width: 1),
                               minimumSize: const Size(double.infinity, 44),
                             ),
                             onPressed: () async {
@@ -897,8 +897,8 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),

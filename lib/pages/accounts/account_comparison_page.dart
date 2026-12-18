@@ -8,6 +8,7 @@ import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../theme/app_theme.dart';
 
 class AccountComparisonPage extends ConsumerStatefulWidget {
   const AccountComparisonPage({super.key});
@@ -126,7 +127,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
         x: i,
         barRods: [
           BarChartRodData(toY: m['income'] as double, color: const Color(0xFF4CAF50), width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
-          BarChartRodData(toY: m['expenses'] as double, color: const Color(0xFFE53935), width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
+          BarChartRodData(toY: m['expenses'] as double, color: AppColors.expense, width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
         ],
       ));
     }
@@ -150,9 +151,9 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   return Theme(
                     data: Theme.of(context).copyWith(
                       colorScheme: ColorScheme.dark(
-                        primary: const Color(0xFFE53935),
+                        primary: AppColors.expense,
                         onPrimary: Colors.white,
-                        surface: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                        surface: isDark ? AppColors.dialogDark : Colors.white,
                       ),
                     ),
                     child: child!,
@@ -207,9 +208,8 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                         color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                         fontSize: 12,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        fontFamily: 'Inter',
-                      ),
-                      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+                        ),
+                      backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                         side: BorderSide(
@@ -242,11 +242,11 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   children: [
                     Text(
                       'Comparing: ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.end)}',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey, fontFamily: 'Inter'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey),
                     ),
                     TextButton(
                       onPressed: () => setState(() => _selectedDateRange = null),
-                      child: const Text('Reset Range', style: TextStyle(color: Color(0xFFE53935), fontSize: 12, fontFamily: 'Inter')),
+                      child: const Text('Reset Range', style: TextStyle(color: AppColors.expense, fontSize: 12)),
                     ),
                   ],
                 ),
@@ -269,7 +269,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   children: [
                     _summaryColumn('Total Balance', CurrencyFormatter.format(totalBalance, currency), const Color(0xFF1E88E5), isDark),
                     _summaryColumn('Total Income', CurrencyFormatter.format(totalIncome, currency), const Color(0xFF4CAF50), isDark),
-                    _summaryColumn('Total Expenses', CurrencyFormatter.format(totalExpenses, currency), const Color(0xFFE53935), isDark),
+                    _summaryColumn('Total Expenses', CurrencyFormatter.format(totalExpenses, currency), AppColors.expense, isDark),
                   ],
                 ),
               ),
@@ -302,7 +302,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                                     angle: -0.5,
                                     child: Text(
                                       name.length > 8 ? '${name.substring(0, 8)}..' : name,
-                                      style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
                                     ),
                                   );
                                 }
@@ -326,7 +326,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   children: [
                     _legendDot(const Color(0xFF4CAF50), 'Income', isDark),
                     const SizedBox(width: 16),
-                    _legendDot(const Color(0xFFE53935), 'Expenses', isDark),
+                    _legendDot(AppColors.expense, 'Expenses', isDark),
                   ],
                 ),
               ],
@@ -354,14 +354,14 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(acc.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, fontFamily: 'Inter')),
+                            Text(acc.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: color.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text(acc.type.toUpperCase(), style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color, fontFamily: 'Inter')),
+                              child: Text(acc.type.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
                             ),
                           ],
                         ),
@@ -371,8 +371,8 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                           children: [
                             _metricItem('Balance', CurrencyFormatter.format(acc.balance, currency), isDark),
                             _metricItem('Income', CurrencyFormatter.format(m['income'] as double, currency), isDark, valueColor: const Color(0xFF4CAF50)),
-                            _metricItem('Expenses', CurrencyFormatter.format(m['expenses'] as double, currency), isDark, valueColor: const Color(0xFFE53935)),
-                            _metricItem('Net', CurrencyFormatter.format(net, currency), isDark, valueColor: net >= 0 ? const Color(0xFF4CAF50) : const Color(0xFFE53935)),
+                            _metricItem('Expenses', CurrencyFormatter.format(m['expenses'] as double, currency), isDark, valueColor: AppColors.expense),
+                            _metricItem('Net', CurrencyFormatter.format(net, currency), isDark, valueColor: net >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
                           ],
                         ),
                         if (acc.type == 'Credit Card' && acc.limitAmount != null && acc.limitAmount! > 0) ...[
@@ -384,14 +384,14 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                               minHeight: 6,
                               backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.04),
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                utilization > 0.8 ? const Color(0xFFE53935) : (utilization > 0.5 ? Colors.orange : const Color(0xFF4CAF50)),
+                                utilization > 0.8 ? AppColors.expense : (utilization > 0.5 ? Colors.orange : const Color(0xFF4CAF50)),
                               ),
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             'Credit Utilization: ${(utilization * 100).toStringAsFixed(0)}% of ${CurrencyFormatter.format(acc.limitAmount!, currency)}',
-                            style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38, fontFamily: 'Inter'),
+                            style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38),
                           ),
                         ],
                       ],
@@ -409,9 +409,9 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
   Widget _summaryColumn(String label, String value, Color color, bool isDark) {
     return Column(
       children: [
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38, fontFamily: 'Inter')),
+        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38)),
         const SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color, fontFamily: 'Inter')),
+        Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
       ],
     );
   }
@@ -419,11 +419,11 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
   Widget _metricItem(String label, String value, bool isDark, {Color? valueColor}) {
     return Column(
       children: [
-        Text(label, style: TextStyle(fontSize: 9, color: isDark ? Colors.white38 : Colors.black26, fontFamily: 'Inter')),
+        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
         const SizedBox(height: 2),
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: valueColor ?? (isDark ? Colors.white : Colors.black), fontFamily: 'Inter')),
+          child: Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: valueColor ?? (isDark ? Colors.white : Colors.black))),
         ),
       ],
     );
@@ -434,7 +434,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
       children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38, fontFamily: 'Inter')),
+        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38)),
       ],
     );
   }

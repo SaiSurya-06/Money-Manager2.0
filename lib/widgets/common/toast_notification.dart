@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 
 class ToastNotification {
   static void show(
@@ -10,12 +11,12 @@ class ToastNotification {
     final scaffold = ScaffoldMessenger.of(context);
     
     // Determine background color
-    Color bgColor = const Color(0xFF1E1E2E); // Default dark surface
+    Color bgColor = AppColors.dialogDark; // Default dark surface
     IconData icon = Icons.check_circle_outline;
     Color iconColor = Colors.green;
 
     if (isError) {
-      bgColor = const Color(0xFFE53935); // Brand Red
+      bgColor = AppColors.expense; // Brand Red
       icon = Icons.error_outline;
       iconColor = Colors.white;
     } else if (isWarning) {
@@ -38,8 +39,7 @@ class ToastNotification {
                   color: isError || isWarning ? Colors.white : Colors.white70,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
             ),
           ],

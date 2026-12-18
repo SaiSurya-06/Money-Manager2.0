@@ -6,6 +6,8 @@ import '../../../providers/categories_provider.dart';
 import '../../../core/utils/category_icon_helper.dart';
 import '../../../widgets/common/toast_notification.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/color_swatch_button.dart';
 
 class CategoryForm extends ConsumerStatefulWidget {
   final Category? category;
@@ -154,7 +156,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
+        color: isDark ? AppColors.insetDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
@@ -188,8 +190,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Inter',
-                ),
+                  ),
               ),
               const SizedBox(height: 16),
 
@@ -240,8 +241,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 14,
-                                      fontFamily: 'Inter',
-                                    ),
+                                      ),
                                   ),
                                   const SizedBox(height: 4),
                                   Container(
@@ -254,11 +254,10 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                                       displayType,
                                       style: const TextStyle(
                                         color: Colors.grey,
-                                        fontSize: 9,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                         letterSpacing: 0.5,
-                                        fontFamily: 'Inter',
-                                      ),
+                                        ),
                                     ),
                                   ),
                                 ],
@@ -298,7 +297,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  _buildTypeButton('expense', 'Expense', const Color(0xFFE53935)),
+                  _buildTypeButton('expense', 'Expense', AppColors.expense),
                   const SizedBox(width: 6),
                   _buildTypeButton('income', 'Income', Colors.green),
                   const SizedBox(width: 6),
@@ -325,23 +324,13 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                     final color = Color(int.parse('0xFF$colorHex'));
                     final isSelected = _selectedColor == colorHex;
 
-                    return GestureDetector(
+                    return ColorSwatchButton(
+                      color: color,
+                      label: 'Colour ${index + 1} of ${_colors.length}',
+                      selected: isSelected,
+                      size: 38,
+                      ringColor: isDark ? Colors.white : Colors.black,
                       onTap: () => setState(() => _selectedColor = colorHex),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: isSelected
-                              ? Border.all(color: isDark ? Colors.white : Colors.black, width: 3)
-                              : null,
-                          boxShadow: isSelected
-                              ? [BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 8, spreadRadius: 1)]
-                              : null,
-                        ),
-                      ),
                     );
                   },
                 ),
@@ -386,7 +375,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
               Container(
                 height: 140,
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
+                  color: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
                 ),
@@ -476,7 +465,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                           labelText: 'Parent Category (Optional)',
                           prefixIcon: Icon(Icons.folder_open),
                         ),
-                        dropdownColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                        dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
                         items: [
                           const DropdownMenuItem<int?>(
                             value: null,
@@ -527,8 +516,8 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE53935),
-                    side: const BorderSide(color: Color(0xFFE53935)),
+                    foregroundColor: AppColors.expense,
+                    side: const BorderSide(color: AppColors.expense),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -556,7 +545,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
           decoration: BoxDecoration(
             color: active
                 ? color
-                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
+                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: active
@@ -572,8 +561,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                 color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
                 fontWeight: active ? FontWeight.bold : FontWeight.w500,
                 fontSize: 13,
-                fontFamily: 'Inter',
-              ),
+                ),
             ),
           ),
         ),
