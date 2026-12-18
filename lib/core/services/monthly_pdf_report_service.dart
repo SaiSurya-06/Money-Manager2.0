@@ -160,6 +160,91 @@ class BudgetReportFigures {
   }
 }
 
+/// The figures of the income and expense report, in paise. Totals count top-level rows that
+/// are not internal moves; category figures use split parts instead of a parent that has parts
+/// (the shared ledger rules).
+class IncomeExpenseFigures {
+  const IncomeExpenseFigures({
+    required this.totalIncomeMinor,
+    required this.totalExpenseMinor,
+    required this.incomeCount,
+    required this.expenseCount,
+    required this.incomeByCatMinor,
+    required this.incomeByCatCount,
+    required this.incomeByAccMinor,
+    required this.expenseByCatMinor,
+    required this.expenseByCatCount,
+    required this.topExpenses,
+  });
+
+  final int totalIncomeMinor;
+  final int totalExpenseMinor;
+  final int incomeCount;
+  final int expenseCount;
+  final Map<int, int> incomeByCatMinor;
+  final Map<int, int> incomeByCatCount;
+  final Map<int, int> incomeByAccMinor;
+  final Map<int, int> expenseByCatMinor;
+  final Map<int, int> expenseByCatCount;
+
+  /// The five largest expenses, largest first.
+  final List<Transaction> topExpenses;
+
+  static IncomeExpenseFigures compute(List<Transaction> transactions) {
+    var totalIncomeMinor = 0;
+    var totalExpenseMinor = 0;
+    var incomeCount = 0;
+    var expenseCount = 0;
+    final incomeByCatMinor = <int, int>{};
+    final incomeByCatCount = <int, int>{};
+    final incomeByAccMinor = <int, int>{};
+    final expenseByCatMinor = <int, int>{};
+    final expenseByCatCount = <int, int>{};
+    final expenseTxs = <Transaction>[];
+
+    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+    for (final tx in transactions) {
+      final internal = tx.isInternal;
+      final asTotal = tx.parentId == null && !internal;
+      final asCategory = !splitParents.contains(tx.id) && !internal;
+      if (tx.type == 'income') {
+        if (asTotal) {
+          totalIncomeMinor += tx.amountMinorUnits;
+          incomeCount++;
+          incomeByAccMinor[tx.accountId] = (incomeByAccMinor[tx.accountId] ?? 0) + tx.amountMinorUnits;
+        }
+        if (asCategory) {
+          incomeByCatMinor[tx.categoryId] = (incomeByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
+          incomeByCatCount[tx.categoryId] = (incomeByCatCount[tx.categoryId] ?? 0) + 1;
+        }
+      } else if (tx.type == 'expense') {
+        if (asTotal) {
+          totalExpenseMinor += tx.amountMinorUnits;
+          expenseCount++;
+          expenseTxs.add(tx);
+        }
+        if (asCategory) {
+          expenseByCatMinor[tx.categoryId] = (expenseByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
+          expenseByCatCount[tx.categoryId] = (expenseByCatCount[tx.categoryId] ?? 0) + 1;
+        }
+      }
+    }
+    expenseTxs.sort((a, b) => b.amountMinorUnits.compareTo(a.amountMinorUnits));
+    return IncomeExpenseFigures(
+      totalIncomeMinor: totalIncomeMinor,
+      totalExpenseMinor: totalExpenseMinor,
+      incomeCount: incomeCount,
+      expenseCount: expenseCount,
+      incomeByCatMinor: incomeByCatMinor,
+      incomeByCatCount: incomeByCatCount,
+      incomeByAccMinor: incomeByAccMinor,
+      expenseByCatMinor: expenseByCatMinor,
+      expenseByCatCount: expenseByCatCount,
+      topExpenses: expenseTxs.take(5).toList(),
+    );
+  }
+}
+
 class MonthlyPdfReportService {
   static final MonthlyPdfReportService instance = MonthlyPdfReportService._();
   MonthlyPdfReportService._();
@@ -463,59 +548,23 @@ class MonthlyPdfReportService {
     final catMap = {for (var c in categories) c.id: c.name};
     final accMap = {for (var a in accounts) a.id: a.name};
 
-    // Income & Expense totals (Exact minor arithmetic)
-    int totalIncomeMinor = 0;
-    int totalExpenseMinor = 0;
-    int incomeCount = 0;
-    int expenseCount = 0;
-
-    final Map<int, int> incomeByCatMinor = {};
-    final Map<int, int> incomeByCatCount = {};
-    final Map<int, int> incomeByAccMinor = {};
-
-    final Map<int, int> expenseByCatMinor = {};
-    final Map<int, int> expenseByCatCount = {};
-
-    final List<Transaction> expenseTxs = [];
-
-    // Shared ledger rules: totals use top-level, non-internal rows; category
-    // figures use split parts instead of a parent that has parts.
-    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
-    for (var tx in transactions) {
-      final internal = tx.isInternal;
-      final asTotal = tx.parentId == null && !internal;
-      final asCategory = !splitParents.contains(tx.id) && !internal;
-      if (tx.type == 'income') {
-        if (asTotal) {
-          totalIncomeMinor += tx.amountMinorUnits;
-          incomeCount++;
-          incomeByAccMinor[tx.accountId] = (incomeByAccMinor[tx.accountId] ?? 0) + tx.amountMinorUnits;
-        }
-        if (asCategory) {
-          incomeByCatMinor[tx.categoryId] = (incomeByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
-          incomeByCatCount[tx.categoryId] = (incomeByCatCount[tx.categoryId] ?? 0) + 1;
-        }
-      } else if (tx.type == 'expense') {
-        if (asTotal) {
-          totalExpenseMinor += tx.amountMinorUnits;
-          expenseCount++;
-          expenseTxs.add(tx);
-        }
-        if (asCategory) {
-          expenseByCatMinor[tx.categoryId] = (expenseByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
-          expenseByCatCount[tx.categoryId] = (expenseByCatCount[tx.categoryId] ?? 0) + 1;
-        }
-      }
-    }
+    // Every figure on the page comes from one tested calculation (paise, integer arithmetic).
+    final figures = IncomeExpenseFigures.compute(transactions);
+    final totalIncomeMinor = figures.totalIncomeMinor;
+    final totalExpenseMinor = figures.totalExpenseMinor;
+    final incomeCount = figures.incomeCount;
+    final expenseCount = figures.expenseCount;
+    final incomeByCatMinor = figures.incomeByCatMinor;
+    final incomeByCatCount = figures.incomeByCatCount;
+    final expenseByCatMinor = figures.expenseByCatMinor;
+    final expenseByCatCount = figures.expenseByCatCount;
+    final top5Expenses = figures.topExpenses;
 
     final double totalIncome = totalIncomeMinor / 100.0;
     final double totalExpense = totalExpenseMinor / 100.0;
     final double netSavings = (totalIncomeMinor - totalExpenseMinor) / 100.0;
     final double savingsRate = totalIncome > 0 ? (netSavings / totalIncome) * 100.0 : 0.0;
 
-    // Top 5 Expenses
-    expenseTxs.sort((a, b) => b.amountMinorUnits.compareTo(a.amountMinorUnits));
-    final top5Expenses = expenseTxs.take(5).toList();
 
     pdf.addPage(
       pw.MultiPage(
