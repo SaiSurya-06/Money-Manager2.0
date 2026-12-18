@@ -17,6 +17,9 @@ class BudgetsState {
   final Map<int, double> categoryRollovers; // categoryId -> rolloverAmount
   final String selectedMonth; // 'YYYY-MM'
   final bool isLoading;
+  /// True once [selectedMonth]'s figures have loaded. A reload then keeps them
+  /// on screen instead of replacing the tabs with a spinner (#34).
+  final bool hasData;
   final String? errorMessage;
 
   BudgetsState({
@@ -25,8 +28,12 @@ class BudgetsState {
     this.categoryRollovers = const {},
     required this.selectedMonth,
     this.isLoading = false,
+    this.hasData = false,
     this.errorMessage,
   });
+
+  /// The spinner is for a month with nothing to show yet, never for a reload.
+  bool get showsSpinner => isLoading && !hasData;
 
   BudgetsState copyWith({
     List<Budget>? budgets,
@@ -34,6 +41,7 @@ class BudgetsState {
     Map<int, double>? categoryRollovers,
     String? selectedMonth,
     bool? isLoading,
+    bool? hasData,
     String? errorMessage,
   }) {
     return BudgetsState(
@@ -42,19 +50,26 @@ class BudgetsState {
       categoryRollovers: categoryRollovers ?? this.categoryRollovers,
       selectedMonth: selectedMonth ?? this.selectedMonth,
       isLoading: isLoading ?? this.isLoading,
+      hasData: hasData ?? this.hasData,
       errorMessage: errorMessage,
     );
   }
 }
 
+/// The clock the Money Map reads: the month it opens on and the period of weekly
+/// budgets. Tests replace it.
+final budgetsClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 class BudgetsNotifier extends StateNotifier<BudgetsState> {
   final BudgetDao _budgetDao = BudgetDao();
+  final DateTime Function() _clock;
   int _loadGeneration = 0;
   BudgetsNotifier(Ref ref)
-      : super(BudgetsState(
+      : _clock = ref.read(budgetsClockProvider),
+        super(BudgetsState(
           budgets: [],
           categorySpendings: {},
-          selectedMonth: DateTime.now().toIso8601String().substring(0, 7),
+          selectedMonth: DateHelpers.toMonthString(ref.read(budgetsClockProvider)()),
           isLoading: true,
         )) {
     loadBudgetsForMonth(state.selectedMonth);
@@ -75,10 +90,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
       // Calculate category spendings for this month (default monthly ones)
       final spendings = await _calculateSpendings(month);
       
-      // Override or calculate period-specific spending for budgets
-      for (var b in budgets) {
-        spendings[b.categoryId] = await _calculateSpentForBudget(b, month);
-      }
+      // Weekly and bi-weekly budgets measure their own period; one query each
+      // kind, however many budgets there are (#34).
+      await _applyPeriodSpending(budgets, month, spendings);
 
       final rollovers = await _calculateRollovers(budgets, month);
 
@@ -94,6 +108,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
         categoryRollovers: rollovers,
         selectedMonth: month,
         isLoading: false,
+        hasData: true,
       );
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
@@ -118,7 +133,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
   }
 
   void selectMonth(String month) {
-    _monthChosen = month != DateHelpers.toMonthString(DateTime.now());
+    _monthChosen = month != DateHelpers.toMonthString(_clock());
     loadBudgetsForMonth(month);
   }
 
@@ -151,12 +166,17 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
           recurrence: recurrence,
           groupName: groupName));
 
-  /// Stores several limits for [month] together: all of them, or none.
-  Future<bool> setBudgets(Map<int, int> limitsMinor, {required String month}) =>
+  /// Stores several limits for [month] together: all of them, or none. A
+  /// category in [groups] also keeps that group (Needs, Wants ...).
+  Future<bool> setBudgets(Map<int, int> limitsMinor,
+          {required String month, Map<int, String> groups = const {}}) =>
       _write((txn) async {
         for (final e in limitsMinor.entries) {
           await BudgetDao.upsert(txn,
-              categoryId: e.key, month: month, limitMinor: e.value);
+              categoryId: e.key,
+              month: month,
+              limitMinor: e.value,
+              groupName: groups[e.key]);
         }
       });
 
@@ -219,47 +239,64 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     return spendings;
   }
 
-  Future<double> _calculateSpentForBudget(Budget budget, String selectedMonth) async {
-    final db = await AppDatabase.instance.database;
-    final now = DateTime.now();
-    final currentMonthStr = now.toIso8601String().substring(0, 7);
-    
-    if (selectedMonth == currentMonthStr) {
-      if (budget.recurrence == 'weekly') {
-        final startOfWeek = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
-        final startOfWeekStr = startOfWeek.toIso8601String().substring(0, 10);
-        final result = await db.rawQuery('''
-          SELECT SUM(r.amount_minor) / 100.0 as total
-          FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ?
-        ''', [budget.categoryId, startOfWeekStr]);
-        return (result.first['total'] as num?)?.toDouble() ?? 0.0;
-      } else if (budget.recurrence == 'bi-weekly') {
-        final startOfBiWeekly = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 14));
-        final startOfBiWeeklyStr = startOfBiWeekly.toIso8601String().substring(0, 10);
-        final result = await db.rawQuery('''
-          SELECT SUM(r.amount_minor) / 100.0 as total
-          FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ?
-        ''', [budget.categoryId, startOfBiWeeklyStr]);
-        return (result.first['total'] as num?)?.toDouble() ?? 0.0;
+  /// Days a weekly and a bi-weekly budget span.
+  static const _periodDays = {'weekly': 7, 'bi-weekly': 14};
+
+  /// The spending dates [recurrence] covers on [today] as [from, to) stored
+  /// dates, or null for a monthly budget. Weekly is Monday to Sunday; bi-weekly
+  /// is the 14 days ending today. Both stop at the end of today's period, so
+  /// later-dated entries never count early (#98).
+  static List<String>? periodWindow(String recurrence, DateTime today) {
+    String text(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final day = DateTime(today.year, today.month, today.day);
+    if (recurrence == 'weekly') {
+      final start = DateTime(day.year, day.month, day.day - (day.weekday - 1));
+      return [text(start), text(DateTime(start.year, start.month, start.day + 7))];
+    }
+    if (recurrence == 'bi-weekly') {
+      return [text(DateTime(day.year, day.month, day.day - 13)),
+          text(DateTime(day.year, day.month, day.day + 1))];
+    }
+    return null;
+  }
+
+  /// Replaces the monthly figure of weekly and bi-weekly budgets in [spendings]:
+  /// this week's or fortnight's spending in the current month, the month's
+  /// average per period in any other month.
+  Future<void> _applyPeriodSpending(
+      List<Budget> budgets, String month, Map<int, double> spendings) async {
+    final now = _clock();
+    final isCurrent = month == DateHelpers.toMonthString(now);
+    for (final recurrence in _periodDays.keys) {
+      final ids = [
+        for (final b in budgets)
+          if (b.recurrence == recurrence) b.categoryId,
+      ];
+      if (ids.isEmpty) continue;
+      if (!isCurrent) {
+        // A closed or future month: its total per period (4.33 weeks, 2.16 fortnights).
+        for (final id in ids) {
+          spendings[id] = (spendings[id] ?? 0.0) / (recurrence == 'weekly' ? 4.33 : 2.16);
+        }
+        continue;
+      }
+      final window = periodWindow(recurrence, now)!;
+      final db = await AppDatabase.instance.database;
+      final rows = await db.rawQuery('''
+        SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total
+        FROM ${LedgerRules.categoryRows} r
+        WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id IN (${ids.join(',')})
+          AND r.date >= ? AND r.date < ?
+        GROUP BY r.category_id
+      ''', window);
+      final totals = {
+        for (final row in rows) row['category_id'] as int: (row['total'] as num).toDouble(),
+      };
+      for (final id in ids) {
+        spendings[id] = totals[id] ?? 0.0;
       }
     }
-    
-    // Default/fallback for monthly or historical weekly/bi-weekly (use whole month)
-    final result = await db.rawQuery('''
-      SELECT SUM(r.amount_minor) / 100.0 as total
-      FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
-    ''', [budget.categoryId, ...DateHelpers.monthRange(selectedMonth)]);
-    
-    double totalMonthSpent = (result.first['total'] as num?)?.toDouble() ?? 0.0;
-    if (budget.recurrence == 'weekly') {
-      return totalMonthSpent / 4.33;
-    } else if (budget.recurrence == 'bi-weekly') {
-      return totalMonthSpent / 2.16;
-    }
-    return totalMonthSpent;
   }
 
   Future<Map<int, double>> _calculateRollovers(List<Budget> budgets, String month) async {
@@ -343,6 +380,55 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     return suggestions;
   }
 
+  /// 80 or 100 when an entry took spending across that share of the limit,
+  /// otherwise null. Whole minor units, so no rounding decides an alert.
+  static int? thresholdCrossed({
+    required int previousSpentMinor,
+    required int currentSpentMinor,
+    required int limitMinor,
+  }) {
+    if (limitMinor <= 0) return null;
+    bool reached(int spent, int percent) => spent * 100 >= limitMinor * percent;
+    if (!reached(previousSpentMinor, 100) && reached(currentSpentMinor, 100)) return 100;
+    if (!reached(previousSpentMinor, 80) && reached(currentSpentMinor, 80)) return 80;
+    return null;
+  }
+
+  /// The alert an expense of [txAmount] on [txDate] causes, judged over the
+  /// period the category's budget measures (month, week or fortnight). The
+  /// entry is already stored when this runs.
+  static Future<({int percent, String categoryName})?> budgetAlertFor({
+    required int categoryId,
+    required double txAmount,
+    required DateTime txDate,
+  }) async {
+    final month = DateHelpers.toMonthString(txDate);
+    final budget = await BudgetDao().getBudgetForCategoryAndMonth(categoryId, month);
+    if (budget == null) return null;
+
+    final db = await AppDatabase.instance.database;
+    final window = periodWindow(budget.recurrence, txDate) ?? DateHelpers.monthRange(month);
+    final result = await db.rawQuery('''
+      SELECT SUM(r.amount_minor) AS total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+    ''', [categoryId, ...window]);
+    final currentMinor = (result.first['total'] as num?)?.toInt() ?? 0;
+    final percent = thresholdCrossed(
+      previousSpentMinor: currentMinor - Money.fromMajorUnits(txAmount).minorUnits,
+      currentSpentMinor: currentMinor,
+      limitMinor: budget.limitAmountMinor,
+    );
+    if (percent == null) return null;
+
+    final catResult = await db.query('category',
+        columns: ['name'], where: 'id = ?', whereArgs: [categoryId]);
+    return (
+      percent: percent,
+      categoryName: catResult.isNotEmpty ? catResult.first['name'] as String : 'Category',
+    );
+  }
+
   /// Checks if adding a new transaction triggers a budget threshold alert (80% or 100%).
   /// This fires immediately when a transaction is added.
   static Future<void> checkBudgetThreshold({
@@ -352,49 +438,11 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     required String txType,
   }) async {
     if (txType != 'expense') return; // Only expenses impact budget
-
-    final month = txDate.toIso8601String().substring(0, 7);
-    final budget = await BudgetDao().getBudgetForCategoryAndMonth(categoryId, month);
-    if (budget == null) return;
-
-    final db = await AppDatabase.instance.database;
-    
-    // Calculate total spend in this category *before* adding this transaction
-    final List<Map<String, dynamic>> result = await db.rawQuery('''
-      SELECT SUM(r.amount_minor) / 100.0 as total
-      FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
-    ''', [categoryId, ...DateHelpers.monthRange(month)]);
-
-    final double currentSpend = (result.first['total'] as num?)?.toDouble() ?? 0.0;
-    
-    // We assume the new transaction has already been added to the DB before calling this,
-    // or we are running it immediately after adding.
-    // If it's already added, currentSpend is the *new* spend.
-    // Let's assume currentSpend contains the transaction amount (i.e. it was already inserted)
-    final double previousSpend = currentSpend - txAmount;
-    final double limit = budget.limitAmount;
-
-    final double previousPercent = (previousSpend / limit) * 100;
-    final double currentPercent = (currentSpend / limit) * 100;
-
-    // Get category name
-    final List<Map<String, dynamic>> catResult = await db.query(
-      'category',
-      columns: ['name'],
-      where: 'id = ?',
-      whereArgs: [categoryId],
-    );
-    final categoryName = catResult.isNotEmpty ? catResult.first['name'] as String : 'Category';
-
-    // Fire alert if crossing 80% threshold
-    if (previousPercent < 80.0 && currentPercent >= 80.0 && currentPercent < 100.0) {
-      await NotificationService.instance.showBudgetAlert(categoryName, 80.0);
-    }
-    // Fire alert if crossing 100% threshold
-    else if (previousPercent < 100.0 && currentPercent >= 100.0) {
-      await NotificationService.instance.showBudgetAlert(categoryName, 100.0);
-    }
+    final alert = await budgetAlertFor(
+        categoryId: categoryId, txAmount: txAmount, txDate: txDate);
+    if (alert == null) return;
+    await NotificationService.instance
+        .showBudgetAlert(alert.categoryName, alert.percent.toDouble());
   }
 
   /// Lowers the limits in [newLimitsMinor] (category id -> new limit) in one

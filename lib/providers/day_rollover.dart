@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'analytics_provider.dart';
 import 'budgets_provider.dart';
+import 'money_intelligence_provider.dart';
+import 'planning_state_provider.dart';
 import 'transactions_provider.dart';
 
 /// Reloads the date-based figures when the app returns on a new calendar day (#93):
@@ -23,6 +25,10 @@ class DayRollover {
     _lastDay = today;
     await _ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
     _ref.read(budgetsProvider.notifier).followToday(today);
+    // The plan and the Money Map follow the budgets, so a plan saved now goes to the month on screen (#12).
+    final month = _ref.read(budgetsProvider).selectedMonth;
+    _ref.read(planningStateProvider.notifier).changeMonth(month);
+    _ref.read(moneyIntelligenceProvider.notifier).selectMonth(month);
     _ref.read(analyticsProvider.notifier).refreshAnalytics();
     return true;
   }

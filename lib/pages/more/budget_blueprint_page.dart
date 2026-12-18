@@ -51,7 +51,10 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   double _actualWantsAvg = 0.0;
 
   Map<int, double> _categorySpendAverages = {};
+  /// Group of each spending category: 'needs', 'wants' or 'savings'. It starts
+  /// from the group stored on the user's budgets and the user can change it.
   Map<int, String> _categoryTypes = {};
+  Map<int, String> _categoryNames = {};
 
   final List<String> _strategies = [
     "50/30/20 Rule",
@@ -65,16 +68,22 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   @override
   void initState() {
     super.initState();
-    // Re-trigger calculations when custom values change
-    _customNeedsController.addListener(_onCustomPercentChanged);
-    _customWantsController.addListener(_onCustomPercentChanged);
-    _customSavingsController.addListener(_onCustomPercentChanged);
+    // Every input that feeds the targets recalculates them, so the screen and Apply agree (#68).
+    for (final c in [
+      _incomeController,
+      _fixedExpensesController,
+      _savingsGoalController,
+      _customNeedsController,
+      _customWantsController,
+      _customSavingsController,
+    ]) {
+      c.addListener(_onInputChanged);
+    }
   }
 
-  void _onCustomPercentChanged() {
-    if (_selectedStrategy == "Custom Strategy" && _hasGenerated) {
-      _calculateAllocation();
-    }
+  void _onInputChanged() {
+    // Before Generate there are no targets, but the custom badge must still follow the entry.
+    _hasGenerated ? _recalculate() : setState(() {});
   }
 
   @override
@@ -97,41 +106,35 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
 
   bool get _isCustomValid => _customTotalSum == 100;
 
-  void _calculateAllocation() {
-    final incomeVal = double.tryParse(_incomeController.text) ?? 0.0;
+  /// Whether the inputs describe a blueprint that can be applied.
+  bool get _inputsValid =>
+      _income > 0 &&
+      (double.tryParse(_fixedExpensesController.text) ?? -1) >= 0 &&
+      (double.tryParse(_savingsGoalController.text) ?? -1) >= 0 &&
+      (_selectedStrategy != "Custom Strategy" || _isCustomValid);
 
-    if (_selectedStrategy == "50/30/20 Rule") {
-      _targetNeeds = incomeVal * 0.50;
-      _targetWants = incomeVal * 0.30;
-      _targetSavings = incomeVal * 0.20;
-    } else if (_selectedStrategy == "70/20/10 Rule") {
-      _targetNeeds = incomeVal * 0.70;
-      _targetSavings = incomeVal * 0.20;
-      _targetWants = incomeVal * 0.10;
-    } else if (_selectedStrategy == "Zero-Based Budgeting") {
-      // Zero-Based Budgeting default allocation split: Needs: 60%, Wants: 20%, Savings: 20%
-      _targetNeeds = incomeVal * 0.60;
-      _targetWants = incomeVal * 0.20;
-      _targetSavings = incomeVal * 0.20;
-    } else if (_selectedStrategy == "Envelope Budgeting") {
-      // Needs: 55%, Wants: 25%, Savings: 20%
-      _targetNeeds = incomeVal * 0.55;
-      _targetWants = incomeVal * 0.25;
-      _targetSavings = incomeVal * 0.20;
-    } else if (_selectedStrategy == "60% Solution") {
-      // Living Expenses (Needs): 60%, Savings: 20%, Wants: 10%, Retirement: 10% (Grouped Retirement into Savings)
-      _targetNeeds = incomeVal * 0.60;
-      _targetWants = incomeVal * 0.10;
-      _targetSavings = incomeVal * 0.30;
-    } else if (_selectedStrategy == "Custom Strategy") {
-      final nPct = (double.tryParse(_customNeedsController.text) ?? 0.0) / 100.0;
-      final wPct = (double.tryParse(_customWantsController.text) ?? 0.0) / 100.0;
-      final sPct = (double.tryParse(_customSavingsController.text) ?? 0.0) / 100.0;
-      
-      _targetNeeds = incomeVal * nPct;
-      _targetWants = incomeVal * wPct;
-      _targetSavings = incomeVal * sPct;
-    }
+  /// Recomputes everything shown from the current inputs and classification.
+  void _recalculate() {
+    final targets = blueprintTargets(
+      _selectedStrategy,
+      double.tryParse(_incomeController.text) ?? 0.0,
+      customNeedsPct: double.tryParse(_customNeedsController.text) ?? 0.0,
+      customWantsPct: double.tryParse(_customWantsController.text) ?? 0.0,
+      customSavingsPct: double.tryParse(_customSavingsController.text) ?? 0.0,
+    );
+    double actual(String group) => _categoryTypes.entries
+        .where((e) => e.value == group)
+        .fold(0.0, (sum, e) => sum + (_categorySpendAverages[e.key] ?? 0.0));
+    setState(() {
+      _income = double.tryParse(_incomeController.text) ?? 0.0;
+      _fixedExpenses = double.tryParse(_fixedExpensesController.text) ?? 0.0;
+      _savingsGoal = double.tryParse(_savingsGoalController.text) ?? 0.0;
+      _targetNeeds = targets.needs;
+      _targetWants = targets.wants;
+      _targetSavings = targets.savings;
+      _actualNeedsAvg = actual('needs');
+      _actualWantsAvg = actual('wants');
+    });
   }
 
   Future<void> _generateBlueprint() async {
@@ -146,50 +149,23 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       return;
     }
 
-    setState(() {
-      _income = double.parse(_incomeController.text);
-      _fixedExpenses = double.parse(_fixedExpensesController.text);
-      _savingsGoal = double.parse(_savingsGoalController.text);
-    });
-
-    _calculateAllocation();
-
     // 2. Fetch Category data and historical spending from Database
     final db = await AppDatabase.instance.database;
 
     // Only categories a spending budget makes sense for (NEW-001).
     final List<Map<String, dynamic>> cats = await db.query('category',
         where: "type IN ('expense', 'both') AND is_system = 0 AND is_archived = 0 AND name != 'Total Budget'");
-    final catTypes = <int, String>{};
-    for (var c in cats) {
-      final nameLower = (c['name'] as String).toLowerCase();
-      const needs = {'rent', 'utilities', 'health', 'transport'};
-      catTypes[c['id'] as int] = needs.contains(nameLower) ? 'needs' : 'wants';
-    }
-
+    final stored = await blueprintStoredGroups(db);
     final catAverages = await blueprintMonthlyAverages(db, DateTime.now());
-
-    // Sum actual average Needs and Wants
-    double actualNeeds = 0.0;
-    double actualWants = 0.0;
-
-    for (var catId in catTypes.keys) {
-      final avg = catAverages[catId] ?? 0.0;
-      final type = catTypes[catId] ?? 'wants';
-      if (type == 'needs') {
-        actualNeeds += avg;
-      } else {
-        actualWants += avg;
-      }
-    }
+    if (!mounted) return;
 
     setState(() {
-      _actualNeedsAvg = actualNeeds;
-      _actualWantsAvg = actualWants;
+      _categoryNames = {for (final c in cats) c['id'] as int: c['name'] as String};
+      _categoryTypes = blueprintGroups(_categoryNames.keys, stored);
       _categorySpendAverages = catAverages;
-      _categoryTypes = catTypes;
       _hasGenerated = true;
     });
+    _recalculate();
   }
 
   Future<void> _applyBudgets() async {
@@ -212,12 +188,12 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !_inputsValid) return;
 
     final currentMonth = DateTime.now().toIso8601String().substring(0, 7);
     final budgetsNotifier = ref.read(budgetsProvider.notifier);
 
-    // Heuristically distribute Needs and Wants budgets
+    // Needs and Wants budgets follow the groups shown on screen.
     final needsCatIds = _categoryTypes.entries
         .where((e) => e.value == 'needs')
         .map((e) => e.key)
@@ -240,7 +216,10 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ));
       return;
     }
-    final saved = await budgetsNotifier.setBudgets(limits, month: currentMonth);
+    final saved = await budgetsNotifier.setBudgets(limits, month: currentMonth, groups: {
+      for (final id in needsCatIds) id: 'Needs',
+      for (final id in wantsCatIds) id: 'Wants',
+    });
     messenger.showSnackBar(SnackBar(
       content: Text(saved
           ? 'Blueprint applied: ${limits.length} budgets saved for $currentMonth.'
@@ -429,7 +408,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                       ],
                     ),
                     child: ElevatedButton.icon(
-                      onPressed: _applyBudgets,
+                      onPressed: _inputsValid ? _applyBudgets : null,
                       icon: const Icon(Icons.check_circle_outline, color: Colors.white),
                       label: const Text(
                         "Apply Blueprint to Budgets",
@@ -560,6 +539,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                       setState(() {
                         _selectedStrategy = val;
                       });
+                      if (_hasGenerated) _recalculate();
                     }
                   },
                 ),
@@ -663,26 +643,29 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     );
   }
 
+  String _percentOfIncome(double amount) =>
+      _income > 0 ? (amount / _income * 100).toStringAsFixed(0) : '0';
+
   Widget _buildVisualSummaryCard(bool isDark) {
     final sections = [
       PieChartSectionData(
         value: _targetNeeds,
         color: Colors.blueAccent,
-        title: 'Needs\n${((_targetNeeds / _income) * 100).toStringAsFixed(0)}%',
+        title: 'Needs\n${_percentOfIncome(_targetNeeds)}%',
         radius: 65,
         titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
       ),
       PieChartSectionData(
         value: _targetWants,
         color: Colors.orangeAccent,
-        title: 'Wants\n${((_targetWants / _income) * 100).toStringAsFixed(0)}%',
+        title: 'Wants\n${_percentOfIncome(_targetWants)}%',
         radius: 65,
         titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
       ),
       PieChartSectionData(
         value: _targetSavings,
         color: Colors.greenAccent,
-        title: 'Savings\n${((_targetSavings / _income) * 100).toStringAsFixed(0)}%',
+        title: 'Savings\n${_percentOfIncome(_targetSavings)}%',
         radius: 65,
         titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
       ),
@@ -735,7 +718,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           target: _targetNeeds,
           actual: _actualNeedsAvg,
           color: Colors.blueAccent,
-          subtitle: "Rent, Utilities, Transport, Health",
+          subtitle: "Categories you classify as Needs",
           currencySymbol: currencySymbol,
         ),
         const SizedBox(height: 12),
@@ -744,9 +727,11 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           target: _targetWants,
           actual: _actualWantsAvg,
           color: Colors.orangeAccent,
-          subtitle: "Food, Entertainment, Shopping",
+          subtitle: "Categories you classify as Wants",
           currencySymbol: currencySymbol,
         ),
+        const SizedBox(height: 12),
+        _buildClassificationCard(),
         const SizedBox(height: 12),
         _buildBlueprintCard(
           title: "Savings & Goals",
@@ -758,6 +743,51 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           hideActual: true,
         ),
       ],
+    );
+  }
+
+  /// Lets the user decide which spending counts as Needs or Wants (#67).
+  Widget _buildClassificationCard() {
+    final ids = _categoryTypes.keys
+        .where((id) => (_categorySpendAverages[id] ?? 0) > 0)
+        .toList()
+      ..sort((a, b) => (_categoryNames[a] ?? '').toLowerCase().compareTo((_categoryNames[b] ?? '').toLowerCase()));
+    if (ids.isEmpty) return const SizedBox.shrink();
+    return GlassmorphismCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            "CLASSIFY YOUR CATEGORIES",
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1.0),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            "Needs and Wants follow this choice. It is saved with the budgets you apply.",
+            style: TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+          for (final id in ids) ...[
+            const SizedBox(height: 12),
+            Text(_categoryNames[id] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            SegmentedButton<String>(
+              key: ValueKey('blueprint-group-$id'),
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: const [
+                ButtonSegment(value: 'needs', label: Text('Needs')),
+                ButtonSegment(value: 'wants', label: Text('Wants')),
+                ButtonSegment(value: 'savings', label: Text('Savings')),
+              ],
+              selected: {_categoryTypes[id] ?? 'wants'},
+              onSelectionChanged: (value) {
+                _categoryTypes[id] = value.first;
+                _recalculate();
+              },
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1007,3 +1037,53 @@ Map<int, int> blueprintLimitsMinor(
   }
   return limits;
 }
+
+/// Needs, Wants and Savings targets of [strategy] on [income]. The shares of a
+/// named strategy are fixed; "Custom Strategy" uses the percentages entered.
+({double needs, double wants, double savings}) blueprintTargets(
+  String strategy,
+  double income, {
+  double customNeedsPct = 0,
+  double customWantsPct = 0,
+  double customSavingsPct = 0,
+}) {
+  final shares = switch (strategy) {
+    "50/30/20 Rule" => (50.0, 30.0, 20.0),
+    "70/20/10 Rule" => (70.0, 10.0, 20.0),
+    "Zero-Based Budgeting" => (60.0, 20.0, 20.0),
+    "Envelope Budgeting" => (55.0, 25.0, 20.0),
+    "60% Solution" => (60.0, 10.0, 30.0),
+    "Custom Strategy" => (customNeedsPct, customWantsPct, customSavingsPct),
+    _ => (0.0, 0.0, 0.0),
+  };
+  return (
+    needs: income * shares.$1 / 100,
+    wants: income * shares.$2 / 100,
+    savings: income * shares.$3 / 100,
+  );
+}
+
+/// The group each budget row last stored for a category (latest month wins).
+Future<Map<int, String>> blueprintStoredGroups(DatabaseExecutor db) async {
+  final rows = await db.query('budget',
+      columns: ['category_id', 'group_name'],
+      where: 'group_name IS NOT NULL',
+      orderBy: 'month DESC, id DESC');
+  final groups = <int, String>{};
+  for (final row in rows) {
+    groups.putIfAbsent(row['category_id'] as int, () => row['group_name'] as String);
+  }
+  return groups;
+}
+
+/// 'needs', 'wants' or 'savings' for each of [categoryIds], from the group the
+/// user stored on their budgets. A category with no stored group is a Want;
+/// no category name decides anything.
+Map<int, String> blueprintGroups(Iterable<int> categoryIds, Map<int, String> stored) => {
+      for (final id in categoryIds)
+        id: switch (stored[id]) {
+          'Needs' => 'needs',
+          'Savings' || 'Investments' => 'savings',
+          _ => 'wants',
+        },
+    };

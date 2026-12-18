@@ -9,6 +9,9 @@ import 'financial_snapshot.dart';
 import 'package:flutter/foundation.dart';
 
 class FinancialSnapshotBuilder {
+  FinancialSnapshotBuilder({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
   final TransactionDao _transactionDao = TransactionDao();
   final CategoryDao _categoryDao = CategoryDao();
   final BudgetDao _budgetDao = BudgetDao();
@@ -16,7 +19,20 @@ class FinancialSnapshotBuilder {
   final DebtLoanDao _debtLoanDao = DebtLoanDao();
   final AccountDao _accountDao = AccountDao();
 
+  /// The day [month] is analysed as of: today for the current month, the last
+  /// day for a month that is over and the first day for one that has not begun,
+  /// so burn rates never divide a closed month by today's day number (#2).
+  static DateTime analysisDate(String month, DateTime now) {
+    final parts = month.split('-');
+    final year = int.parse(parts[0]), monthNumber = int.parse(parts[1]);
+    final key = year * 12 + monthNumber;
+    final nowKey = now.year * 12 + now.month;
+    if (key == nowKey) return now;
+    return key < nowKey ? DateTime(year, monthNumber + 1, 0) : DateTime(year, monthNumber);
+  }
+
   Future<FinancialSnapshot> build(String month) async {
+    final now = _clock();
     final transactions = await _transactionDao.getAllTransactions();
     final categories = await _categoryDao.getAllCategories();
     final budgets = await _budgetDao.getBudgetsForMonth(month);
@@ -47,7 +63,8 @@ class FinancialSnapshotBuilder {
       debts: debts,
       accounts: accounts,
       selectedMonth: month,
-      selectedDate: DateTime.now(),
+      selectedDate: analysisDate(month, now),
+      isClosedMonth: analysisDate(month, now).isBefore(DateTime(now.year, now.month)),
       estimatedIncome: estimatedIncome,
     );
   }

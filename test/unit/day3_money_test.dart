@@ -326,7 +326,8 @@ void main() {
       expect(await userCategories(), categoriesBefore);
       final state = container.read(planningStateProvider);
       expect(state.categoryBudgets, {'Food': 8000.0, 'Pet care': 1500.0});
-      expect(state.errorMessage, isNotNull);
+      expect(state.saveError, isNotNull, reason: 'shown beside the entries');
+      expect(state.errorMessage, isNull, reason: 'the screen stays mounted (#29)');
 
       await db.execute('DROP TRIGGER fail_budget');
       expect(await notifier.commitPlanToDatabase(), isTrue);

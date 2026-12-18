@@ -6,7 +6,6 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../widgets/common/toast_notification.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../providers/categories_provider.dart';
-import '../../../models/category.dart';
 
 class PlanningWizard extends ConsumerStatefulWidget {
   final VoidCallback onCompleted;
@@ -49,13 +48,15 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
 
     // 1. Add categories from DB (Categories module)
     for (var cat in dbCategories) {
-      if (cat.type == 'income' || cat.type == 'person' || cat.isSystem) continue;
-      if (_deletedCategories.contains(cat.name.toLowerCase())) continue;
-      final group = state.customCategoryGroups[cat.name] ?? _classifyCategory(cat.name);
-      if (group == 'Needs') allNeeds.add(cat.name);
-      if (group == 'Wants') allWants.add(cat.name);
-      if (group == 'Savings') allSavings.add(cat.name);
-      if (group == 'Investments') allInvestments.add(cat.name);
+      if (!isPlannableCategory(cat)) continue;
+      // A rename chosen here shows at once; the category changes on save (#33).
+      final name = state.pendingRenames[cat.id] ?? cat.name;
+      if (_deletedCategories.contains(name.toLowerCase())) continue;
+      final group = state.customCategoryGroups[name] ?? _classifyCategory(name);
+      if (group == 'Needs') allNeeds.add(name);
+      if (group == 'Wants') allWants.add(name);
+      if (group == 'Savings') allSavings.add(name);
+      if (group == 'Investments') allInvestments.add(name);
     }
 
     // 2. Add categories from state.categoryBudgets (active/historical planning budgets)
@@ -361,7 +362,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         const SizedBox(height: 20),
         
         Text(
-          'Total Allocated: ${totalPercent.toStringAsFixed(0)}% / 100%',
+          'Total Allocated: ${totalPercent % 1 == 0 ? totalPercent.toStringAsFixed(0) : totalPercent.toStringAsFixed(2)}% / 100%',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
@@ -478,9 +479,8 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                       onChanged: (text) {
                         final enteredAmt = double.tryParse(text) ?? 0.0;
                         if (totalIncome > 0) {
-                          final calculatedPct = ((enteredAmt / totalIncome) * 100.0).clamp(0.0, 100.0);
-                          final roundedPct = (calculatedPct * 100).round() / 100.0;
-                          onChanged(roundedPct);
+                          // Kept exact: rounding each share to hundredths made amounts that add up to the income fail the 100% check (#30).
+                          onChanged(((enteredAmt / totalIncome) * 100.0).clamp(0.0, 100.0));
                         }
                       },
                     ),
@@ -790,29 +790,25 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   return;
                 }
 
-                // 1. Rename in database if it exists
-                final dbCategories = ref.read(categoriesProvider).categories;
-                final existingCat = dbCategories.firstWhere(
-                  (c) => c.name.toLowerCase() == oldName.toLowerCase(),
-                  orElse: () => const Category(id: -99, name: '', icon: '', color: '', isDefault: false),
-                );
-
-                if (existingCat.id != -99) {
-                  final updatedCat = existingCat.copyWith(name: newName);
-                  final success = await ref.read(categoriesProvider.notifier).updateCategory(updatedCat);
-                  if (!success) {
-                    if (mounted && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to rename category in database.'), backgroundColor: Colors.redAccent),
-                      );
-                    }
-                    if (!context.mounted) return;
-                    Navigator.pop(context);
-                    return;
-                  }
+                // Staged: the category is renamed when the plan is saved (#33).
+                final taken = {
+                  ...ref
+                      .read(categoriesProvider)
+                      .categories
+                      .where((c) => c.name.toLowerCase() != oldName.toLowerCase())
+                      .map((c) => c.name.toLowerCase()),
+                  ...state.categoryBudgets.keys
+                      .where((name) => name != oldName)
+                      .map((name) => name.toLowerCase()),
+                };
+                if (taken.contains(newName.toLowerCase())) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('A category called "$newName" already exists.'), backgroundColor: Colors.redAccent),
+                  );
+                  return;
                 }
 
-                // 2. Rename locally in _groupCategories list
+                // Rename locally in _groupCategories list
                 setState(() {
                   final list = _groupCategories[groupKey];
                   if (list != null) {
@@ -823,7 +819,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   }
                 });
 
-                // 3. Rename in notifier and update controller
+                // Rename in notifier and update controller
                 notifier.renameCategoryBudget(oldName, newName);
                 final controller = _categoryControllers.remove(oldName);
                 if (controller != null) {
@@ -977,6 +973,21 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
         ),
         const SizedBox(height: 24),
 
+        if (state.saveError != null) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(state.saveError!,
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+
         if (leftOver > 0) ...[
           Container(
             padding: const EdgeInsets.all(16),
@@ -1021,7 +1032,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
   Widget _buildNavigationButtons(PlanningState state, PlanningStateNotifier notifier) {
     final totalIncome = state.salary + state.otherIncome;
 
-    bool canProceed = true;
+    bool canProceed = !state.isSaving;
     if (state.currentStep == 0 && totalIncome <= 0.0) {
       canProceed = false;
     } else if (state.currentStep == 2 && !state.splitIsComplete) {

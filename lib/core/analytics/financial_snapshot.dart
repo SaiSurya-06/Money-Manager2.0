@@ -14,6 +14,8 @@ class FinancialSnapshot {
   final List<Account> accounts;
   final String selectedMonth; // e.g. '2026-07'
   final DateTime selectedDate;
+  /// True when [selectedMonth] is over: figures are final, so nothing is forecast.
+  final bool isClosedMonth;
   final double estimatedIncome;
 
   const FinancialSnapshot({
@@ -25,6 +27,7 @@ class FinancialSnapshot {
     required this.accounts,
     required this.selectedMonth,
     required this.selectedDate,
+    this.isClosedMonth = false,
     this.estimatedIncome = 0.0,
   });
 
@@ -35,7 +38,7 @@ class FinancialSnapshot {
     final double goalSum = goals.fold(0.0, (sum, g) => sum + g.currentAmount + (g.id ?? 0));
     final double debtSum = debts.fold(0.0, (sum, d) => sum + d.balance + (d.id ?? 0));
     final double accSum = accounts.fold(0.0, (sum, a) => sum + a.balance + (a.id ?? 0));
-    return '${selectedMonth}_${transactions.length}_${txSum.toStringAsFixed(2)}_${budgetSum.toStringAsFixed(2)}_${goalSum.toStringAsFixed(2)}_${debtSum.toStringAsFixed(2)}_${accSum.toStringAsFixed(2)}';
+    return '${selectedMonth}_d${selectedDate.day}${isClosedMonth ? 'c' : ''}_${transactions.length}_${txSum.toStringAsFixed(2)}_${budgetSum.toStringAsFixed(2)}_${goalSum.toStringAsFixed(2)}_${debtSum.toStringAsFixed(2)}_${accSum.toStringAsFixed(2)}';
   }
 
   Map<String, dynamic> toJson() => {

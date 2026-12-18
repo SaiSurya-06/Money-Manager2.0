@@ -38,7 +38,8 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : Colors.black87;
 
-    if (budgetsState.isLoading || categoriesState.isLoading) {
+    if (budgetsState.showsSpinner ||
+        (categoriesState.isLoading && categoriesState.categories.isEmpty)) {
       return const Center(child: CircularProgressIndicator(color: Colors.blueAccent));
     }
 

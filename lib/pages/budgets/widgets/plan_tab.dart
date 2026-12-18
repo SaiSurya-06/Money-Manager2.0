@@ -65,9 +65,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                       TextButton.icon(
                         icon: const Icon(Icons.edit, size: 16),
                         label: const Text('Reset Plan'),
-                        onPressed: () {
-                          notifier.resetPlan();
-                        },
+                        onPressed: () => _confirmReset(context, state, notifier),
                       ),
                     ],
                   ),
@@ -89,7 +87,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
           Text('Core Splits', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
           const SizedBox(height: 4),
           Text(
-            'Sum: ${totalPct.toStringAsFixed(0)}% (Must be 100% to save changes)',
+            'Sum: ${totalPct % 1 == 0 ? totalPct.toStringAsFixed(0) : totalPct.toStringAsFixed(2)}% (Must be 100% to save changes)',
             style: TextStyle(fontSize: 13, color: state.splitIsComplete ? Colors.green : Colors.redAccent),
           ),
           const SizedBox(height: 12),
@@ -118,8 +116,22 @@ class _PlanTabState extends ConsumerState<PlanTab> {
           
           const SizedBox(height: 24),
 
+          if (state.saveError != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(state.saveError!,
+                      style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           ElevatedButton.icon(
-            onPressed: state.splitIsComplete
+            onPressed: state.splitIsComplete && !state.isSaving
                 ? () async {
                     final messenger = ScaffoldMessenger.of(context);
                     final saved = await notifier.commitPlanToDatabase();
@@ -175,22 +187,29 @@ class _PlanTabState extends ConsumerState<PlanTab> {
       'Mutual Funds', 'Stocks',                                    // Investments
     ];
 
-    final dbCategories = ref.watch(categoriesProvider).selectableCategories;
-    final dbCategoryNames = dbCategories.map((c) => c.name.toLowerCase()).toSet();
+    final dbCategories = ref
+        .watch(categoriesProvider)
+        .selectableCategories
+        .where(isPlannableCategory)
+        .toList();
+    // A rename staged here shows at once; the category itself changes on save (#33).
+    String shownName(Category c) => state.pendingRenames[c.id] ?? c.name;
+    // Stored and staged names both count, so a renamed category is not offered again under its old name.
+    final dbCategoryNames = {
+      for (final c in dbCategories) ...[shownName(c).toLowerCase(), c.name.toLowerCase()],
+    };
 
     // Compile category representation list
     final List<_CategoryItem> items = [];
 
-    // 1. Add DB categories that are not income
+    // 1. Add the user's spending categories
     for (var cat in dbCategories) {
-      if (cat.type != 'income') {
-        items.add(_CategoryItem(
-          id: cat.id,
-          name: cat.name,
-          isDefault: cat.isDefault,
-          category: cat,
-        ));
-      }
+      items.add(_CategoryItem(
+        id: cat.id,
+        name: shownName(cat),
+        isDefault: cat.isDefault,
+        category: cat,
+      ));
     }
 
     // 2. Add default categories if they aren't in the database categories list yet AND not locally deleted
@@ -304,6 +323,37 @@ class _PlanTabState extends ConsumerState<PlanTab> {
     );
   }
 
+  Future<void> _confirmReset(
+      BuildContext context, PlanningState state, PlanningStateNotifier notifier) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset this month\'s plan?'),
+        content: const Text(
+            'This removes the plan and every category budget for this month so you can start again. Your transactions and categories are not changed.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reset Plan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (!await notifier.resetPlanForMonth()) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('The plan could not be reset. Nothing was changed.'),
+        backgroundColor: Colors.redAccent,
+      ));
+    }
+  }
+
   void _showRenameCategoryDialog(BuildContext context, _CategoryItem item, PlanningState state, PlanningStateNotifier notifier) {
     final textController = TextEditingController(text: item.name);
     showDialog(
@@ -329,23 +379,24 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                   return;
                 }
 
-                // 1. Rename in database if it has ID
-                if (item.id != null && item.category != null) {
-                  final updatedCat = item.category!.copyWith(name: newName);
-                  final success = await ref.read(categoriesProvider.notifier).updateCategory(updatedCat);
-                  if (!success) {
-                    if (mounted && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to rename category in database.'), backgroundColor: Colors.redAccent),
-                      );
-                    }
-                    if (!context.mounted) return;
-                    Navigator.pop(context);
-                    return;
-                  }
+                final taken = {
+                  ...ref
+                      .read(categoriesProvider)
+                      .categories
+                      .where((c) => c.id != item.id)
+                      .map((c) => c.name.toLowerCase()),
+                  ...state.categoryBudgets.keys
+                      .where((name) => name != item.name)
+                      .map((name) => name.toLowerCase()),
+                };
+                if (taken.contains(newName.toLowerCase())) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('A category called "$newName" already exists.'), backgroundColor: Colors.redAccent),
+                  );
+                  return;
                 }
 
-                // 2. Rename key in state.categoryBudgets and update controller mapping
+                // Staged: the category is renamed when the plan is saved (#33).
                 notifier.renameCategoryBudget(item.name, newName);
                 final controller = _controllers.remove(item.name);
                 if (controller != null) {
@@ -452,28 +503,18 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                       return;
                     }
 
-                    // 1. Insert Category into Database dynamically
-                    final newCat = Category(
-                      name: name,
-                      icon: 'account_balance_wallet',
-                      color: '607D8B',
-                      isDefault: false,
-                      type: 'expense',
-                    );
-
-                    final catId = await ref.read(categoriesProvider.notifier).addCategory(newCat);
-                    if (catId == null) {
-                      if (mounted && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Failed to add category to database.'), backgroundColor: Colors.redAccent),
-                        );
-                      }
-                      if (!context.mounted) return;
-                      Navigator.pop(context);
+                    final exists = {
+                      ...ref.read(categoriesProvider).categories.map((c) => c.name.toLowerCase()),
+                      ...state.categoryBudgets.keys.map((n) => n.toLowerCase()),
+                    }.contains(name.toLowerCase());
+                    if (exists) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('A category called "$name" already exists.'), backgroundColor: Colors.redAccent),
+                      );
                       return;
                     }
 
-                    // 2. Add to local controllers and notifier budget state
+                    // Staged: the category is created when the plan is saved (#33).
                     notifier.updateCategoryBudget(name, 0.0);
                     notifier.setCustomCategoryGroup(name, selectedGroup);
                     _controllers[name] = TextEditingController(text: '');

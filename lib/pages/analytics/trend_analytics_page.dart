@@ -361,9 +361,10 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final bool isLoading = analyticsState.isLoading || 
-                           transactionsState.isLoading || 
-                           goalsState.isLoading;
+    // A reload keeps the figures and the scroll position; only a first load waits (#34).
+    final bool isLoading = (analyticsState.isLoading && !analyticsState.hasData) ||
+        (transactionsState.isLoading && transactionsState.transactions.isEmpty) ||
+        (goalsState.isLoading && goalsState.goals.isEmpty);
 
     if (isLoading) {
       return Scaffold(

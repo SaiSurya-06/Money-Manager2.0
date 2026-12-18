@@ -104,7 +104,7 @@ void main() {
 
     expect(find.text('Export Monthly Budget Report'), findsNothing);
     expect(find.textContaining('Failed to export CSV'), findsOneWidget);
-    expect(find.textContaining('storage is offline'), findsOneWidget);
+    expect(find.textContaining('storage is offline'), findsNothing, reason: 'the detail goes to the log');
     expect(tester.takeException(), isNull);
   });
 

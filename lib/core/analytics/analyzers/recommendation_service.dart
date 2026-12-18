@@ -33,7 +33,8 @@ class RecommendationService implements Capability<List<FinancialInsight>> {
     final forecast = context.forecast;
     final double limits = context.totalBudgetLimits ?? 0.0;
 
-    if (velocity != null && forecast != null) {
+    // A closed month has no month end left to warn about (#2).
+    if (velocity != null && forecast != null && !context.snapshot.isClosedMonth) {
       if (velocity.isAheadOfPace && limits > 0) {
         final double projectedOver = forecast.predictedMonthEndSpend.value - limits;
         if (projectedOver > 0) {
