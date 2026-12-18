@@ -1,6 +1,6 @@
 # Money Manager - Offline-First Financial Android App
 
-A fully featured, offline-first personal finance management application built using Flutter. Your data is stored in a local SQLite database on the device, and the app works without an internet connection. Google Drive backup and partner sync are optional features that use the network only when you turn them on. There is no analytics or advertising. See [PRIVACY.md](PRIVACY.md). Android is the only supported platform.
+A fully featured, offline-first personal finance management application built using Flutter. Your data is stored in a local SQLite database on the device, and the app works without an internet connection. Google Drive backup and partner sync are optional features that use the network only when you turn them on. There is no analytics or advertising. See [PRIVACY.md](PRIVACY.md). Android is the only supported platform: the `web` and `windows` folders are unmodified Flutter templates that are not built, tested or supported.
 
 ---
 
@@ -69,7 +69,7 @@ Other tables include `savings_goal`, `debt_loan`, `filter_preset`, `transaction_
 
 ## Build & Run Instructions
 
-Ensure your local Android development environment is configured. You need the Android SDK platform 34 and OpenJDK 17 installed.
+Ensure your local Android development environment is configured. You need the Android SDK platform 35 and OpenJDK 17 installed.
 
 The Android application ID is `com.saisurya.moneymanager` (debug builds add `.debug`, internal builds add `.internal`). Earlier public builds used `com.example.money_manager` and cannot be upgraded in place: use Backup in the old app, install the new app, then use Restore and set your PIN again.
 
