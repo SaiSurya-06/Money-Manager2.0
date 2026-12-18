@@ -208,7 +208,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get --enforce-lockfile
-      - run: flutter test --no-pub --tags perf --reporter expanded test/perf
+      - name: Run the 50,000-row ledger thresholds
+        shell: bash
+        run: |
+          status=0
+          flutter test --no-pub --tags perf --reporter expanded test/perf 2>&1 | tee "$RUNNER_TEMP/perf.log" || status=$?
+          grep '^PERF ' "$RUNNER_TEMP/perf.log" | while read -r line; do echo "::notice title=Ledger timings::$line"; done
+          exit $status
 
   windows-paths:
     name: Path-sensitive tests on Windows
