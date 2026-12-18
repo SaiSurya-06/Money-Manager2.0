@@ -40,19 +40,26 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
 
   void _loadCompare() {
     final now = DateTime.now();
-    _compareFuture = AppDatabase.instance.database.then((db) => AdvancedAnalyticsQueries.periodComparison(
-        db, DateFormat('yyyy-MM').format(now), DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1))));
+    _compareFuture = _started(AppDatabase.instance.database.then((db) => AdvancedAnalyticsQueries.periodComparison(
+        db, DateFormat('yyyy-MM').format(now), DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1)))));
   }
 
   void _loadYoY() {
     final now = DateTime.now();
-    _yoyFuture = AppDatabase.instance.database
-        .then((db) => AdvancedAnalyticsQueries.yearOnYear(db, now.year, _selectedYoYMonth));
+    _yoyFuture = _started(AppDatabase.instance.database
+        .then((db) => AdvancedAnalyticsQueries.yearOnYear(db, now.year, _selectedYoYMonth)));
   }
 
   void _loadTimeline() {
-    _timelineFuture = AppDatabase.instance.database
-        .then((db) => AdvancedAnalyticsQueries.categoryTimeline(db, DateTime.now()));
+    _timelineFuture = _started(AppDatabase.instance.database
+        .then((db) => AdvancedAnalyticsQueries.categoryTimeline(db, DateTime.now())));
+  }
+
+  /// A tab that is not on screen yet has no listener; its failure is shown when it opens,
+  /// so it is not also reported as an unhandled error.
+  Future<T> _started<T>(Future<T> future) {
+    future.ignore();
+    return future;
   }
 
   Widget _loadError(String what) => Center(
