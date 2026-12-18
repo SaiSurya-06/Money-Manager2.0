@@ -60,6 +60,10 @@ void main() {
   });
 
   testWidgets('#96 the ledger lays out at 1.5 times text size', (tester) async {
+    final reported = <String>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = (d) => reported.add(d.toDiagnosticsNode().toStringDeep().split('\n').where((l) => l.contains('creator') || l.contains('overflowed') || l.contains('←')).join(' | '));
+    addTearDown(() => FlutterError.onError = previous);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -82,12 +86,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('UAT_Row'), findsOneWidget);
-    final problems = <String>[];
-    Object? error;
-    while ((error = tester.takeException()) != null) {
-      problems.add(error.toString().split('\n').take(40).join(' | '));
-    }
-    expect(problems, isEmpty, reason: 'no overflow at large text');
+    expect(reported, isEmpty, reason: 'no overflow at large text');
   });
 
   testWidgets('#119 reduced motion removes the entrance animation', (tester) async {
