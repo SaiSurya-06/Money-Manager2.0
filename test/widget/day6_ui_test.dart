@@ -62,7 +62,7 @@ void main() {
   testWidgets('#96 the ledger lays out at 1.5 times text size', (tester) async {
     final reported = <String>[];
     final previous = FlutterError.onError;
-    FlutterError.onError = (d) => reported.add(d.toDiagnosticsNode().toStringDeep().split('\n').where((l) => l.contains('creator') || l.contains('overflowed') || l.contains('←')).join(' | '));
+    FlutterError.onError = (d) => reported.add(d.toDiagnosticsNode().toStringDeep().split('\n').where((l) => l.contains('creator') || l.contains('← ')).take(2).join(' ').replaceAll(RegExp(r'\s+'), ' '));
     addTearDown(() => FlutterError.onError = previous);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 900);
