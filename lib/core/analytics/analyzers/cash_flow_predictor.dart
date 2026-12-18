@@ -55,14 +55,19 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
     final int remainingDays = totalDays - today;
     if (remainingDays <= 0) return projection;
 
-    final double dailyFixedOutflow = upcomingBillsSum / remainingDays;
+    // Unspent budget is a cap on the rest of the month's spending, which the daily pace
+    // already estimates; the larger of the two is used, never both added (Audit v2 #93).
+    final double expectedRemaining = (dailyBurn * remainingDays) > upcomingBillsSum
+        ? dailyBurn * remainingDays
+        : upcomingBillsSum;
+    final double dailyOutflow = expectedRemaining / remainingDays;
 
     for (int day = today + 1; day <= totalDays; day++) {
       final date = DateTime(now.year, now.month, day);
       final dateKey = DateFormat('yyyy-MM-dd').format(date);
       
-      // Subtract expected daily discretionary spend and fixed outflow amortized
-      runningBalance -= (dailyBurn + dailyFixedOutflow);
+      // Subtract the expected daily outflow
+      runningBalance -= dailyOutflow;
       projection[dateKey] = runningBalance;
     }
 

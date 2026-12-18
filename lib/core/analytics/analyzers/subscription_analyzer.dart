@@ -1,5 +1,6 @@
 import '../../utils/currency_formatter.dart';
 import '../capability.dart';
+import '../../finance/ledger_rules.dart';
 
 class SubscriptionItem {
   final String title;
@@ -79,21 +80,21 @@ class SubscriptionAnalyzer implements Capability<SubscriptionAnalysis> {
     double totalSpend = 0.0;
 
     // Filter transactions for this month
-    final thisMonthTxs = snapshot.transactions.where((tx) {
+    final thisMonthTxs = LedgerRules.totalTransactions(snapshot.transactions).where((tx) {
       final txMonth = tx.date.toIso8601String().substring(0, 7);
-      return txMonth == currentMonth && tx.parentId == null;
+      return txMonth == currentMonth;
     }).toList();
 
     // Scan for subscription keywords or recurrence configurations
     for (var tx in thisMonthTxs) {
       final titleLower = tx.title.toLowerCase();
       final isKeywordMatch = _subscriptionKeywords.any((keyword) => titleLower.contains(keyword));
-      final isRecurMatch = tx.recurrence != 'none';
       final isTagMatch = tx.tags.toLowerCase().contains('subscription');
 
-      if ((isKeywordMatch || isRecurMatch || isTagMatch) && tx.type == 'expense') {
-        // Simple unused heuristic: if notes contain "unused" or tags contain "unused", or if it's gym and we have no checkins
-        final isUnused = titleLower.contains('gym') || tx.tags.toLowerCase().contains('unused') || tx.note?.toLowerCase().contains('unused') == true;
+      // A repeating entry is not a subscription by itself: rent and loan payments repeat too (Audit v2 #53).
+      if ((isKeywordMatch || isTagMatch) && tx.type == 'expense') {
+        // Unused only when the user says so; the app has no usage data to tell otherwise.
+        final isUnused = tx.tags.toLowerCase().contains('unused') || tx.note?.toLowerCase().contains('unused') == true;
         
         activeSubs.add(SubscriptionItem(
           title: tx.title,
@@ -111,8 +112,10 @@ class SubscriptionAnalyzer implements Capability<SubscriptionAnalysis> {
       }
     }
 
-    // Add generic warning if total subscription spend is high (>10% of monthly average)
-    if (totalSpend > 2000) {
+    // Warn when subscriptions take over 10% of this month's recorded income. With no
+    // income recorded there is nothing to compare against, and no fixed amount fits every currency.
+    final income = context.incomeAnalysis?.totalIncome ?? 0.0;
+    if (income > 0 && totalSpend > income * 0.10) {
       leaks.add('Subscription overhead is ${CurrencyFormatter.symbol}${totalSpend.toStringAsFixed(0)}/month. Consider auditing active memberships.');
     }
 

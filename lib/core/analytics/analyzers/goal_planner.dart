@@ -38,6 +38,9 @@ class GoalPlanner implements Capability<GoalPlan> {
     final double income = context.incomeAnalysis?.totalIncome ?? 0.0;
     final double expense = context.expenseAnalysis?.totalExpense ?? 0.0;
     double netSavings = income - expense;
+    // Shifting 10% of what was actually spent on Lifestyle to goals: a figure from the data.
+    final double accelerationPotential =
+        (context.expenseAnalysis?.spendByFlowGroup['Lifestyle'] ?? 0.0) * 0.1;
     if (netSavings <= 0) {
       final double histInc = context.stability?.baseExpectedMonthlyIncome ?? 0.0;
       netSavings = histInc > expense ? histInc - expense : 0.0;
@@ -71,7 +74,7 @@ class GoalPlanner implements Capability<GoalPlan> {
         targetAmount: goal.targetAmount,
         currentAmount: goal.currentAmount,
         delayDays: delayDays,
-        accelerationPotential: netSavings * 0.15, // Assume we can optimize lifestyle by 15% to accelerate
+        accelerationPotential: accelerationPotential,
         allocatedMonthlyAmount: goal.currentAmount < goal.targetAmount ? shareOfSavings : 0.0,
         achievementProbability: probability,
       ));
@@ -84,7 +87,7 @@ class GoalPlanner implements Capability<GoalPlan> {
     } else if (delayedCount > 0) {
       recommendations = '$delayedCount of your savings goals are currently delayed. '
           'To accelerate your timelines, try shifting 10% of your Lifestyle budget to Savings, '
-          'which could add ${CurrencyFormatter.symbol}${(netSavings * 0.1).toStringAsFixed(0)}/month to your goal allocations.';
+          'which would add ${CurrencyFormatter.symbol}${accelerationPotential.toStringAsFixed(0)}/month to your goal allocations.';
     } else {
       recommendations = 'All savings goals are on track! Maintain your current net savings rate '
           'of ${CurrencyFormatter.symbol}${netSavings.toStringAsFixed(0)}/month to hit your targets on time.';

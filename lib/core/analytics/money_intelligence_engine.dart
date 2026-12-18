@@ -169,7 +169,8 @@ class MoneyIntelligenceOrchestrator {
 
     // 7. Compile MoneySnapshot flow totals
     final double incomeTotalRaw = context.incomeAnalysis?.totalIncome ?? 0.0;
-    final double incomeTotal = incomeTotalRaw > 0.0 ? incomeTotalRaw : snapshot.estimatedIncome;
+    // Only recorded income counts; a planned figure is not income (Audit v2 #54).
+    final double incomeTotal = incomeTotalRaw;
 
     final double essentials = context.expenseAnalysis?.spendByFlowGroup['Essentials'] ?? 0.0;
     final double lifestyle = context.expenseAnalysis?.spendByFlowGroup['Lifestyle'] ?? 0.0;

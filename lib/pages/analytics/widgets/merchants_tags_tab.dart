@@ -10,6 +10,23 @@ import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
+@visibleForTesting
+String normalizeMerchantTitle(String title) {
+  String t = title.toLowerCase().trim();
+  if (t.contains('swiggy')) return 'swiggy';
+  if (t.contains('zomato')) return 'zomato';
+  if (t.contains('uber')) return 'uber';
+  if (t.contains('netflix')) return 'netflix';
+  if (t.contains('amazon')) return 'amazon';
+  if (t.contains('spotify')) return 'spotify';
+  if (t.contains('walmart')) return 'walmart';
+  
+  // Strip trailing order numbers or details after the name, but never the name itself:
+  // "1mg" and "7-Eleven" start with a digit and stay as they are (Audit v2 #106).
+  final stripped = t.replaceFirst(RegExp(r'\s+\d+.*$'), '');
+  return stripped.isEmpty ? t : stripped;
+}
+
 class MerchantsTagsTab extends ConsumerStatefulWidget {
   const MerchantsTagsTab({super.key});
 
@@ -21,20 +38,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
   bool _showAllMerchants = false;
   bool _showAllTags = false;
 
-  String _normalizeMerchant(String title) {
-    String t = title.toLowerCase().trim();
-    if (t.contains('swiggy')) return 'swiggy';
-    if (t.contains('zomato')) return 'zomato';
-    if (t.contains('uber')) return 'uber';
-    if (t.contains('netflix')) return 'netflix';
-    if (t.contains('amazon')) return 'amazon';
-    if (t.contains('spotify')) return 'spotify';
-    if (t.contains('walmart')) return 'walmart';
-    
-    // Strip trailing numbers/order details
-    t = t.replaceAll(RegExp(r'\s*\d+.*'), '');
-    return t;
-  }
+  String _normalizeMerchant(String title) => normalizeMerchantTitle(title);
 
   String _capitalize(String text) {
     if (text.isEmpty) return text;

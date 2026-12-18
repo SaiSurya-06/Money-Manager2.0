@@ -14,8 +14,9 @@ class HealthScoreComponent extends StatelessWidget {
         data['source'] == financialHealthSource ? (data['overallScore'] as num?)?.toDouble() : null;
     const color = Colors.tealAccent;
     if (score == null) {
-      return const Text('Health score unavailable',
-          style: TextStyle(fontSize: 12, color: Colors.grey));
+      return Text(
+          data['noRecords'] == true ? 'Not enough data to score this period yet' : 'Health score unavailable',
+          style: const TextStyle(fontSize: 12, color: Colors.grey));
     }
     return Column(
       mainAxisSize: MainAxisSize.min,

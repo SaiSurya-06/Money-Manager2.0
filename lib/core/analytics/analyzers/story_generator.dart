@@ -1,5 +1,6 @@
 import '../../utils/currency_formatter.dart';
 import '../capability.dart';
+import '../../finance/ledger_rules.dart';
 import '../models/money_story.dart';
 
 class StoryGenerator implements Capability<MoneyStory> {
@@ -54,13 +55,24 @@ class StoryGenerator implements Capability<MoneyStory> {
         ? 'Today you spent ${CurrencyFormatter.symbol}${todaySpend.toStringAsFixed(0)} across ${todayTxs.length} transaction logs.'
         : 'Nice work! You logged zero expenses today, keeping your spending velocity intact.';
 
-    // Weekly Story
-    final String weeklyStory = 'This week, your lifestyle spending was driven primarily by '
-        'discretionary items. Spending velocity is ${dailyStory.contains('zero') ? 'optimal' : 'active'}.';
+    // Weekly and yearly stories state recorded totals only (Audit v2 #94).
+    final ledger = LedgerRules.totalTransactions(context.snapshot.transactions);
+    final today = DateTime(now.year, now.month, now.day);
+    final weekStart = today.subtract(const Duration(days: 6));
+    final weekSpend = ledger
+        .where((tx) => tx.type == 'expense' && !tx.date.isBefore(weekStart) && !tx.date.isAfter(today))
+        .fold(0, (sum, tx) => sum + tx.amountMinorUnits) / 100;
+    final String weeklyStory =
+        'In the last 7 days you recorded ${CurrencyFormatter.symbol}${weekSpend.toStringAsFixed(0)} of spending.';
 
-    // Yearly Story
-    const String yearlyStory = 'Over the course of the year, you have maintained a positive net surplus. '
-        'Emergency cash reserves and investments are expanding.';
+    final yearIncome = ledger
+        .where((tx) => tx.type == 'income' && tx.date.year == now.year)
+        .fold(0, (sum, tx) => sum + tx.amountMinorUnits) / 100;
+    final yearExpense = ledger
+        .where((tx) => tx.type == 'expense' && tx.date.year == now.year)
+        .fold(0, (sum, tx) => sum + tx.amountMinorUnits) / 100;
+    final String yearlyStory = 'So far in ${now.year} you recorded ${CurrencyFormatter.symbol}${yearIncome.toStringAsFixed(0)} of income '
+        'and ${CurrencyFormatter.symbol}${yearExpense.toStringAsFixed(0)} of spending.';
 
     final storyObj = MoneyStory(
       dailyStory: dailyStory,

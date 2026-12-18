@@ -218,10 +218,13 @@ class MonthlyReportGenerator {
     final List<String> suggestions = [];
 
     // Rule A: Savings Rate Recommendation
-    if (savingsRate < 0) {
+    // Spending with no income is a deficit too; the rate is undefined there (Audit v2 #55).
+    if (savings < 0) {
       suggestions.add(
         '⚠️ CRITICAL DEFICIT: Your spending exceeded income. We recommend cutting all non-essential dining/entertainment immediately and using cash envelopes to restrict outflow.'
       );
+    } else if (income <= 0) {
+      // Nothing earned and nothing spent: no savings advice to give.
     } else if (savingsRate < 10) {
       suggestions.add(
         '🚨 LOW SAVINGS: Your savings rate of ${savingsRate.toStringAsFixed(1)}% is below the recommended 10% baseline. Setup a recurring auto-saving transfer of 10% on the 1st of next month.'
@@ -263,11 +266,11 @@ class MonthlyReportGenerator {
     // Rule D: Trend Projections
     if (forecast.trendDirection == 'upward') {
       suggestions.add(
-        '🔮 AI FORECAST ALERT: Our linear regression model projects an upward spending pressure for next month (+${forecast.changePercentage.toStringAsFixed(1)}%). We suggest reducing utility and leisure limits by 10% to prevent overruns.'
+        '🔮 FORECAST ALERT: Our spending forecast projects an upward spending pressure for next month (+${forecast.changePercentage.toStringAsFixed(1)}%). We suggest reducing utility and leisure limits by 10% to prevent overruns.'
       );
     } else if (forecast.trendDirection == 'downward') {
       suggestions.add(
-        '🔮 AI FORECAST STABLE: Regression forecast indicates downward spending momentum. Keep maintaining this velocity to accelerate your savings goal dates.'
+        '🔮 FORECAST: The spending forecast indicates downward spending momentum. Keep maintaining this velocity to accelerate your savings goal dates.'
       );
     }
 

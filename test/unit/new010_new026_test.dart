@@ -7,6 +7,7 @@ import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/core/finance/ledger_rules.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
+import 'package:money_manager/pages/analytics/widgets/charts_tab.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/debts_provider.dart';
@@ -203,8 +204,7 @@ void main() {
       final v = container.read(derivedAnalyticsProvider);
       expect((v.totalBalance * 100).round(), 970000);
       expect((v.monthlyExpense * 100).round(), 30000, reason: 'the parent counts once');
-      // charts_tab.dart: startingBalance = totalBalance - monthlyIncome + monthlyExpense
-      final start = v.totalBalance - v.monthlyIncome + v.monthlyExpense;
+      final start = waterfallStartingBalance(v); // the chart's own start (spendable cash)
       expect((start * 100).round(), 1000000, reason: 'previously 10,300.00');
       expect({for (final e in v.currentCategorySpends.entries) e.key: (e.value * 100).round()},
           {food: 10000, other: 20000});

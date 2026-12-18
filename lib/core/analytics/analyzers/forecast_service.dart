@@ -54,12 +54,17 @@ class ForecastService implements Capability<MonthlyForecast> {
         .where((acc) => acc.type != 'Credit Card')
         .fold(0.0, (sum, acc) => sum + acc.balance);
     
-    final double projectedEndBalance = balance + (predictedIncome.value - projectedSpend);
+    // The balance already holds what came in and went out so far this month, so only the
+    // rest of the month is added (Audit v2 #93).
+    final double incomeSoFar = context.incomeAnalysis?.totalIncome ?? 0.0;
+    final double incomeToCome = (predictedIncome.value - incomeSoFar).clamp(0.0, double.infinity);
+    final double spendToCome = (projectedSpend - spentSoFar).clamp(0.0, double.infinity);
+    final double projectedEndBalance = balance + (incomeToCome - spendToCome);
     final predictedMonthEndBalance = ExplainableValue<double>(
       value: projectedEndBalance,
-      reason: 'Calculated as cash balance plus predicted net monthly savings (${CurrencyFormatter.symbol}${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}).',
+      reason: 'Calculated as today\'s cash balance plus income still expected this month minus spending still expected (net ${CurrencyFormatter.symbol}${(incomeToCome - spendToCome).toStringAsFixed(0)}).',
       confidence: predictedIncome.confidence * spendConfidence,
-      dataUsed: 'Cash: ${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}, Net Savings: ${CurrencyFormatter.symbol}${(predictedIncome.value - projectedSpend).toStringAsFixed(0)}',
+      dataUsed: 'Cash: ${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}, Still to come: ${CurrencyFormatter.symbol}${(incomeToCome - spendToCome).toStringAsFixed(0)}',
     );
 
     // 4. Cash Flow Daily coordinates

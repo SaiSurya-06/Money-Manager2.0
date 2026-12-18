@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../../core/finance/period_totals.dart';
 import '../../../models/transaction.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../transactions/transaction_form.dart';
@@ -64,16 +65,17 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     _dailyIncome.clear();
     _dailyTransactions.clear();
 
+    // Split parts only allocate categories; the parent is the entry. Daily totals
+    // leave out card payments and transfers like the dashboard does (Audit v2 #36).
     for (var tx in widget.transactions) {
+      if (tx.parentId != null) continue;
       final key = tx.date.toIso8601String().substring(0, 10);
       _dailyTransactions.putIfAbsent(key, () => []).add(tx);
-      if (tx.isGoalMove) continue;
-      if (tx.type == 'expense') {
-        _dailyExpenses[key] = (_dailyExpenses[key] ?? 0.0) + tx.amount;
-      } else if (tx.type == 'income') {
-        _dailyIncome[key] = (_dailyIncome[key] ?? 0.0) + tx.amount;
-      }
     }
+    PeriodTotals.byDay(widget.transactions).forEach((key, t) {
+      if (t.expenseMinor != 0) _dailyExpenses[key] = t.expenseMinor / 100;
+      if (t.incomeMinor != 0) _dailyIncome[key] = t.incomeMinor / 100;
+    });
   }
 
   int _getDaysInMonth(DateTime date) {
@@ -110,12 +112,10 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // Pre-calculate income & expense totals for this day
-    final double dayIncome = txs
-        .where((tx) => tx.type == 'income' && !tx.isGoalMove)
-        .fold(0.0, (sum, tx) => sum + tx.amount);
-    final double dayExpenses = txs
-        .where((tx) => tx.type == 'expense' && !tx.isGoalMove)
-        .fold(0.0, (sum, tx) => sum + tx.amount);
+    final dayTotals = PeriodTotals.byDay(txs).values.fold(PeriodTotals.zero,
+        (a, b) => PeriodTotals(a.incomeMinor + b.incomeMinor, a.expenseMinor + b.expenseMinor));
+    final double dayIncome = dayTotals.incomeMinor / 100;
+    final double dayExpenses = dayTotals.expenseMinor / 100;
     final double dayNet = dayIncome - dayExpenses;
 
     showModalBottomSheet(

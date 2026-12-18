@@ -18,6 +18,13 @@ import '../../../theme/app_theme.dart';
   return (min: minY < 0 ? minY - pad : 0, max: maxY + pad);
 }
 
+/// About four labels over the plotted range. The range reaches down to zero for positive
+/// balances, so the spacing comes from it and not from the spread of the data (Audit v2 #106).
+double netWorthChartInterval(({double min, double max}) bounds) {
+  final range = bounds.max - bounds.min;
+  return range > 4 ? (range / 4).roundToDouble() : 1.0;
+}
+
 class ChartSection extends ConsumerStatefulWidget {
   final List<MonthlyComparison> monthlyData;
   final List<CategorySpending> categoryData;
@@ -185,7 +192,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     if (maxY == -double.infinity) maxY = 100;
     final bounds = netWorthChartBounds(minY, maxY);
 
-    final yInterval = mathMax(1.0, ((maxY - minY) / 4).roundToDouble());
+    final yInterval = netWorthChartInterval(bounds);
 
     return Column(
       children: [

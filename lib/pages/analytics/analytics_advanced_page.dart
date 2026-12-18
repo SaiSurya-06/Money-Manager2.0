@@ -5,10 +5,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import '../../providers/analytics_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/transactions_provider.dart' hide DateTimeRange;
+import '../../core/analytics/advanced_analytics_queries.dart';
 import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
-import '../../core/utils/date_helpers.dart';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
 
@@ -24,82 +25,60 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
   bool _showGuide = true;
   int _selectedYoYMonth = DateTime.now().month;
 
-  Future<List<Map<String, dynamic>>> _fetchCategoryTimeline() async {
-    final db = await AppDatabase.instance.database;
+  // Each tab's query runs once and again only when the ledger or the chosen month changes (Audit v2 #71).
+  late Future<Map<String, List<Map<String, dynamic>>>> _compareFuture;
+  late Future<List<Map<String, dynamic>>> _yoyFuture;
+  late Future<List<Map<String, dynamic>>> _timelineFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCompare();
+    _loadYoY();
+    _loadTimeline();
+  }
+
+  void _loadCompare() {
     final now = DateTime.now();
-    final sixMonthsAgo = DateTime(now.year, now.month - 5, 1);
-    final startStr = sixMonthsAgo.toIso8601String().substring(0, 7);
-    final endStr = now.toIso8601String().substring(0, 7);
-
-    final results = await db.rawQuery('''
-      SELECT c.id, c.name, c.color, strftime('%Y-%m', t.date) as month, SUM(t.amount) as total
-      FROM transaction_log t
-      INNER JOIN category c ON t.category_id = c.id
-      WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
-        AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
-      GROUP BY c.id, month
-      ORDER BY month ASC
-    ''', [DateHelpers.monthRange(startStr).first, DateHelpers.monthRange(endStr).last]);
-
-    return results;
+    _compareFuture = _started(AppDatabase.instance.database.then((db) => AdvancedAnalyticsQueries.periodComparison(
+        db, DateFormat('yyyy-MM').format(now), DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1)))));
   }
 
-  Future<Map<String, List<Map<String, dynamic>>>> _fetchPeriodComparison(String month1, String month2) async {
-    final db = await AppDatabase.instance.database;
-
-    Future<List<Map<String, dynamic>>> fetchMonth(String month) async {
-      return await db.rawQuery('''
-        SELECT c.name, c.color, SUM(t.amount) as total
-        FROM transaction_log t
-        INNER JOIN category c ON t.category_id = c.id
-        WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
-          AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
-        GROUP BY t.category_id
-        ORDER BY total DESC
-      ''', DateHelpers.monthRange(month));
-    }
-
-    return {
-      'period1': await fetchMonth(month1),
-      'period2': await fetchMonth(month2),
-    };
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchYoYComparison() async {
-    final db = await AppDatabase.instance.database;
+  void _loadYoY() {
     final now = DateTime.now();
-
-    final List<Map<String, dynamic>> yoyData = [];
-
-    // Chronologically oldest first: yearOffset = 2 (2 years ago), 1 (last year), 0 (this year)
-    for (int yearOffset = 2; yearOffset >= 0; yearOffset--) {
-      final year = now.year - yearOffset;
-      final monthStr = '$year-${_selectedYoYMonth.toString().padLeft(2, '0')}';
-
-      final result = await db.rawQuery('''
-        SELECT
-          SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END) as income,
-          SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END) as expenses
-        FROM transaction_log t
-        INNER JOIN category c ON t.category_id = c.id
-        WHERE substr(t.date, 1, 7) = ? AND c.type != 'person'
-          AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
-      ''', [monthStr]);
-
-      final income = (result.isNotEmpty ? (result.first['income'] as num?)?.toDouble() ?? 0.0 : 0.0);
-      final expenses = (result.isNotEmpty ? (result.first['expenses'] as num?)?.toDouble() ?? 0.0 : 0.0);
-
-      yoyData.add({
-        'year': year.toString(),
-        'month': DateFormat('MMM').format(DateTime(year, _selectedYoYMonth)),
-        'income': income,
-        'expenses': expenses,
-        'net': income - expenses,
-      });
-    }
-
-    return yoyData;
+    _yoyFuture = _started(AppDatabase.instance.database
+        .then((db) => AdvancedAnalyticsQueries.yearOnYear(db, now.year, _selectedYoYMonth)));
   }
+
+  void _loadTimeline() {
+    _timelineFuture = _started(AppDatabase.instance.database
+        .then((db) => AdvancedAnalyticsQueries.categoryTimeline(db, DateTime.now())));
+  }
+
+  /// A tab that is not on screen yet has no listener; its failure is shown when it opens,
+  /// so it is not also reported as an unhandled error.
+  Future<T> _started<T>(Future<T> future) {
+    future.ignore();
+    return future;
+  }
+
+  Widget _loadError(String what) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Could not load $what.', style: const TextStyle(color: Colors.grey)),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => setState(() {
+                _loadCompare();
+                _loadYoY();
+                _loadTimeline();
+              }),
+              child: const Text('Retry'),
+            ),
+          ]),
+        ),
+      );
 
   void _showAnalyticsInsights() {
     final analyticsState = ref.read(analyticsProvider);
@@ -173,10 +152,13 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final now = DateTime.now();
-
-    final currentMonth = DateFormat('yyyy-MM').format(now);
-    final previousMonth = DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1));
+    ref.listen(transactionsProvider.select((s) => s.transactions), (_, __) {
+      setState(() {
+        _loadCompare();
+        _loadYoY();
+        _loadTimeline();
+      });
+    });
 
     final tabs = ['Trends', 'Compare', 'YoY', 'Category Timeline'];
 
@@ -250,7 +232,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
               child: _selectedTab == 0
                   ? _buildTrendsTab(analyticsState, currency, isDark)
                   : _selectedTab == 1
-                      ? _buildCompareTab(currentMonth, previousMonth, currency, isDark)
+                      ? _buildCompareTab(currency, isDark)
                       : _selectedTab == 2
                           ? _buildYoYTab(currency, isDark)
                           : _buildCategoryTimelineTab(currency, isDark),
@@ -336,10 +318,11 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _buildCompareTab(String currentMonth, String previousMonth, String currency, bool isDark) {
+  Widget _buildCompareTab(String currency, bool isDark) {
     return FutureBuilder<Map<String, List<Map<String, dynamic>>>>(
-      future: _fetchPeriodComparison(currentMonth, previousMonth),
+      future: _compareFuture,
       builder: (context, snapshot) {
+        if (snapshot.hasError) return _loadError('the comparison');
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         final data = snapshot.data!;
         final period1 = data['period1']!;
@@ -350,14 +333,13 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         for (var row in period1) {
           final name = row['name'] as String;
           merged.putIfAbsent(name, () => {'current': 0, 'previous': 0});
-          merged[name]!['current'] = (row['total'] as num?)?.toDouble() ?? 0.0;
-          merged[name]!['color'] = 0;
+          merged[name]!['current'] = (row['total_minor'] as num?)?.toDouble() ?? 0.0;
           merged[name]!['color'] = 0;
         }
         for (var row in period2) {
           final name = row['name'] as String;
           merged.putIfAbsent(name, () => {'current': 0, 'previous': 0});
-          merged[name]!['previous'] = (row['total'] as num?)?.toDouble() ?? 0.0;
+          merged[name]!['previous'] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
         }
 
         final entries = merged.entries.toList()..sort((a, b) => b.value['current']!.compareTo(a.value['current']!));
@@ -477,6 +459,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                   if (val != null) {
                     setState(() {
                       _selectedYoYMonth = val;
+                      _loadYoY();
                     });
                   }
                 },
@@ -487,15 +470,13 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         const Divider(height: 1),
         Expanded(
           child: FutureBuilder<List<Map<String, dynamic>>>(
-            future: _fetchYoYComparison(),
+            future: _yoyFuture,
             key: ValueKey(_selectedYoYMonth), // Force rebuild when month changes
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (!snapshot.hasData) {
-                return const Center(child: Text('Error loading data.', style: TextStyle(color: Colors.grey)));
-              }
+              if (!snapshot.hasData) return _loadError('the year-on-year figures');
               final yoyData = snapshot.data!;
 
               final allZero = yoyData.every((d) => (d['income'] as double) == 0 && (d['expenses'] as double) == 0);
@@ -594,7 +575,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${data['month']} ${data['year']}',
+                              '${DateFormat('MMM').format(DateTime(2000, data['month'] as int))} ${data['year']}',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                             const SizedBox(height: 10),
@@ -632,8 +613,9 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
 
   Widget _buildCategoryTimelineTab(String currency, bool isDark) {
     return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _fetchCategoryTimeline(),
+      future: _timelineFuture,
       builder: (context, snapshot) {
+        if (snapshot.hasError) return _loadError('the category timeline');
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         final rawData = snapshot.data!;
 
@@ -662,7 +644,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
               // Map month -> amount
               final Map<String, double> monthAmounts = {};
               for (var row in catData) {
-                monthAmounts[row['month'] as String] = (row['total'] as num?)?.toDouble() ?? 0.0;
+                monthAmounts[row['month'] as String] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
               }
 
               final spots = <FlSpot>[];

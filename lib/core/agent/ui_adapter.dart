@@ -301,7 +301,9 @@ class UIAdapter {
         components.add(UiComponent(
           type: UiComponentType.healthScore,
           data: {
-            'overallScore': scores.overallScore,
+            // A period with no income or spending records has nothing to score (Audit v2 #96).
+            'overallScore': income > 0 || expense > 0 ? scores.overallScore : null,
+            'noRecords': !(income > 0 || expense > 0),
             'source': financialHealthSource,
           },
         ));

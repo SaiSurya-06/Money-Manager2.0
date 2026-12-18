@@ -9,6 +9,11 @@ import '../trend_analytics_page.dart';
 import 'chart_data.dart';
 import '../../../theme/app_theme.dart';
 
+/// The cash flow waterfall opens with what the spendable accounts held before this month's
+/// income and spending (Audit v2 #106).
+@visibleForTesting
+double waterfallStartingBalance(DerivedAnalyticsValues v) => v.cashBalance - v.monthlyIncome + v.monthlyExpense;
+
 class ChartsTab extends ConsumerWidget {
   const ChartsTab({super.key});
 
@@ -24,9 +29,9 @@ class ChartsTab extends ConsumerWidget {
     final transactions = LedgerRules.totalTransactions(derivedValues.thisMonthTxs);
     final categoryTxs = LedgerRules.categoryTransactions(derivedValues.thisMonthTxs);
     final categoryMap = derivedValues.categoryMap;
-    final totalBalance = derivedValues.totalBalance;
+    // The waterfall follows the money in spendable accounts, not net worth (which includes card debt and more).
+    final cashBalance = derivedValues.cashBalance;
     final monthlyIncome = derivedValues.monthlyIncome;
-    final monthlyExpense = derivedValues.monthlyExpense;
 
     // 1. Group spends by weekday
     final weekdayTotals = List<double>.filled(7, 0.0);
@@ -46,7 +51,7 @@ class ChartsTab extends ConsumerWidget {
     final maxWeekday = weekdayAverages.fold(0.0, (m, v) => v > m ? v : m);
 
     // 3. Cash Flow Waterfall Data Setup
-    final startingBalance = totalBalance - monthlyIncome + monthlyExpense;
+    final startingBalance = waterfallStartingBalance(derivedValues);
     final Map<String, double> categorySpends = {};
     for (var tx in categoryTxs) {
       if (tx.type == 'expense') {
@@ -89,9 +94,9 @@ class ChartsTab extends ConsumerWidget {
       }
     }
     waterfallSteps.add({
-      'label': 'Net Worth',
-      'amount': totalBalance,
-      'runningBalance': totalBalance,
+      'label': 'End Bal.',
+      'amount': cashBalance,
+      'runningBalance': cashBalance,
       'isTotal': true,
       'color': isDark ? AppColors.goldHighlightDk : AppColors.gold,
     });

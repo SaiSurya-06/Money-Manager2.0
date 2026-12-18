@@ -7,6 +7,7 @@ import '../../providers/accounts_provider.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../core/finance/period_totals.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
 
@@ -41,7 +42,6 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
     final currency = authState.profile?.preferredCurrency ?? 'USD';
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final now = DateTime.now();
-    final currentMonth = now.toIso8601String().substring(0, 7);
 
     final accounts = accountsState.activeAccounts;
     if (accounts.isEmpty) {
@@ -60,32 +60,17 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
     double totalExpenses = 0;
 
     for (var acc in filteredAccounts) {
-      double monthIncome = 0;
-      double monthExpenses = 0;
-
-      for (var tx in txState.transactions) {
-        bool inDateRange = true;
-        if (_selectedDateRange != null) {
-          inDateRange = (tx.date.isAfter(_selectedDateRange!.start) || tx.date.isAtSameMomentAs(_selectedDateRange!.start)) &&
-                        (tx.date.isBefore(_selectedDateRange!.end) || tx.date.isAtSameMomentAs(_selectedDateRange!.end));
-        } else {
-          inDateRange = tx.date.toIso8601String().substring(0, 7) == currentMonth;
-        }
-        if (!inDateRange) continue;
-
-        bool related = false;
-        if (tx.accountId == acc.id) {
-          related = true;
-        } else if (tx.type == 'transfer' && tx.note != null && tx.note!.contains('target account ID: ${acc.id}')) {
-          related = true;
-        }
-
-        if (related) {
-          if (tx.type == 'income') {
-            monthIncome += tx.amount;
-          } else if (tx.type == 'expense') monthExpenses += tx.amount;
-        }
-      }
+      // Same rows as the dashboard (splits once, card payments and transfers out),
+      // and the chosen end day is included (Audit v2 #6).
+      final range = _selectedDateRange;
+      final totals = PeriodTotals.of(
+        txState.transactions,
+        from: range?.start ?? DateTime(now.year, now.month, 1),
+        to: range?.end ?? DateTime(now.year, now.month + 1, 0),
+        accountIds: {acc.id!},
+      );
+      final monthIncome = totals.incomeMinor / 100;
+      final monthExpenses = totals.expenseMinor / 100;
 
       final net = monthIncome - monthExpenses;
       totalBalance += acc.balance;

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../core/analytics/monthly_report_generator.dart';
+import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/pdf_report_helper.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart' hide DateTimeRange;
@@ -44,13 +45,14 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
           }
         });
       }
-    } catch (e) {
+    } catch (e, st) {
+      AppLogger.log('Loading report months failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'MonthlyReports');
       if (mounted) {
         setState(() {
           _isLoadingMonths = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading report months: $e')),
+          const SnackBar(content: Text('Could not load the report months. Please try again.')),
         );
       }
     }
@@ -76,14 +78,15 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
           _isLoadingReport = false;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
+      AppLogger.log('Generating the monthly report failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'MonthlyReports');
       if (mounted) {
         setState(() {
           _isLoadingReport = false;
           _selectedReport = null;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error generating report: $e')),
+          const SnackBar(content: Text('Could not generate this report. Please try again.')),
         );
       }
     }
@@ -426,10 +429,11 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                   currency: currency,
                   dateRangeStr: _selectedReport!.formattedMonth,
                 );
-              } catch (e) {
+              } catch (e, st) {
+                AppLogger.log('Exporting the Financial Summary PDF failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'MonthlyReports');
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Failed to export PDF: $e')),
+                    const SnackBar(content: Text('Could not export the PDF. Please try again.')),
                   );
                 }
               }
