@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../utils/app_logger.dart';
+import '../utils/currency_formatter.dart';
 // All names, because Android reports older ones such as Asia/Calcutta.
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -13,8 +14,12 @@ class NotificationService {
 
   static const int duplicateCheckWindowMinutes = 10;
 
-  final FlutterLocalNotificationsPlugin _localNotificationsPlugin =
+  FlutterLocalNotificationsPlugin _localNotificationsPlugin =
       FlutterLocalNotificationsPlugin();
+
+  /// Replaces the platform plugin so tests can record what is scheduled.
+  @visibleForTesting
+  set plugin(FlutterLocalNotificationsPlugin value) => _localNotificationsPlugin = value;
 
   NotificationService._internal();
 
@@ -77,8 +82,9 @@ class NotificationService {
     await _useDeviceZone();
 
     // 2. Configure Android Init Settings
+    // A white-on-transparent drawable: Android draws the launcher icon as a white square here.
     const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('@drawable/ic_stat_notification');
 
     const InitializationSettings initializationSettings = InitializationSettings(
       android: initializationSettingsAndroid,
@@ -173,6 +179,23 @@ class NotificationService {
     }
   }
 
+  /// Applies a profile's reminder setting after sign-in. Budget and limit alerts are always on,
+  /// so the permission is asked once per install whether or not the daily reminder is.
+  Future<void> applyReminderSettings({
+    required bool hasProfile,
+    required bool reminderEnabled,
+    required String reminderTime,
+  }) async {
+    await initialize();
+    if (hasProfile) await requestPermissionOnce();
+    final parts = reminderTime.split(':');
+    if (hasProfile && reminderEnabled && parts.length == 2) {
+      await scheduleDailyReminder(int.parse(parts[0]), int.parse(parts[1]));
+    } else if (!reminderEnabled || !hasProfile) {
+      await cancelDailyReminder();
+    }
+  }
+
   /// Whether Android currently lets this app post. Unknown counts as allowed.
   Future<bool> areAllowed() async {
     try {
@@ -218,6 +241,15 @@ class NotificationService {
     }
   }
 
+  /// Alert texts show amounts in the profile's currency, with its symbol.
+  @visibleForTesting
+  static String categoryLimitBody(String categoryName, double limitAmount) =>
+      '🚨 You have exceeded your spending limit for "$categoryName"! (Limit: ${CurrencyFormatter.format(limitAmount, CurrencyFormatter.displayCurrency)})';
+
+  @visibleForTesting
+  static String duplicateBody(String title, double amount) =>
+      '⚠️ A similar transaction for "$title" of ${CurrencyFormatter.format(amount, CurrencyFormatter.displayCurrency)} was logged within the last $duplicateCheckWindowMinutes minutes.';
+
   /// Show an immediate notification for category limit reached
   Future<void> showCategoryLimitAlert(String categoryName, double limitAmount) async {
     try {
@@ -238,7 +270,7 @@ class NotificationService {
       await _localNotificationsPlugin.show(
         stableId(0x20000000, categoryName),
         'Category Limit Exceeded',
-        '🚨 You have exceeded your spending limit for "$categoryName"! (Limit: ${limitAmount.toStringAsFixed(0)})',
+        categoryLimitBody(categoryName, limitAmount),
         platformDetails,
       );
     } catch (e, stack) {
@@ -266,7 +298,7 @@ class NotificationService {
       await _localNotificationsPlugin.show(
         stableId(0x30000000, title),
         'Duplicate Transaction Detected',
-        '⚠️ A similar transaction for "$title" of ${amount.toStringAsFixed(0)} was logged within the last $duplicateCheckWindowMinutes minutes.',
+        duplicateBody(title, amount),
         platformDetails,
       );
     } catch (e, stack) {

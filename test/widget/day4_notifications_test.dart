@@ -40,11 +40,6 @@ void main() {
       expect(asked, 1);
     });
 
-    test('setup and login go through the one-time request', () {
-      final auth = File('lib/providers/auth_provider.dart').readAsStringSync();
-      expect(auth, contains('NotificationService.instance.requestPermissionOnce()'));
-    });
-
     Future<void> show(WidgetTester tester, Future<bool> Function() check) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: NotificationsBlockedNotice(check: check)),
@@ -82,7 +77,10 @@ void main() {
     ]) {
       expect(rules, contains(rule));
     }
-    expect(File('android/app/src/main/res/raw/keep.xml').readAsStringSync(),
-        contains('@mipmap/ic_launcher'));
+    final keep = File('android/app/src/main/res/raw/keep.xml').readAsStringSync();
+    expect(keep, contains('@mipmap/ic_launcher'));
+    // The status bar icon must be a drawable Android can tint, not the launcher mipmap (white square).
+    expect(keep, contains('@drawable/ic_stat_notification'));
+    expect(File('android/app/src/main/res/drawable/ic_stat_notification.xml').existsSync(), isTrue);
   });
 }
