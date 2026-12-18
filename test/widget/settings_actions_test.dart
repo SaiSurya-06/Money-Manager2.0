@@ -227,7 +227,7 @@ void main() {
   testWidgets('a restore that fails says so in plain words (#82)', (tester) async {
     await pumpSettings(tester, signIn: true);
     final broken = File('${dir.path}/picked.db');
-    await broken.writeAsString('this is not a database, SQLiteException(11): synthetic');
+    await tester.runAsync(() => broken.writeAsString('this is not a database, SQLiteException(11): synthetic')); // real I/O
     FilePicker.platform = _Picker(broken.path);
     await settle(tester, 300);
 

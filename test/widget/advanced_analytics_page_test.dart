@@ -121,10 +121,13 @@ void main() {
     expect(find.text('+${usd(24300)}'), findsOneWidget, reason: 'the change');
     expect(find.text(usd(2530000)), findsNothing, reason: 'paise must never show as currency');
 
+    // Last month falls in the same year except in January.
+    final sameYear = now.month > 1;
+    final spentThisYear = sameYear ? 26300.0 : 25300.0;
     await openTab(tester, 'YoY');
     expect(find.text(usd(50000)), findsOneWidget, reason: 'income this year');
-    expect(find.text(usd(25300)), findsOneWidget, reason: 'spending this year');
-    expect(find.text(usd(24700)), findsOneWidget, reason: 'net this year');
+    expect(find.text(usd(spentThisYear)), findsOneWidget, reason: 'spending this year');
+    expect(find.text(usd(50000 - spentThisYear)), findsOneWidget, reason: 'net this year');
     expect(find.text(usd(1234.56)), findsOneWidget, reason: 'spending a year ago');
     expect(find.text(usd(5000000)), findsNothing);
 
