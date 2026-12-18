@@ -271,7 +271,8 @@ class DatabaseRetriever {
       if (kw.length < 3) continue;
       for (final tw in textWords) {
         if (tw.length < 3) continue;
-        if (tw.startsWith(kw) || (kw.length >= 5 && _withinOneEdit(tw, kw))) return true;
+        // A typo keeps the first letter, so "Tomato" is not "Zomato".
+        if (tw.startsWith(kw) || (kw.length >= 5 && tw[0] == kw[0] && _withinOneEdit(tw, kw))) return true;
       }
     }
 

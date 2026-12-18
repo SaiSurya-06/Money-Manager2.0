@@ -105,6 +105,7 @@ void main() {
         await add('Oil change', 80000, 'expense', '2026-11-08');
         await add('Ola ride', 12000, 'expense', '2026-11-09');
         await add('Chocolate', 4525, 'expense', '2026-11-10');
+        await add('Tomato', 90000, 'expense', '2026-11-11');
       });
 
       test('Shoes and Sushi are not Swiggy', () async {
@@ -119,6 +120,12 @@ void main() {
         expect(titles(c), ['Ola ride']);
         expect(c.coaching.summary,
             'You spent **₹120.00** at **ola** in November 2026, across **1** transaction.');
+      });
+
+      test('a typo must keep the first letter: Tomato is not Zomato', () async {
+        await add('Zomato order', 20000, 'expense', '2026-11-12');
+        final c = await ask('How much did I spend at Zomato in November?');
+        expect(titles(c), ['Zomato order']);
       });
 
       test('a one letter typo in the stored title still finds the merchant', () async {

@@ -355,7 +355,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
     try {
       final fetched = await DatabaseRetriever.retrieve(currentMonthPlan);
-      
+      if (!mounted) return;
+
       final orchestrator = AgentOrchestrator(
         engines: [
           MetricsEngine(),
