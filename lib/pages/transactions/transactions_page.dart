@@ -32,7 +32,9 @@ class TransactionsPage extends ConsumerStatefulWidget {
 }
 
 class _TransactionsPageState extends ConsumerState<TransactionsPage> {
-  final TextEditingController _searchController = TextEditingController();
+  // The page is rebuilt on every tab visit, so the box starts from the stored search (#94).
+  late final TextEditingController _searchController =
+      TextEditingController(text: ref.read(transactionsProvider).searchQuery);
   final Set<Transaction> _selectedTxs = {};
   bool _isSelectionMode = false;
   Timer? _searchDebounce;

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import '../core/database/database.dart';
+import '../core/utils/app_logger.dart';
 import '../core/analytics/financial_snapshot_builder.dart';
 import '../core/analytics/money_intelligence_engine.dart';
 import '../core/analytics/models/money_intelligence_report.dart';
@@ -103,10 +104,10 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
           state = state.copyWith(report: report, reportMonth: month, isLoading: false);
         } catch (e, stackTrace) {
           if (!mounted || completed != _revision) continue;
-          final stack = stackTrace.toString().split('\n').take(8).join('\n');
+          AppLogger.e('Money Map calculation failed', error: e, stackTrace: stackTrace, tag: 'MoneyIntelligence');
           state = state.copyWith(
             isLoading: false,
-            errorMessage: 'Intelligence calculation error: $e\n\n$stack',
+            errorMessage: 'The Money Map could not be calculated. Pull to refresh to try again.',
           );
         }
       }

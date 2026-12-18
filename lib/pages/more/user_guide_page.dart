@@ -9,6 +9,15 @@ import '../categories/categories_page.dart';
 import '../savings/savings_goals_page.dart';
 import '../debts/debts_page.dart';
 
+const _guideTabs = {'/dashboard', '/transactions', '/accounts', '/budgets', '/partners', '/settings'};
+
+/// Tabs replace each other; every other screen is pushed so Back returns to the guide (#90).
+@visibleForTesting
+void openGuideRoute(BuildContext context, String route) {
+  final router = GoRouter.of(context);
+  _guideTabs.contains(route) ? router.go(route) : router.push(route);
+}
+
 class UserGuidePage extends StatefulWidget {
   const UserGuidePage({super.key});
 
@@ -355,7 +364,7 @@ class _UserGuidePageState extends State<UserGuidePage> {
                                                       ),
                                                       onPressed: () {
                                                         if (routeStr.startsWith('/')) {
-                                                          GoRouter.of(context).go(routeStr);
+                                                          openGuideRoute(context, routeStr);
                                                         } else {
                                                           if (routeStr == 'savings-goals') {
                                                             Navigator.push(

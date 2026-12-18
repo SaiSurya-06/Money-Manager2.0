@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -84,32 +85,34 @@ class PremiumErrorWidget extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.grey.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        constraints: const BoxConstraints(maxHeight: 200),
-                        width: double.infinity,
-                        child: SingleChildScrollView(
-                          child: Text(
-                            details.exceptionAsString(),
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              color: Color(0xFFE53935),
+                      // Technical detail is for debug builds; users get the plain message above.
+                      if (kDebugMode)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.grey.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          constraints: const BoxConstraints(maxHeight: 200),
+                          width: double.infinity,
+                          child: SingleChildScrollView(
+                            child: Text(
+                              details.exceptionAsString(),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                color: Color(0xFFE53935),
+                              ),
                             ),
                           ),
                         ),
-                      ),
                       const SizedBox(height: 24),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (Navigator.of(context).canPop()) ...[
+                          if (Navigator.maybeOf(context)?.canPop() ?? false) ...[
                             OutlinedButton.icon(
-                              onPressed: () => Navigator.of(context).pop(),
+                              onPressed: () => Navigator.maybeOf(context)?.pop(),
                               icon: Icon(Icons.arrow_back, color: textColor),
                               label: Text('Go Back', style: TextStyle(color: textColor, fontFamily: 'Inter')),
                               style: OutlinedButton.styleFrom(
@@ -124,17 +127,11 @@ class PremiumErrorWidget extends StatelessWidget {
                           ],
                           ElevatedButton.icon(
                             onPressed: () {
-                              try {
-                                GoRouter.of(context).go('/dashboard');
-                              } catch (_) {
-                                // Fallback if GoRouter is not ready
-                                Navigator.of(context).pushWithSecondaryAnimation(
-                                  MaterialPageRoute(
-                                    builder: (_) => const Scaffold(
-                                      body: Center(child: Text('Resetting...')),
-                                    ),
-                                  ),
-                                );
+                              final router = GoRouter.maybeOf(context);
+                              if (router != null) {
+                                router.go('/dashboard');
+                              } else {
+                                Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
                               }
                             },
                             icon: const Icon(Icons.refresh),
@@ -159,11 +156,5 @@ class PremiumErrorWidget extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-extension on NavigatorState {
-  void pushWithSecondaryAnimation(Route<dynamic> route) {
-    pushReplacement(route);
   }
 }

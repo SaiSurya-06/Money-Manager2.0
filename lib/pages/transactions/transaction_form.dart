@@ -159,7 +159,20 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     _amountController.dispose();
     _noteController.dispose();
     _tagsController.dispose();
+    for (final controller in _dialogControllers) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  // Quick-add dialogs keep animating after they close, so their controllers
+  // are disposed with the form instead of when the dialog is dismissed.
+  final List<TextEditingController> _dialogControllers = [];
+
+  TextEditingController _ownedController([String text = '']) {
+    final controller = TextEditingController(text: text);
+    _dialogControllers.add(controller);
+    return controller;
   }
 
   void _suggestTags() {
@@ -1636,7 +1649,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   void _showQuickAddCategoryDialog(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameController = TextEditingController();
+    final nameController = _ownedController();
     String selectedType = _selectedType == 'transfer' ? 'expense' : _selectedType;
     String selectedColor = '757575'; // default Grey
     String selectedIcon = 'category'; // default
@@ -1807,7 +1820,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameController = TextEditingController();
+    final nameController = _ownedController();
 
     showDialog(
       context: context,
@@ -1865,7 +1878,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   void _showQuickAddPersonDialog(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameController = TextEditingController();
+    final nameController = _ownedController();
 
     showDialog(
       context: context,
@@ -1924,8 +1937,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   void _showQuickAddAccountDialog(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameController = TextEditingController();
-    final balanceController = TextEditingController(text: '0');
+    final nameController = _ownedController();
+    final balanceController = _ownedController('0');
     String selectedType = 'Bank';
     String selectedColor = '1E88E5'; // default Blue
 

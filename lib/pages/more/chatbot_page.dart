@@ -103,6 +103,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     _loadWelcomeDashboard();
   }
 
+  @override
+  void dispose() {
+    _textController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -145,6 +152,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     final hasEarlier = rows.length > _historyPage;
     final start = hasEarlier ? 1 : 0;
     final built = _messagesFromRows(rows, start);
+    if (!mounted) return;
     setState(() {
       _messages.insertAll(0, built.messages);
       _hasEarlier = hasEarlier;
@@ -322,6 +330,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final hasEarlier = rows.length > _historyPage;
       final start = hasEarlier ? 1 : 0; // the extra row only gives the next question its context
       final built = _messagesFromRows(rows, start);
+      if (!mounted) return;
       setState(() {
         _messages.clear();
         _messages.addAll(built.messages);
@@ -373,6 +382,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final welcomeText = buffer.toString();
       await _saveMessageToDb(welcomeText, false, null);
 
+      if (!mounted) return;
       setState(() {
         _messages.clear();
         _messages.add(
@@ -386,6 +396,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     } catch (e) {
       const welcomeText = "Hi! I am your AI Financial Assistant. Ask me anything about your spending, accounts, budgets, and savings.";
       await _saveMessageToDb(welcomeText, false, null);
+      if (!mounted) return;
       setState(() {
         _messages.clear();
         _messages.add(
@@ -409,6 +420,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       timestamp: DateTime.now(),
     );
 
+    if (!mounted) return;
     setState(() {
       _messages.add(userMessage);
       _isTyping = true;

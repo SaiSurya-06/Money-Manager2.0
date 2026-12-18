@@ -1,6 +1,7 @@
 import 'core/utils/currency_formatter.dart';
 import 'dart:async';
 import 'widgets/navigation/dashboard_exit_guard.dart';
+import 'widgets/common/route_not_found_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -88,6 +89,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
 
         return null;
       },
+      errorBuilder: (context, state) => const RouteNotFoundPage(),
       routes: [
         GoRoute(
           path: '/pin-setup',
@@ -128,7 +130,9 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
           path: '/partner-sharing/account-detail',
           parentNavigatorKey: _rootNavigatorKey,
           builder: (context, state) {
-            final account = state.extra as Account;
+            final account = state.extra;
+            // Opened without an account (a saved or typed link): go to the partner list instead.
+            if (account is! Account) return const PartnersPage();
             return PartnerDetailPage(account: account);
           },
         ),
