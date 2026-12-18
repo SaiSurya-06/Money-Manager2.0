@@ -155,7 +155,7 @@ class DatabaseRetriever {
         SELECT b.limit_amount, c.name, b.category_id,
           COALESCE((SELECT SUM(r.amount_minor) / 100.0 FROM ${LedgerRules.categoryRows} r
             WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
-              AND strftime('%Y-%m', r.date) = b.month), 0) AS spent
+              AND r.date >= b.month || '-01' AND r.date < date(b.month || '-01', '+1 month')), 0) AS spent
         FROM budget b
         JOIN category c ON b.category_id = c.id
         WHERE b.month = ?

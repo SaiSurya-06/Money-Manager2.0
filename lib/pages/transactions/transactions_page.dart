@@ -1064,6 +1064,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           ),
                         )
                       : ListView.builder(
+                          key: const PageStorageKey('ledger-list'),
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                           itemCount: filteredTxs.length + (upcomingTxs.isEmpty ? 0 : upcomingTxs.length + 1),
                           itemBuilder: (context, index) {

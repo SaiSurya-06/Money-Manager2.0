@@ -95,7 +95,7 @@ class TestTransactions extends TransactionsNotifier {
   final restored = <Transaction>[];
 
   @override
-  Future<void> loadTransactions() async {}
+  Future<void> loadTransactions({bool postDue = false}) async {}
 
   @override
   Future<void> loadPresets() async {}

@@ -279,7 +279,7 @@ class _TestTransactions extends TransactionsNotifier {
   }
 
   @override
-  Future<void> loadTransactions() async {}
+  Future<void> loadTransactions({bool postDue = false}) async {}
 
   @override
   Future<void> loadPresets() async {}

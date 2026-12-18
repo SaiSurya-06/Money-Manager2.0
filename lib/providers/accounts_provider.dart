@@ -4,7 +4,6 @@ import 'savings_goals_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/daos/account_dao.dart';
 import '../models/account.dart';
-import '../core/database/database.dart';
 
 class AccountsState {
   final List<Account> accounts;
@@ -61,9 +60,12 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     loadAccounts();
   }
 
+  bool _loadedOnce = false;
+
   Future<void> loadAccounts() async {
     try {
-      state = state.copyWith(isLoading: true);
+      // The list shows a spinner only until it has rows; a refresh keeps them and the scroll position (#91).
+      if (!_loadedOnce) state = state.copyWith(isLoading: true);
       final accounts = await _accountDao.getAllAccounts(includeArchived: true);
       final activeAccountOrder = await _accountDao.getActiveAccountOrder();
       state = state.copyWith(
@@ -72,6 +74,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
         isLoading: false,
         errorMessage: null,
       );
+      _loadedOnce = true;
     } catch (e) {
       state = state.copyWith(
           isLoading: false, errorMessage: 'Failed to load accounts: $e');
@@ -117,8 +120,6 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       );
       final id = await _accountDao.insertAccount(newAccount);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'insert', 'account', id, newAccount.copyWith(id: id).toMap());
       return id;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to add account: $e');
@@ -136,11 +137,6 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
           updateBalance: updateBalance, billingPrevious: billingPrevious);
       if (count == 0) return false;
       await loadAccounts();
-      final saved = await _accountDao.getAccount(account.id!);
-      if (saved != null) {
-        await AppDatabase.queueSyncAction(
-            'update', 'account', account.id!, saved.toMap());
-      }
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to update account: $e');
@@ -157,8 +153,6 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     try {
       await _accountDao.archiveAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'update', 'account', id, {'id': id, 'is_archived': 1});
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to archive account: $e');
@@ -171,8 +165,6 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     try {
       await _accountDao.restoreAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'update', 'account', id, {'id': id, 'is_archived': 0});
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to restore account: $e');
@@ -193,7 +185,6 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       }
       await _accountDao.deleteAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction('delete', 'account', id, {'id': id});
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to delete account: $e');

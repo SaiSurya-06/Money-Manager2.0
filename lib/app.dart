@@ -8,6 +8,7 @@ import 'core/theme/app_theme.dart';
 import 'core/services/monthly_pdf_report_service.dart';
 import 'core/utils/app_logger.dart';
 import 'providers/auth_provider.dart';
+import 'providers/day_rollover.dart';
 
 import 'widgets/navigation/scaffold_with_bottom_nav_bar.dart';
 
@@ -56,6 +57,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.read(dayRolloverProvider); // records the day the app started
     _routerNotifier = _RouterNotifier();
     _router = GoRouter(
       navigatorKey: _rootNavigatorKey,
@@ -213,6 +215,9 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
       auth.appBackgrounded();
     } else if (state == AppLifecycleState.resumed) {
       auth.appResumed();
+      if (ref.read(authProvider).status == AuthStatus.authenticated) {
+        ref.read(dayRolloverProvider).onResumed();
+      }
     }
   }
 
@@ -237,7 +242,9 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
       }
       if (next.status == AuthStatus.authenticated && !_reportCatchUpStarted) {
         _reportCatchUpStarted = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Wait for the dashboard to load and settle before the reports are prepared (#70).
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          await Future<void>.delayed(const Duration(seconds: 6));
           if (!mounted || ref.read(authProvider).status != AuthStatus.authenticated) {
             _reportCatchUpStarted = false;
             return;

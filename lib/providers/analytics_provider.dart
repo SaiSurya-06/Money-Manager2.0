@@ -235,7 +235,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         )) {
     // Reload analytics when accounts or transactions change
     _ref.listen(accountsProvider.select((state) => state.accounts), (_, __) => refreshAnalytics());
-    _ref.listen(transactionsProvider, (_, __) => refreshAnalytics());
+    // Only the ledger rows matter; search text and selection must not recalculate (#69).
+    _ref.listen(transactionsProvider.select((state) => state.transactions), (_, __) => refreshAnalytics());
     _ref.listen(debtsProvider.select((state) => state.debts), (_, __) => refreshAnalytics());
     _ref.listen(savingsGoalsProvider.select((state) => state.goals), (_, __) => refreshAnalytics());
     refreshAnalytics();
@@ -264,7 +265,11 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
     super.dispose();
   }
 
+  int _refreshGeneration = 0;
+
   Future<void> _executeRefresh() async {
+    // A slower, older refresh must never overwrite a newer result.
+    final generation = ++_refreshGeneration;
     try {
       state = state.withStatus(isLoading: true);
 
@@ -649,7 +654,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         SELECT b.limit_amount, COALESCE((SELECT SUM(r.amount_minor) / 100.0
           FROM ${LedgerRules.categoryRows} r
           WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
-            AND strftime('%Y-%m', r.date) = b.month), 0) AS spent
+            AND r.date >= b.month || '-01' AND r.date < date(b.month || '-01', '+1 month')), 0) AS spent
         FROM budget b WHERE b.month = ?
       ''', [currentMonth]);
       double totalBudgetLimits = 0.0;
@@ -677,7 +682,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         transactionCount: transactionCount,
       );
 
+      if (!mounted || generation != _refreshGeneration) return;
       if (healthScore != null) await HealthScoreService.instance.recordScore(healthScore);
+      if (!mounted || generation != _refreshGeneration) return;
 
       state = AnalyticsState(
         monthlyData: monthlyData,
@@ -708,7 +715,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
     } catch (e, stack) {
       AppLogger.w('Analytics refresh failed', error: e, tag: 'Analytics');
       debugPrintStack(stackTrace: stack, maxFrames: 8);
-      if (!mounted) return;
+      if (!mounted || generation != _refreshGeneration) return;
       state = state.withStatus(
           isLoading: false, errorMessage: 'Your figures could not be loaded.');
     }

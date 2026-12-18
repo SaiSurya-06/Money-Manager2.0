@@ -84,11 +84,9 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
   }
 
   void _onDayTap(DateTime date) {
-    // Filter transactions for this specific day
-    final dayStr = date.toIso8601String().substring(0, 10);
-    final dayTxs = widget.transactions.where((tx) {
-      return tx.date.toIso8601String().substring(0, 10) == dayStr;
-    }).toList();
+    // The per-day map is already built from the ledger, so a tap reads one entry (#116).
+    final dayTxs = List<Transaction>.of(
+        _dailyTransactions[date.toIso8601String().substring(0, 10)] ?? const []);
 
     _showDayTransactionsBottomSheet(date, dayTxs);
   }

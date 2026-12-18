@@ -26,7 +26,8 @@ class CreditCardUsageCard extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final accounts = ref.watch(accountsProvider).accounts;
-    final transactionsState = ref.watch(transactionsProvider);
+    // Only the ledger rows matter here; search text and selection must not rebuild this card (#116).
+    final transactions = ref.watch(transactionsProvider.select((s) => s.transactions));
 
     final creditCardAccounts = accounts.where(
       (a) => a.type == 'Credit Card' || a.type.toLowerCase().contains('credit card')
@@ -39,18 +40,14 @@ class CreditCardUsageCard extends ConsumerWidget {
     final creditCardIds = creditCardAccounts.map((a) => a.id).whereType<int>().toSet();
     final now = DateTime.now();
 
-    // Transactions in current month for any credit card account
-    final currentMonthCcTxs = transactionsState.transactions.where((tx) {
-      if (tx.date.year != now.year || tx.date.month != now.month) return false;
-      return creditCardIds.contains(tx.accountId) && tx.type == 'expense';
-    }).toList();
-
-    final ccSpendThisMonth = currentMonthCcTxs.fold(0.0, (sum, tx) => sum + tx.amount);
-
-    // Total expenses across ALL accounts in current month for ratio
-    final totalMonthlyExpenses = transactionsState.transactions.where((tx) {
-      return tx.date.year == now.year && tx.date.month == now.month && tx.type == 'expense';
-    }).fold(0.0, (sum, tx) => sum + tx.amount);
+    // One pass over the ledger: this month's card spend and all spend, for the ratio.
+    var ccSpendThisMonth = 0.0;
+    var totalMonthlyExpenses = 0.0;
+    for (final tx in transactions) {
+      if (tx.type != 'expense' || tx.date.year != now.year || tx.date.month != now.month) continue;
+      totalMonthlyExpenses += tx.amount;
+      if (creditCardIds.contains(tx.accountId)) ccSpendThisMonth += tx.amount;
+    }
 
     final pctOfExpenses = totalMonthlyExpenses > 0 ? (ccSpendThisMonth / totalMonthlyExpenses) * 100.0 : 0.0;
 

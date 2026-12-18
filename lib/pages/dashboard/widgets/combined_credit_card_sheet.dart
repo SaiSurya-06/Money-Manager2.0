@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../models/account.dart';
+import '../../../models/transaction.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../../providers/categories_provider.dart';
@@ -42,12 +43,39 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
     });
   }
 
+  List<Object?>? _baseKey;
+  List<Transaction> _baseTxs = const [];
+
+  List<Transaction> _monthCardTransactions(List<Transaction> all, Set<int> cardIds) {
+    final ids = (cardIds.toList()..sort()).join(',');
+    final key = _baseKey;
+    if (key != null && identical(key[0], all) && key[1] == _selectedMonth &&
+        key[2] == _selectedAccountId && key[3] == ids) {
+      return _baseTxs;
+    }
+    final rows = all.where((tx) {
+      if (tx.date.year != _selectedMonth.year || tx.date.month != _selectedMonth.month) {
+        return false;
+      }
+      var isCreditCardTx = cardIds.contains(tx.accountId);
+      if (!isCreditCardTx && tx.type == 'transfer') {
+        final destId = tx.effectiveDestinationAccountId;
+        if (destId != null && cardIds.contains(destId)) isCreditCardTx = true;
+      }
+      if (!isCreditCardTx) return false;
+      return _selectedAccountId == null || tx.accountId == _selectedAccountId;
+    }).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+    _baseKey = [all, _selectedMonth, _selectedAccountId, ids];
+    return _baseTxs = rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final accounts = ref.watch(accountsProvider).accounts;
-    final transactionsState = ref.watch(transactionsProvider);
+    final allTransactions = ref.watch(transactionsProvider.select((s) => s.transactions));
     final categoriesState = ref.watch(categoriesProvider);
 
     final Map<int, Map<String, String>> categoryMap = {};
@@ -72,41 +100,15 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
       for (var a in creditCardAccounts) if (a.id != null) a.id!: a
     };
 
-    // Filter transactions for credit cards in the selected month
-    final monthTxs = transactionsState.transactions.where((tx) {
-      if (tx.date.year != _selectedMonth.year || tx.date.month != _selectedMonth.month) {
-        return false;
-      }
-
-      // Must belong to a Credit Card account
-      bool isCreditCardTx = creditCardIds.contains(tx.accountId);
-      if (!isCreditCardTx && tx.type == 'transfer') {
-        final destId = tx.effectiveDestinationAccountId;
-        if (destId != null && creditCardIds.contains(destId)) {
-          isCreditCardTx = true;
-        }
-      }
-
-      if (!isCreditCardTx) return false;
-
-      // Filter by specific credit card if selected
-      if (_selectedAccountId != null && tx.accountId != _selectedAccountId) {
-        return false;
-      }
-
-      // Search query filter
-      if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        final matchTitle = tx.title.toLowerCase().contains(q);
-        final matchNote = tx.note?.toLowerCase().contains(q) ?? false;
-        final matchAmt = tx.amount.toString().contains(q);
-        if (!matchTitle && !matchNote && !matchAmt) return false;
-      }
-
-      return true;
+    // The month's card rows are found and sorted once; typing in the search box
+    // only filters that smaller list (#116).
+    final base = _monthCardTransactions(allTransactions, creditCardIds);
+    final monthTxs = _searchQuery.isEmpty ? base : base.where((tx) {
+      final q = _searchQuery.toLowerCase();
+      return tx.title.toLowerCase().contains(q) ||
+          (tx.note?.toLowerCase().contains(q) ?? false) ||
+          tx.amount.toString().contains(q);
     }).toList();
-
-    monthTxs.sort((a, b) => b.date.compareTo(a.date));
 
     // Calculate total credit card spending for month
     final totalExpense = monthTxs.where((tx) => tx.type == 'expense').fold(0.0, (sum, tx) => sum + tx.amount);

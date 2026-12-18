@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
@@ -8,7 +7,7 @@ import 'category_rules.dart';
 import '../finance/ledger_rules.dart';
 
 class AppDatabase {
-  static const schemaVersion = 23;
+  static const schemaVersion = 24;
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   Completer<void>? _replacement;
@@ -341,6 +340,12 @@ class AppDatabase {
       // Existing debts stay unlinked until the user links them (#66).
       await _addColumn(db, 'debt_loan', 'linked_account_id', 'INTEGER');
     }
+    if (oldVersion < 24 && newVersion >= 24) {
+      // #83 indexes for month, account, category and split lookups.
+      // #82 nothing reads the sync queue, so drop what built up. The table stays for old backups.
+      if (await _hasTable(db, 'transaction_log')) await _createLedgerIndexes(db);
+      if (await _hasTable(db, 'sync_queue')) await db.delete('sync_queue');
+    }
   }
 
   /// Repairs dangling references, then replaces the ledger's cascading keys.
@@ -478,6 +483,19 @@ class AppDatabase {
         PRIMARY KEY (profile_id, reporting_month)
       )
     """);
+  }
+
+  /// Month and account screens, budgets and the split checks filter or join on
+  /// these columns; without them every query scans the whole ledger.
+  Future<void> _createLedgerIndexes(Database db) async {
+    for (final statement in const [
+      'CREATE INDEX IF NOT EXISTS transaction_log_date ON transaction_log(date)',
+      'CREATE INDEX IF NOT EXISTS transaction_log_account ON transaction_log(account_id, date)',
+      'CREATE INDEX IF NOT EXISTS transaction_log_category ON transaction_log(category_id, date)',
+      'CREATE INDEX IF NOT EXISTS transaction_log_parent ON transaction_log(parent_id)',
+    ]) {
+      await db.execute(statement);
+    }
   }
 
   Future<void> _createRecurrenceIndex(Database db) async {
@@ -948,6 +966,7 @@ class AppDatabase {
     await db.execute(_ledgerDdl);
 
     await _createRecurrenceIndex(db);
+    await _createLedgerIndexes(db);
 
     // 5. Budget Table
     await db.execute('''
@@ -1211,32 +1230,6 @@ class AppDatabase {
     } catch (e) {
       debugPrint('[AppDatabase.verifyIntegrity] Error: $e');
       return false;
-    }
-  }
-
-  static Future<void> queueSyncAction(String action, String tableName, int recordId, Map<String, dynamic> recordData) async {
-    try {
-      final db = await instance.database;
-      await db.insert('sync_queue', {
-        'action': action,
-        'table_name': tableName,
-        'record_id': recordId,
-        'record_data': jsonEncode(recordData),
-        'created_at': DateTime.now().toIso8601String(),
-      });
-    } catch (e) {
-      debugPrint('[queueSyncAction] Error: $e');
-    }
-  }
-
-  static Future<int> getSyncQueueCount() async {
-    try {
-      final db = await instance.database;
-      final result = await db.rawQuery('SELECT COUNT(*) FROM sync_queue');
-      return Sqflite.firstIntValue(result) ?? 0;
-    } catch (e) {
-      debugPrint('[getSyncQueueCount] Error: $e');
-      return 0;
     }
   }
 

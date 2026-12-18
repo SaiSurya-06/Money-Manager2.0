@@ -735,7 +735,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (mounted) {
         if (result.success) {
           ref.read(accountsProvider.notifier).loadAccounts();
-          ref.read(transactionsProvider.notifier).loadTransactions();
+          ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
           ref.read(authProvider.notifier).checkProfile();
           ref.read(categoriesProvider.notifier).loadCategories();
           ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();

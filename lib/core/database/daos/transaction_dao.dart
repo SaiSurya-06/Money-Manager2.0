@@ -7,6 +7,7 @@ import '../../finance/ledger_rules.dart';
 import '../../analytics/recurrence_engine.dart';
 import '../../../models/transaction.dart';
 import '../../utils/money.dart';
+import '../../utils/date_helpers.dart';
 
 /// A deleted ledger entry kept exactly as stored (including recurrence link
 /// columns and split parts) so Undo can put it back unchanged.
@@ -575,8 +576,8 @@ class TransactionDao {
     final db = await _dbProvider.database;
     final result = await db.query(
       'transaction_log',
-      where: "strftime('%Y-%m', date) = ?",
-      whereArgs: [monthStr],
+      where: 'date >= ? AND date < ?',
+      whereArgs: DateHelpers.monthRange(monthStr),
       orderBy: 'date DESC, id DESC',
     );
     return result.map<Transaction>((json) => Transaction.fromMap(json)).toList();

@@ -9,6 +9,7 @@ import '../core/notifications/notification_service.dart';
 import '../models/budget.dart';
 import '../models/transaction.dart';
 import '../core/analytics/daily_budget_calculator.dart';
+import '../core/utils/date_helpers.dart';
 
 class BudgetsState {
   final List<Budget> budgets;
@@ -107,7 +108,17 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     await loadBudgetsForMonth(state.selectedMonth);
   }
 
+  // A month the user chose on purpose stays on screen when the day changes (#93).
+  bool _monthChosen = false;
+
+  /// Moves to the month of [today] unless the user picked another month on purpose.
+  void followToday(DateTime today) {
+    final month = DateHelpers.toMonthString(today);
+    loadBudgetsForMonth(_monthChosen ? state.selectedMonth : month);
+  }
+
   void selectMonth(String month) {
+    _monthChosen = month != DateHelpers.toMonthString(DateTime.now());
     loadBudgetsForMonth(month);
   }
 
@@ -197,9 +208,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final List<Map<String, dynamic>> results = await db.rawQuery('''
       SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND strftime('%Y-%m', r.date) = ?
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.date >= ? AND r.date < ?
       GROUP BY r.category_id
-    ''', [month]);
+    ''', [...DateHelpers.monthRange(month)]);
 
     final Map<int, double> spendings = {};
     for (var row in results) {
@@ -239,8 +250,8 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
-    ''', [budget.categoryId, selectedMonth]);
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+    ''', [budget.categoryId, ...DateHelpers.monthRange(selectedMonth)]);
     
     double totalMonthSpent = (result.first['total'] as num?)?.toDouble() ?? 0.0;
     if (budget.recurrence == 'weekly') {
@@ -259,8 +270,8 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
       SELECT r.id, r.account_id, r.category_id, r.title, r.amount_minor, r.type, r.date,
              r.is_private, r.is_budget_included, r.tags, r.created_at
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND strftime('%Y-%m', r.date) = ?
-    ''', [month]);
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.date >= ? AND r.date < ?
+    ''', [...DateHelpers.monthRange(month)]);
 
     final byCategory = <int, List<Transaction>>{
       for (final budget in budgets) budget.categoryId: [],
@@ -302,8 +313,8 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.totalRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id != ? AND strftime('%Y-%m', r.date) = ?
-    ''', [totalBudgetCatId, month]);
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id != ? AND r.date >= ? AND r.date < ?
+    ''', [totalBudgetCatId, ...DateHelpers.monthRange(month)]);
     return (result.first['total'] as num?)?.toDouble() ?? 0.0;
   }
 
@@ -316,9 +327,9 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final List<Map<String, dynamic>> results = await db.rawQuery('''
       SELECT r.category_id, SUM(r.amount_minor) / 100.0 as total_sum, COUNT(DISTINCT strftime('%Y-%m', r.date)) as months_count
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.spending('r')} AND strftime('%Y-%m', r.date) < ?
+      WHERE ${LedgerRules.spending('r')} AND r.date < ?
       GROUP BY r.category_id
-    ''', [currentMonth]);
+    ''', [DateHelpers.monthRange(currentMonth).first]);
 
     final Map<int, double> suggestions = {};
     for (var row in results) {
@@ -352,8 +363,8 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     final List<Map<String, dynamic>> result = await db.rawQuery('''
       SELECT SUM(r.amount_minor) / 100.0 as total
       FROM ${LedgerRules.categoryRows} r
-      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
-    ''', [categoryId, month]);
+      WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+    ''', [categoryId, ...DateHelpers.monthRange(month)]);
 
     final double currentSpend = (result.first['total'] as num?)?.toDouble() ?? 0.0;
     

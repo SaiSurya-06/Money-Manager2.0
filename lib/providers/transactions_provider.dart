@@ -22,6 +22,7 @@ import 'budgets_provider.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/analytics/recurrence_engine.dart';
 import '../core/utils/app_logger.dart';
+import '../core/utils/date_helpers.dart';
 
 class TransactionsState {
   final List<Transaction> transactions;
@@ -141,7 +142,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         setFilterAccounts(state.filterAccountIds);
       }
     });
-    loadTransactions();
+    loadTransactions(postDue: true); // startup
     loadPresets();
   }
 
@@ -159,16 +160,23 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
   int _transactionLoadGeneration = 0;
 
-  Future<void> loadTransactions() async {
+  bool _loadedOnce = false;
+
+  /// Reloads the ledger. Due recurring entries are posted only when [postDue]
+  /// is set: at startup, on a new day, and after a recurring entry changes (#92).
+  Future<void> loadTransactions({bool postDue = false}) async {
     final generation = ++_transactionLoadGeneration;
     try {
-      state = state.copyWith(isLoading: true);
-      await autoPostDueRecurrences();
+      // The list shows a spinner only until it has rows; a refresh keeps them (#91).
+      if (!_loadedOnce) state = state.copyWith(isLoading: true);
+      if (postDue) await autoPostDueRecurrences();
       final txs = await _transactionDao.getAllTransactions();
-      final projected = txs.length >= 1000
+      // The projection adds future rows only for recurring entries, and runs off the UI thread.
+      final projected = txs.any((t) => t.recurrence != 'none')
           ? await compute(RecurrenceEngine.projectFutureInstances, txs)
-          : RecurrenceEngine.projectFutureInstances(txs);
+          : txs;
       if (!mounted || generation != _transactionLoadGeneration) return;
+      _loadedOnce = true;
       state = state.copyWith(
         transactions: txs,
         projectedTransactions: projected,
@@ -244,9 +252,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         isBudgetIncluded: isBudgetIncluded,
       );
 
-      final id = await _transactionDao.insertTransaction(tx);
-      await loadTransactions();
-      await AppDatabase.queueSyncAction('insert', 'transaction_log', id, tx.copyWith(id: id).toMap());
+      await _transactionDao.insertTransaction(tx);
+      await loadTransactions(postDue: recurrence != 'none');
 
       // Check category spending limit alert
       if (type == 'expense') {
@@ -266,8 +273,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
               final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
                 SELECT SUM(r.amount_minor) / 100.0 as total
                 FROM ${LedgerRules.categoryRows} r
-                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
-              ''', [categoryId, monthStr]);
+                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+              ''', [categoryId, ...DateHelpers.monthRange(monthStr)]);
               final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
               if (currentSpend >= limit) {
                 await NotificationService.instance.showCategoryLimitAlert(catName, limit);
@@ -353,8 +360,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       );
 
       final id = await _transactionDao.insertTransaction(tx, splits: splits);
-      await loadTransactions();
-      await AppDatabase.queueSyncAction('insert', 'transaction_log', id, tx.copyWith(id: id).toMap());
+      await loadTransactions(postDue: recurrence != 'none');
 
       if (type == 'expense') {
         try {
@@ -373,8 +379,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
               final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
                 SELECT SUM(r.amount_minor) / 100.0 as total
                 FROM ${LedgerRules.categoryRows} r
-                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND strftime('%Y-%m', r.date) = ?
-              ''', [categoryId, monthStr]);
+                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+              ''', [categoryId, ...DateHelpers.monthRange(monthStr)]);
               final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
               if (currentSpend >= limit) {
                 await NotificationService.instance.showCategoryLimitAlert(catName, limit);
@@ -452,16 +458,6 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
       await _transactionDao.bulkDeleteTransactions(txs);
       await loadTransactions();
-      for (var tx in txs) {
-        if (tx.id != null) {
-          await AppDatabase.queueSyncAction('delete', 'transaction_log', tx.id!, {'id': tx.id});
-        }
-      }
-      for (var child in allChildren) {
-        if (child.id != null) {
-          await AppDatabase.queueSyncAction('delete', 'transaction_log', child.id!, {'id': child.id});
-        }
-      }
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
@@ -473,11 +469,6 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
   Future<bool> bulkEditCategory(List<Transaction> txs, int categoryId) async {
     try {
       await _transactionDao.bulkChangeCategory(txs, categoryId);
-      for (var tx in txs) {
-        if (tx.id != null && tx.type != 'transfer') {
-          await AppDatabase.queueSyncAction('update', 'transaction_log', tx.id!, tx.copyWith(categoryId: categoryId).toMap());
-        }
-      }
       await loadTransactions();
       return true;
     } catch (e) {
@@ -509,8 +500,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         state = state.copyWith(errorMessage: 'This transaction no longer exists.');
         return false;
       }
-      await loadTransactions();
-      await AppDatabase.queueSyncAction('update', 'transaction_log', newTx.id!, newTx.toMap());
+      await loadTransactions(postDue: newTx.recurrence != 'none' || oldTx.recurrence != 'none');
 
       // Refresh accounts provider
       _ref.read(accountsProvider.notifier).loadAccounts();
@@ -531,12 +521,6 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       if (entry != null) _deleted[id!] = entry;
       await loadTransactions();
 
-      if (entry != null) {
-        await AppDatabase.queueSyncAction('delete', 'transaction_log', id!, {'id': id});
-        for (final part in entry.parts) {
-          await AppDatabase.queueSyncAction('delete', 'transaction_log', part['id'] as int, {'id': part['id']});
-        }
-      }
 
       // Refresh accounts provider
       _ref.read(accountsProvider.notifier).loadAccounts();
@@ -550,14 +534,12 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
   Future<bool> restoreTransaction(Transaction tx) async {
     try {
       final entry = tx.id == null ? null : _deleted.remove(tx.id);
-      final id = entry != null
-          ? await _transactionDao.restoreDeleted(entry)
-          : await _transactionDao.insertTransaction(tx, restoring: true);
-      await loadTransactions();
-      await AppDatabase.queueSyncAction('insert', 'transaction_log', id, tx.copyWith(id: id).toMap());
-      for (final part in entry?.parts ?? const <Map<String, Object?>>[]) {
-        await AppDatabase.queueSyncAction('insert', 'transaction_log', part['id'] as int, Map<String, dynamic>.of(part));
+      if (entry != null) {
+        await _transactionDao.restoreDeleted(entry);
+      } else {
+        await _transactionDao.insertTransaction(tx, restoring: true);
       }
+      await loadTransactions(postDue: tx.recurrence != 'none');
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
@@ -752,9 +734,39 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     return tags;
   }
 
+  // The filtered, sorted list for the current rows and filters (#102). Selection
+  // taps and other unrelated rebuilds reuse it instead of scanning the ledger again.
+  final Map<bool, (List<Object?>, List<Transaction>)> _filteredCache = {};
+
+  List<Object?> _filterKey(List<Transaction> list) => [
+        list, state.filterType, state.filterAccountIds, state.filterCategoryId,
+        state.filterSubcategoryId, state.filterDateRange, state.searchQuery,
+        state.minAmount, state.maxAmount, state.selectedTags, state.sortAscending,
+      ];
+
+  bool _sameKey(List<Object?> a, List<Object?> b) {
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x is List && y is List && !identical(x, y)) {
+        if (x is List<Transaction> || !listEquals(x, y)) return false; // ledger rows compare by identity
+      } else if (!identical(x, y) && x != y) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   List<Transaction> getFilteredTransactions({bool includeProjected = false}) {
     final list = includeProjected ? state.projectedTransactions : state.transactions;
-    
+    final key = _filterKey(list);
+    final cached = _filteredCache[includeProjected];
+    if (cached != null && _sameKey(cached.$1, key)) return cached.$2;
+    final result = _computeFilteredTransactions(list);
+    _filteredCache[includeProjected] = (key, result);
+    return result;
+  }
+
+  List<Transaction> _computeFilteredTransactions(List<Transaction> list) {
     final filtered = list.where((tx) {
       if (tx.parentId != null) {
         return false;
@@ -1000,13 +1012,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     state = state.copyWith(isLoading: true);
     try {
       _validateBulkRows(txList);
-      final ids = await _transactionDao.insertBatch(txList);
-      for (var i = 0; i < ids.length; i++) {
-        await AppDatabase.queueSyncAction(
-          'insert', 'transaction_log', ids[i], txList[i].copyWith(id: ids[i]).toMap(),
-        );
-      }
-      await loadTransactions();
+      await _transactionDao.insertBatch(txList);
+      await loadTransactions(postDue: txList.any((t) => t.recurrence != 'none'));
       await _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
@@ -1020,10 +1027,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     try {
       _validateBulkRows(newList);
       await _transactionDao.updateBatch(newList, oldList);
-      for (final tx in newList) {
-        await AppDatabase.queueSyncAction('update', 'transaction_log', tx.id!, tx.toMap());
-      }
-      await loadTransactions();
+      await loadTransactions(postDue: newList.any((t) => t.recurrence != 'none') || oldList.any((t) => t.recurrence != 'none'));
       await _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
@@ -1049,7 +1053,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       final result = await LedgerCsv.import(
           await AppDatabase.instance.database, csvString, _transactionDao);
 
-      await loadTransactions();
+      await loadTransactions(postDue: true);
       _ref.read(accountsProvider.notifier).loadAccounts();
 
       state = state.copyWith(isLoading: false);
@@ -1252,7 +1256,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         }
       });
 
-      await loadTransactions();
+      await loadTransactions(postDue: true);
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {

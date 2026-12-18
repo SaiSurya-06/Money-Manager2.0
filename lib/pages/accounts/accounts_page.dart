@@ -172,6 +172,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                 );
               },
               child: CustomScrollView(
+                key: const PageStorageKey('accounts-list'),
                 slivers: [
                   // Total Balance Summary Card (Bento style)
                   SliverPadding(

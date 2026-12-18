@@ -13,6 +13,14 @@ class DateHelpers {
     return DateFormat('yyyy-MM').format(date);
   }
 
+  /// First day of [monthStr] ('yyyy-MM') and of the next month, as stored dates
+  /// ('yyyy-MM-dd'). A range lets SQLite use the date index; strftime cannot.
+  static List<String> monthRange(String monthStr) {
+    final start = parseMonthString(monthStr);
+    String text(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-01';
+    return [text(start), text(DateTime(start.year, start.month + 1))];
+  }
+
   static DateTime parseMonthString(String monthStr) {
     final parts = monthStr.split('-');
     final year = int.parse(parts[0]);

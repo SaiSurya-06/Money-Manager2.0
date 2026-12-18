@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'widgets/health_score_component.dart';
 import '../../providers/analytics_provider.dart';
 import 'dart:convert';
@@ -27,6 +28,31 @@ import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/utils/app_logger.dart';
 
+/// A chart from the values saved with the answer, so it matches what was shown then.
+Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
+  if (saved is! Map) return null;
+  try {
+    if (saved['type'] == 'pie') {
+      final shares = {
+        for (final e in (saved['shares'] as Map).entries) e.key.toString(): (e.value as num).toDouble(),
+      };
+      return shares.isEmpty ? null : ChatPieChart(categoryShares: shares, currencySymbol: currencySymbol);
+    }
+    if (saved['type'] == 'bar') {
+      return ChatBarChart(
+        val1: (saved['val1'] as num).toDouble(),
+        val2: (saved['val2'] as num).toDouble(),
+        label1: saved['label1'] as String,
+        label2: saved['label2'] as String,
+        currencySymbol: currencySymbol,
+      );
+    }
+  } catch (e) {
+    AppLogger.w('Failed reading saved chatbot chart', error: e, tag: 'ChatbotPage');
+  }
+  return null;
+}
+
 class ChatMessage {
   final String text; // Conversational fallback or user text
   final bool isMe;
@@ -45,6 +71,16 @@ class ChatMessage {
     this.uiComponents,
     this.scores,
   });
+
+  ChatMessage withChart(Widget chart) => ChatMessage(
+        text: text,
+        isMe: isMe,
+        timestamp: timestamp,
+        isSystemError: isSystemError,
+        chartWidget: chart,
+        uiComponents: uiComponents,
+        scores: scores,
+      );
 }
 
 class ChatbotPage extends ConsumerStatefulWidget {
@@ -94,67 +130,120 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
   }
 
-  Future<void> _loadWelcomeDashboard() async {
-    final db = await AppDatabase.instance.database;
-    
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS chatbot_message (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        text TEXT NOT NULL,
-        is_me INTEGER NOT NULL,
-        timestamp TEXT NOT NULL,
-        chart_type TEXT
-      )
-    ''');
+  static const int _historyPage = 60;
+  bool _hasEarlier = false;
+  int? _oldestShownId;
 
+  Future<void> _loadEarlier() async {
+    final oldest = _oldestShownId;
+    if (oldest == null) return;
+    final db = await AppDatabase.instance.database;
+    final recent = await db.query('chatbot_message',
+        where: 'id < ?', whereArgs: [oldest], orderBy: 'id DESC', limit: _historyPage + 1);
+    if (recent.isEmpty || !mounted) return;
+    final rows = recent.reversed.toList();
+    final hasEarlier = rows.length > _historyPage;
+    final start = hasEarlier ? 1 : 0;
+    final built = _messagesFromRows(rows, start);
+    setState(() {
+      _messages.insertAll(0, built.messages);
+      _hasEarlier = hasEarlier;
+      _oldestShownId = rows[start]['id'] as int;
+    });
+    final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+    unawaited(_fillOlderCharts(built.pending, CurrencyFormatter.getSymbol(currencyCode)));
+  }
+
+  /// Text and saved charts only: nothing here queries the ledger.
+  ({List<ChatMessage> messages, List<({ChatMessage message, String query, String chartType})> pending})
+      _messagesFromRows(List<Map<String, dynamic>> rows, int start) {
     final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
     final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
+    final loaded = <ChatMessage>[];
+    final pending = <({ChatMessage message, String query, String chartType})>[];
+    for (int i = start; i < rows.length; i++) {
+      final r = rows[i];
+      final rawText = r['text'] as String;
+      final isMe = (r['is_me'] as int) == 1;
+      final timestamp = DateTime.parse(r['timestamp'] as String);
+      final chartType = r['chart_type'] as String?;
 
-    final List<Map<String, dynamic>> rows = await db.query('chatbot_message', orderBy: 'id ASC');
-    
-    if (rows.isNotEmpty) {
-      final List<ChatMessage> loaded = [];
-      for (int i = 0; i < rows.length; i++) {
-        final r = rows[i];
-        final rawText = r['text'] as String;
-        final isMe = (r['is_me'] as int) == 1;
-        final timestamp = DateTime.parse(r['timestamp'] as String);
-        final chartType = r['chart_type'] as String?;
+      List<UiComponent>? uiComponents;
+      Object? savedChart;
+      String displayText = rawText;
+      if (!isMe && isOutdatedAssistantAnswer(rawText)) {
+        loaded.add(ChatMessage(text: outdatedAnswerNote, isMe: false, timestamp: timestamp));
+        continue;
+      }
 
-        List<UiComponent>? uiComponents;
-        String displayText = rawText;
-        if (!isMe && isOutdatedAssistantAnswer(rawText)) {
-          loaded.add(ChatMessage(text: outdatedAnswerNote, isMe: false, timestamp: timestamp));
-          continue;
-        }
-
-        try {
-          if (rawText.startsWith('{') && rawText.endsWith('}')) {
-            final decoded = jsonDecode(rawText) as Map<String, dynamic>;
-            if (decoded['isStructured'] == true) {
-              final widgetsArray = decoded['widgets'] as List;
-              uiComponents = widgetsArray.map((w) {
-                final typeIndex = w['type'] as int;
-                return UiComponent(
-                  type: UiComponentType.values[typeIndex],
-                  data: Map<String, dynamic>.from(w['data'] as Map),
-                );
-              }).toList();
-              final summaryComp = uiComponents.firstWhere(
-                (c) => c.type == UiComponentType.summary,
-                orElse: () => UiComponent(type: UiComponentType.summary, data: {'text': ''})
+      try {
+        if (rawText.startsWith('{') && rawText.endsWith('}')) {
+          final decoded = jsonDecode(rawText) as Map<String, dynamic>;
+          if (decoded['isStructured'] == true) {
+            final widgetsArray = decoded['widgets'] as List;
+            uiComponents = widgetsArray.map((w) {
+              final typeIndex = w['type'] as int;
+              return UiComponent(
+                type: UiComponentType.values[typeIndex],
+                data: Map<String, dynamic>.from(w['data'] as Map),
               );
-              displayText = summaryComp.data['text']?.toString() ?? "";
-            }
+            }).toList();
+            final summaryComp = uiComponents.firstWhere(
+              (c) => c.type == UiComponentType.summary,
+              orElse: () => UiComponent(type: UiComponentType.summary, data: {'text': ''})
+            );
+            displayText = summaryComp.data['text']?.toString() ?? "";
+            savedChart = decoded['chart'];
           }
-        } catch (e) {
-          AppLogger.w('Failed parsing chatbot UI components', error: e, tag: 'ChatbotPage');
         }
+      } catch (e) {
+        AppLogger.w('Failed parsing chatbot UI components', error: e, tag: 'ChatbotPage');
+      }
 
-        Widget? chartWidget;
-        try {
-          if (chartType != null && chartType != 'NONE' && chartType != 'none' && i > 0) {
-            final userQuery = rows[i - 1]['text'] as String;
+      // Messages saved by older builds carry scores from other formulas.
+      if (!isMe && !(r.toString().contains(financialHealthSource))) {
+        displayText = withoutLegacyScores(displayText);
+        for (final comp in uiComponents ?? const <UiComponent>[]) {
+          comp.data.updateAll((key, value) => value is String
+              ? withoutLegacyScores(value)
+              : value is List
+                  ? [for (final v in value) v is String ? withoutLegacyScores(v) : v]
+                  : value);
+        }
+      }
+
+      final message = ChatMessage(
+        text: displayText,
+        isMe: isMe,
+        timestamp: timestamp,
+        chartWidget: chatChartFromSaved(savedChart, currencySymbol),
+        uiComponents: uiComponents,
+      );
+      loaded.add(message);
+      // Answers saved before charts were stored are rebuilt afterwards, from current data.
+      if (message.chartWidget == null && savedChart == null && chartType != null &&
+          chartType != 'NONE' && chartType != 'none' && i > 0) {
+        pending.add((message: message, query: rows[i - 1]['text'] as String, chartType: chartType));
+      }
+    }
+    return (messages: loaded, pending: pending);
+  }
+
+  Future<void> _fillOlderCharts(
+      List<({ChatMessage message, String query, String chartType})> pending, String currencySymbol) async {
+    for (final item in pending.reversed) {
+      if (!mounted) return;
+      final chart = await _rebuildChart(item.chartType, item.query, currencySymbol);
+      if (chart == null || !mounted) continue;
+      final index = _messages.indexOf(item.message);
+      if (index < 0) continue;
+      setState(() => _messages[index] = item.message.withChart(chart));
+    }
+  }
+
+  Future<Widget?> _rebuildChart(String chartType, String userQuery, String currencySymbol) async {
+    Widget? chartWidget;
+    try {
             final planner = RulePlanner();
             final plan = await planner.plan(userQuery, _conversationMemory);
             final fetched = await DatabaseRetriever.retrieve(plan);
@@ -203,37 +292,44 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 currencySymbol: currencySymbol,
               );
             }
-          }
-        } catch (e) {
-          AppLogger.w('Failed rendering chatbot chart widget', error: e, tag: 'ChatbotPage');
-        }
+    } catch (e) {
+      AppLogger.w('Failed rendering chatbot chart widget', error: e, tag: 'ChatbotPage');
+    }
+    return chartWidget;
+  }
 
-        // Messages saved by older builds carry scores from other formulas.
-        if (!isMe && !(rows[i].toString().contains(financialHealthSource))) {
-          displayText = withoutLegacyScores(displayText);
-          for (final comp in uiComponents ?? const <UiComponent>[]) {
-            comp.data.updateAll((key, value) => value is String
-                ? withoutLegacyScores(value)
-                : value is List
-                    ? [for (final v in value) v is String ? withoutLegacyScores(v) : v]
-                    : value);
-          }
-        }
+  Future<void> _loadWelcomeDashboard() async {
+    final db = await AppDatabase.instance.database;
+    
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS chatbot_message (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        text TEXT NOT NULL,
+        is_me INTEGER NOT NULL,
+        timestamp TEXT NOT NULL,
+        chart_type TEXT
+      )
+    ''');
 
-        loaded.add(ChatMessage(
-          text: displayText,
-          isMe: isMe,
-          timestamp: timestamp,
-          chartWidget: chartWidget,
-          uiComponents: uiComponents,
-        ));
-      }
+    final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+    final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
 
+    // Newest messages first, so the history appears at once however long it is (#73).
+    final recent = await db.query('chatbot_message', orderBy: 'id DESC', limit: _historyPage + 1);
+    final rows = recent.reversed.toList();
+
+    if (rows.isNotEmpty) {
+      final hasEarlier = rows.length > _historyPage;
+      final start = hasEarlier ? 1 : 0; // the extra row only gives the next question its context
+      final built = _messagesFromRows(rows, start);
       setState(() {
         _messages.clear();
-        _messages.addAll(loaded);
+        _messages.addAll(built.messages);
+        _hasEarlier = hasEarlier;
+        _oldestShownId = rows[start]['id'] as int;
       });
       _scrollToBottom();
+      unawaited(_fillOlderCharts(built.pending, currencySymbol));
       return;
     }
 
@@ -352,18 +448,23 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     // 4. Transform to declarative UI Presentation Components (Task 5.2)
     final uiComponents = UIAdapter.adapt(finalContext);
 
-    Widget? chartWidget;
+    // The chart values are saved with the answer, so history shows what was said then (#73).
+    Map<String, dynamic>? chartSpec;
     if (finalContext.coaching.chartType == 'PIE' && finalContext.metrics['categoryShares'] != null) {
-      chartWidget = ChatPieChart(categoryShares: Map<String, double>.from(finalContext.metrics['categoryShares'] as Map), currencySymbol: currencySymbol);
+      chartSpec = {
+        'type': 'pie',
+        'shares': Map<String, double>.from(finalContext.metrics['categoryShares'] as Map),
+      };
     } else if (finalContext.coaching.chartType == 'BAR' && mergedPlan.comparisonMonth != null) {
-      chartWidget = ChatBarChart(
-        val1: (finalContext.metrics['totalExpense'] as num).toDouble(),
-        val2: (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
-        label1: _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
-        label2: _getMonthName(mergedPlan.comparisonMonth!),
-        currencySymbol: currencySymbol,
-      );
+      chartSpec = {
+        'type': 'bar',
+        'val1': (finalContext.metrics['totalExpense'] as num).toDouble(),
+        'val2': (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
+        'label1': _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
+        'label2': _getMonthName(mergedPlan.comparisonMonth!),
+      };
     }
+    final Widget? chartWidget = chatChartFromSaved(chartSpec, currencySymbol);
 
     // Persist structured widget package
     final structuredPacket = {
@@ -375,6 +476,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         'data': e.data,
       }).toList(),
       'coaching': finalContext.coaching.toJson(),
+      if (chartSpec != null) 'chart': chartSpec,
       'scores': {
         'savingsScore': finalContext.scores.savingsScore,
         'budgetScore': finalContext.scores.budgetScore,
@@ -480,9 +582,17 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 child: ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.all(16),
-                  itemCount: _messages.length,
+                  itemCount: _messages.length + (_hasEarlier ? 1 : 0),
                   itemBuilder: (context, index) {
-                    final msg = _messages[index];
+                    if (_hasEarlier && index == 0) {
+                      return Center(
+                        child: TextButton(
+                          onPressed: _loadEarlier,
+                          child: const Text('Show earlier messages'),
+                        ),
+                      );
+                    }
+                    final msg = _messages[_hasEarlier ? index - 1 : index];
                     return _buildMessageBubble(msg);
                   },
                 ),

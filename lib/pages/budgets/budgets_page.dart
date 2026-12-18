@@ -19,6 +19,15 @@ import 'widgets/daily_spending_calendar.dart';
 import 'widgets/money_map_overview.dart';
 import '../../models/category.dart';
 
+/// The full-page spinner shows only before this month's figures exist. A
+/// recalculation keeps them, so the tabs stay mounted with the user's place and
+/// input (#60); a new month hides the old month's figures until its own arrive.
+bool moneyMapShowsSpinner(PlanningState planning, MoneyIntelligenceState intel) {
+  final planningReady = !planning.isLoading || planning.isCompleted;
+  final reportReady = intel.report != null && intel.reportMonth == intel.selectedMonth;
+  return !planningReady || (intel.isLoading && !reportReady);
+}
+
 class BudgetsPage extends ConsumerStatefulWidget {
   const BudgetsPage({super.key});
 
@@ -174,8 +183,9 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
     final textColor = isDark ? Colors.white : const Color(0xFF1F2937);
     final userName = authState.profile?.name ?? 'Surya';
 
-    // 1. Loading State
-    if (planningState.isLoading || intelState.isLoading) {
+    // 1. Loading State: only before this month's figures exist. A recalculation
+    // keeps the tabs mounted, so the user's place and input survive (#60).
+    if (moneyMapShowsSpinner(planningState, intelState)) {
       return Scaffold(
         backgroundColor: bg,
         body: const Center(

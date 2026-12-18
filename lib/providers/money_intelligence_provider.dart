@@ -14,6 +14,8 @@ import 'accounts_provider.dart';
 
 class MoneyIntelligenceState {
   final MoneyIntelligenceReport? report;
+  /// Month [report] was built for. It differs from [selectedMonth] while a new month loads.
+  final String? reportMonth;
   final String selectedMonth; // e.g. '2026-07'
   final double simulatedPurchaseAmount;
   final bool isLoading;
@@ -21,6 +23,7 @@ class MoneyIntelligenceState {
 
   MoneyIntelligenceState({
     this.report,
+    this.reportMonth,
     required this.selectedMonth,
     this.simulatedPurchaseAmount = 0.0,
     this.isLoading = false,
@@ -29,6 +32,7 @@ class MoneyIntelligenceState {
 
   MoneyIntelligenceState copyWith({
     MoneyIntelligenceReport? report,
+    String? reportMonth,
     String? selectedMonth,
     double? simulatedPurchaseAmount,
     bool? isLoading,
@@ -36,6 +40,7 @@ class MoneyIntelligenceState {
   }) {
     return MoneyIntelligenceState(
       report: report ?? this.report,
+      reportMonth: reportMonth ?? this.reportMonth,
       selectedMonth: selectedMonth ?? this.selectedMonth,
       simulatedPurchaseAmount: simulatedPurchaseAmount ?? this.simulatedPurchaseAmount,
       isLoading: isLoading ?? this.isLoading,
@@ -91,7 +96,7 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
           if (!mounted || completed != _revision) continue;
           await _archiveReportToTimeMachine(month, report);
           if (!mounted || completed != _revision) continue;
-          state = state.copyWith(report: report, isLoading: false);
+          state = state.copyWith(report: report, reportMonth: month, isLoading: false);
         } catch (e, stackTrace) {
           if (!mounted || completed != _revision) continue;
           final stack = stackTrace.toString().split('\n').take(8).join('\n');

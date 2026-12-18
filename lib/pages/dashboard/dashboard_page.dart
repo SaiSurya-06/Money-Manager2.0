@@ -27,24 +27,18 @@ class DashboardPage extends ConsumerStatefulWidget {
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
   final ScrollController _scrollController = ScrollController();
-  bool _showFab = true;
+  // Only the add button listens to this, so reversing scroll direction does not
+  // rebuild the charts and calendar (#95).
+  final ValueNotifier<bool> _showFab = ValueNotifier<bool>(true);
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(() {
       if (_scrollController.position.userScrollDirection == ScrollDirection.reverse) {
-        if (_showFab) {
-          setState(() {
-            _showFab = false;
-          });
-        }
+        _showFab.value = false;
       } else if (_scrollController.position.userScrollDirection == ScrollDirection.forward) {
-        if (!_showFab) {
-          setState(() {
-            _showFab = true;
-          });
-        }
+        _showFab.value = true;
       }
     });
   }
@@ -52,6 +46,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _showFab.dispose();
     super.dispose();
   }
 
@@ -72,6 +67,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final analyticsState = ref.watch(analyticsProvider);
     final transactionsState = ref.watch(transactionsProvider);
 
+    // Placeholders only before the first figures exist; a refresh updates in place (#63).
+    final showSkeleton = analyticsState.isLoading && !analyticsState.hasData;
+
     final profile = authState.profile;
     final userName = profile?.name ?? 'User';
     final currency = profile?.preferredCurrency ?? 'USD';
@@ -79,13 +77,18 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      floatingActionButton: AnimatedOpacity(
-        opacity: _showFab ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 250),
-        child: AnimatedScale(
-          scale: _showFab ? 1.0 : 0.0,
+      floatingActionButton: ValueListenableBuilder<bool>(
+        valueListenable: _showFab,
+        builder: (context, show, child) => AnimatedOpacity(
+          opacity: show ? 1.0 : 0.0,
           duration: const Duration(milliseconds: 250),
-          child: FloatingActionButton(
+          child: AnimatedScale(
+            scale: show ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 250),
+            child: child,
+          ),
+        ),
+        child: FloatingActionButton(
             onPressed: () {
               showModalBottomSheet(
                 context: context,
@@ -97,7 +100,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             backgroundColor: const Color(0xFFE53935),
             foregroundColor: Colors.white,
             child: const Icon(Icons.add),
-          ),
         ),
       ),
       body: AnalyticsLoadGuard(child: SafeArea(
@@ -105,7 +107,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           onRefresh: () async {
             // Trigger state reload
             ref.read(accountsProvider.notifier).loadAccounts();
-            ref.read(transactionsProvider.notifier).loadTransactions();
+            ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
           },
           color: const Color(0xFFE53935),
           child: TweenAnimationBuilder<double>(
@@ -217,13 +219,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     netSavings: analyticsState.netSavings,
                     healthScore: analyticsState.displayedHealthScore,
                     currency: currency,
-                    isLoading: analyticsState.isLoading,
+                    isLoading: showSkeleton,
                   ),
                   
                   const SizedBox(height: 20),
 
                   // Today's Summary Section
-                  if (!analyticsState.isLoading) ...[
+                  if (!showSkeleton) ...[
                     TodaySummaryCard(
                       todayIncome: analyticsState.todayIncome,
                       todayExpenses: analyticsState.todayExpenses,
@@ -247,7 +249,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     personCategoryData: analyticsState.personCategoryData,
                     personIncomeCategoryData: analyticsState.personIncomeCategoryData,
                     netWorthData: analyticsState.netWorthData,
-                    isLoading: analyticsState.isLoading,
+                    isLoading: showSkeleton,
                   ),
                   
                   const SizedBox(height: 20),
