@@ -65,6 +65,8 @@ android {
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled = true
+        // Local test builds can pass -PappLabel=... so installs are told apart in the launcher.
+        manifestPlaceholders += [appLabel: project.findProperty('appLabel') ?: 'Money Manager']
     }
 
     signingConfigs {
