@@ -679,7 +679,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 children: [
                   Image.asset('assets/logo.png', height: 26, width: 26),
                   const SizedBox(width: 8),
-                  const Text('Ledger'),
+                  const Flexible(child: Text('Ledger', overflow: TextOverflow.ellipsis)),
                 ],
               ),
               actions: [
