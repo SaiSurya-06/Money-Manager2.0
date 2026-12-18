@@ -85,7 +85,7 @@ void main() {
     final problems = <String>[];
     Object? error;
     while ((error = tester.takeException()) != null) {
-      problems.add(error.toString().split('\n').take(4).join(' | '));
+      problems.add(error.toString().split('\n').take(40).join(' | '));
     }
     expect(problems, isEmpty, reason: 'no overflow at large text');
   });
