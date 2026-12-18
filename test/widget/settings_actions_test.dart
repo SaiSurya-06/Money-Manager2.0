@@ -204,6 +204,26 @@ void main() {
     await settle(tester, 500);
   });
 
+  testWidgets('a restore that fails says so in plain words (#82)', (tester) async {
+    await pumpSettings(tester, signIn: true);
+    final broken = File('${dir.path}/picked.db');
+    await broken.writeAsString('this is not a database, SQLiteException(11): synthetic');
+    FilePicker.platform = _Picker(broken.path);
+    await settle(tester, 300);
+
+    await tapText(tester, 'Restore Database');
+    await tester.tap(find.text('Browse File').first);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Replace'));
+    await tester.pump();
+    await settle(tester, 1500);
+
+    expect(find.textContaining('Restore failed'), findsOneWidget);
+    expect(find.textContaining(RegExp('Exception|Error:|Instance of')), findsNothing);
+    expect(find.textContaining('Restored successfully'), findsNothing);
+    await settle(tester, 500);
+  });
+
   testWidgets('erasing everything resets planning, Money Map and the assistant (#35)', (tester) async {
     await pumpSettings(tester, signIn: true);
     final planning = container.read(planningStateProvider.notifier);

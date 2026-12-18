@@ -1132,9 +1132,10 @@ class BackupService {
         await db.close();
       }
     } catch (e) {
-      return BackupValidationResult(
+      AppLogger.w('Backup validation failed (${e.runtimeType})', tag: 'BackupService');
+      return const BackupValidationResult(
         isValid: false,
-        errorMessage: 'Validation failed: $e',
+        errorMessage: 'The selected file could not be read as a Money Manager backup.',
       );
     }
   }
@@ -1365,10 +1366,11 @@ class BackupService {
 
       return await restoreFromFile(File(path), format: format);
     } catch (e) {
-      return RestoreResult(
+      AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
+      return const RestoreResult(
         success: false,
         message: 'Restore error',
-        errorMessage: '$e',
+        errorMessage: 'The file could not be restored. Your data is unchanged.',
       );
     } finally {
       // The picker leaves a copy of the chosen file in the app cache.
@@ -1432,10 +1434,11 @@ class BackupService {
       }
       return await restoreFromFile(downloaded, format: format);
     } catch (e) {
-      return RestoreResult(
+      AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
+      return const RestoreResult(
         success: false,
         message: 'Restore error',
-        errorMessage: '$e',
+        errorMessage: 'The file could not be restored. Your data is unchanged.',
       );
     } finally {
       if (downloaded != null && await downloaded.exists()) await downloaded.delete();
