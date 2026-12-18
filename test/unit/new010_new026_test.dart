@@ -9,6 +9,8 @@ import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
+import 'package:money_manager/providers/debts_provider.dart';
+import 'package:money_manager/providers/savings_goals_provider.dart';
 import 'package:money_manager/providers/transactions_provider.dart';
 
 /// NEW-010 (split rows never use Credit Card Payment) and NEW-026 (Advanced
@@ -102,7 +104,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     await db.close();
   });
 
@@ -195,6 +197,8 @@ void main() {
       await container.read(accountsProvider.notifier).loadAccounts();
       await container.read(categoriesProvider.notifier).loadCategories();
       await container.read(transactionsProvider.notifier).loadTransactions();
+      await container.read(debtsProvider.notifier).loadDebts();
+      await container.read(savingsGoalsProvider.notifier).loadGoals();
       container.listen(derivedAnalyticsProvider, (_, __) {});
       final v = container.read(derivedAnalyticsProvider);
       expect((v.totalBalance * 100).round(), 970000);
