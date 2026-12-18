@@ -75,13 +75,35 @@ class TransactionDao {
     }
   }
 
+  /// An income or expense row uses a category of its own kind (or one for both).
+  Future<void> _requireCategoryFitsType(DatabaseExecutor txn, Transaction tx) async {
+    if (tx.type == 'transfer') return;
+    final rows = await txn.query('category', columns: ['type'], where: 'id = ?', whereArgs: [tx.categoryId]);
+    if (rows.isEmpty) return; // the foreign key rejects a category that does not exist
+    final type = rows.single['type'] as String;
+    if (type != 'both' && type != 'person' && type != tx.type) {
+      throw StateError('"${tx.title}" is ${tx.type}, but its category is for ${type == 'transfer' ? 'transfers' : type}. Choose a matching category.');
+    }
+  }
+
   /// [requireDestination] is set for entries typed in the app (form, bulk,
   /// Quick Log); imports keep their old, more lenient behaviour.
   Future<int> insertInTransaction(DatabaseExecutor txn, Transaction tx,
       {bool requireDestination = false}) async {
     await _validateAccounts(txn, tx);
-    if (requireDestination) await _requireDestination(txn, tx);
+    if (requireDestination) {
+      _requireRecurrenceEndAfterStart(tx);
+      await _requireDestination(txn, tx);
+    }
     return _insertAndAdjust(txn, tx);
+  }
+
+  void _requireRecurrenceEndAfterStart(Transaction tx) {
+    final end = tx.recurrenceEndDate;
+    if (tx.recurrence == 'none' || end == null) return;
+    if (DateTime(end.year, end.month, end.day).isBefore(DateTime(tx.date.year, tx.date.month, tx.date.day))) {
+      throw StateError('The repeat end date cannot be before the start date.');
+    }
   }
 
   /// A transfer or card payment always moves money between two accounts (#2).
@@ -123,10 +145,14 @@ class TransactionDao {
 
   Future<List<int>> insertBatch(List<Transaction> transactions) async {
     final db = await _dbProvider.database;
-    return db.transaction((txn) async => [
-      for (final transaction in transactions)
-        await insertInTransaction(txn, transaction, requireDestination: true),
-    ]);
+    return db.transaction((txn) async {
+      final ids = <int>[];
+      for (final transaction in transactions) {
+        await _requireCategoryFitsType(txn, transaction);
+        ids.add(await insertInTransaction(txn, transaction, requireDestination: true));
+      }
+      return ids;
+    });
   }
 
   Future<bool> postDueRecurrences(DateTime today) async {
@@ -180,10 +206,19 @@ class TransactionDao {
         );
         final legacyThrough =
             legacyRows.isEmpty ? null : legacyRows.single['date'] as String;
+        // Older builds moved a daily rule's weekend dates onto weekdays, so those
+        // days were never posted. Which of them the user wanted cannot be told, so a
+        // daily rule only posts days after its latest posted day; nothing is back-filled.
+        final dailyFloor = template.recurrence == 'daily' && postedDates.isNotEmpty
+            ? postedDates.reduce((a, b) => a.compareTo(b) >= 0 ? a : b)
+            : null;
+        final templateParts = await txn.query('transaction_log',
+            where: 'parent_id = ?', whereArgs: [templateId], orderBy: 'id ASC');
 
         for (final date in RecurrenceEngine.datesThrough(template, today)) {
           final scheduledDate = date.toIso8601String().substring(0, 10);
-          if ((ruleResume != null && scheduledDate.compareTo(ruleResume) <= 0) ||
+          if ((dailyFloor != null && scheduledDate.compareTo(dailyFloor) < 0) ||
+              (ruleResume != null && scheduledDate.compareTo(ruleResume) <= 0) ||
               (sourceResume != null && scheduledDate.compareTo(sourceResume) <= 0) ||
               (destinationResume != null && scheduledDate.compareTo(destinationResume) <= 0) ||
               postedDates.contains(scheduledDate) ||
@@ -200,11 +235,26 @@ class TransactionDao {
             recurrenceEndDate: null,
             createdAt: today,
           );
-          await txn.insert('transaction_log', {
-            ...entry.toMap(),
+          final entryMap = entry.toMap();
+          final copyId = await txn.insert('transaction_log', {
+            ...entryMap,
             'recurrence_template_id': templateId,
             'recurrence_scheduled_date': scheduledDate,
           });
+          // Each copy carries the same category split as its rule.
+          for (final part in templateParts) {
+            await txn.insert('transaction_log', {
+              ...part,
+              'id': null,
+              'parent_id': copyId,
+              'account_id': entry.accountId,
+              'type': entry.type,
+              'date': entryMap['date'],
+              'created_at': entryMap['created_at'],
+              'is_private': entryMap['is_private'],
+              'is_budget_included': entryMap['is_budget_included'],
+            });
+          }
           await _adjustBalances(txn, entry, 1);
           posted = true;
         }
@@ -235,6 +285,9 @@ class TransactionDao {
       if (cat.isEmpty || cat.single['is_archived'] == 1 || cat.single['type'] == 'transfer') {
         throw StateError('Choose an active income or expense category.');
       }
+      if (await CategoryRules.isCardPaymentId(txn, categoryId)) {
+        throw StateError('Credit Card Payment is only for card payments; use the card payment flow.');
+      }
       final catType = cat.single['type'] as String;
       final targets = txs.where((tx) => tx.id != null && tx.type != 'transfer').toList();
       for (final tx in targets) {
@@ -251,7 +304,8 @@ class TransactionDao {
         }
       }
       for (final tx in targets) {
-        await txn.update('transaction_log', {'category_id': categoryId},
+        // The old subcategory belonged to the old category.
+        await txn.update('transaction_log', {'category_id': categoryId, 'subcategory_id': null},
             where: 'id = ?', whereArgs: [tx.id]);
       }
     });
@@ -306,6 +360,11 @@ class TransactionDao {
     final db = await _dbProvider.database;
     await db.transaction((txn) async {
       for (var index = 0; index < original.length; index++) {
+        // A saved entry that already breaks the rule can still be edited in other ways.
+        if (updated[index].categoryId != original[index].categoryId ||
+            updated[index].type != original[index].type) {
+          await _requireCategoryFitsType(txn, updated[index]);
+        }
         if (await _updateInTransaction(txn, updated[index], original[index]) != 1) {
           throw StateError('A transaction no longer exists.');
         }
@@ -323,6 +382,13 @@ class TransactionDao {
     await _refuseGoalOrDebtEntry(txn, newTx.id!);
     final saved = await _getTransaction(txn, newTx.id!);
     if (saved == null) return 0;
+    if (saved.parentId != null || newTx.parentId != saved.parentId) throw _partRefusal();
+    // An older entry whose dates already disagree can still be edited in other ways.
+    if (newTx.toMap()['date'] != saved.toMap()['date'] ||
+        newTx.recurrenceEndDate != saved.recurrenceEndDate ||
+        newTx.recurrence != saved.recurrence) {
+      _requireRecurrenceEndAfterStart(newTx);
+    }
 
     // Compare the persisted representation so date-only fields and rounded
     // amounts are compared with the same precision as SQLite.
@@ -419,9 +485,15 @@ class TransactionDao {
     });
   }
 
+  /// A split part only changes through its parent, so the parts always add up
+  /// to the parent's amount.
+  LinkedEntryException _partRefusal() => LinkedEntryException(
+      'This is one part of a split transaction. Change or delete the whole transaction instead.');
+
   Future<int> _deleteTransaction(DatabaseExecutor db, int id) async {
     final saved = await _getTransaction(db, id);
     if (saved == null) return 0;
+    if (saved.parentId != null) throw _partRefusal();
 
     // A deleted automatic occurrence must stay deleted: the rule skips every
     // date up to it (all earlier dates are already posted or skipped).
