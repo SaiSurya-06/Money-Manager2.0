@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/constants/app_constants.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/premium_background.dart';
@@ -20,7 +21,8 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
   final _confirmPinController = TextEditingController();
   String _selectedCurrency = 'USD';
 
-  final List<String> _currencies = ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD'];
+  final List<String> _currencies = AppConstants.supportedCurrencies;
+  bool _working = false;
 
   @override
   void dispose() {
@@ -31,13 +33,15 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_working || !_formKey.currentState!.validate()) return;
 
     if (_pinController.text != _confirmPinController.text) {
       ToastNotification.show(context, 'PINs do not match!', isError: true);
       return;
     }
 
+    // A second tap while the PIN is being prepared would be refused and look like a failure.
+    setState(() => _working = true);
     final success = await ref.read(authProvider.notifier).setupPin(
           _nameController.text.trim(),
           _selectedCurrency,
@@ -45,6 +49,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
         );
 
     if (!mounted) return;
+    setState(() => _working = false);
     if (success) {
       ToastNotification.show(context, 'Profile set up successfully!');
     } else {
@@ -148,6 +153,13 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                         ),
                   ),
                   const SizedBox(height: 8),
+                  if (authState.profiles.isNotEmpty)
+                    // One ledger, one currency: extra profiles use the ledger's.
+                    Text(
+                      '${authState.profiles.first.preferredCurrency} (shared by all profiles)',
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    )
+                  else
                   DropdownButtonFormField<String>(
                     value: _selectedCurrency,
                     decoration: const InputDecoration(
@@ -233,8 +245,13 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
 
                   // Submit Button
                   ElevatedButton(
-                    onPressed: _submit,
-                    child: const Text('Create Profile'),
+                    onPressed: _working ? null : _submit,
+                    child: _working
+                        ? const SizedBox(
+                            width: 20, height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Create Profile'),
                   ),
                   const SizedBox(height: 40),
                 ],
