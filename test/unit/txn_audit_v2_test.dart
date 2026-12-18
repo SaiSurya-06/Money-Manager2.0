@@ -8,6 +8,7 @@ import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/core/finance/ledger_csv.dart';
 import 'package:money_manager/core/finance/ledger_rules.dart';
+import 'package:money_manager/core/utils/excel_export_helper.dart';
 import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/transaction.dart';
@@ -393,6 +394,27 @@ void main() {
       expect(transactionTags(rows.first), ['trip', 'work']);
     });
 
+    test('the Excel export keeps the ledger filters and whole calendar days, and counts each split once', () {
+      final rows = [
+        row(1, DateTime(2026, 12, 4), tags: 'Trip'),
+        row(2, DateTime(2026, 12, 10, 18, 30), tags: 'trip'), // late on the last chosen day
+        row(3, DateTime(2026, 12, 11), tags: 'trip'), // the day after
+        row(4, DateTime(2026, 12, 5), tags: 'home'), // another tag
+        row(5, DateTime(2026, 12, 6), tags: 'trip').copyWith(accountId: 2),
+        row(6, DateTime(2026, 12, 6), tags: 'trip').copyWith(accountId: 3), // not a selected account
+        row(7, DateTime(2026, 12, 7), tags: 'trip').copyWith(parentId: 2), // a split part
+      ];
+      final notifier = container(rows).read(transactionsProvider.notifier);
+      notifier.setFilterAccounts([1, 2]);
+      notifier.setSelectedTags(['trip']);
+      final exported = notifier.excelExportTransactions(
+          dateRange: DateTimeRange(start: DateTime(2026, 12, 4), end: DateTime(2026, 12, 10)));
+      expect(exported.map((t) => t.id), [2, 5, 1]);
+      expect(ExcelExportHelper.transactionRows(exported, const {}, const {}), hasLength(3));
+      // No range chosen: the ledger filters alone decide.
+      expect(notifier.excelExportTransactions().map((t) => t.id), [3, 2, 5, 1]);
+    });
+
     test('a payment saved as an expense into a card shows in the card sheet and the ledger filtered by that card', () async {
       // Saved the way the form saves it: an expense in the Credit Card Payment category with the card as destination.
       await dao.insertTransaction(entry('Card bill', 2000, 'expense',
@@ -552,6 +574,19 @@ void main() {
         {'categoryId': 2, 'amount': 40},
       ]);
       expect(parts, [(categoryId: 1, amount: 60.0), (categoryId: 2, amount: 40.0)]);
+    });
+  });
+
+  group('No. 82 account failures are told plainly', () {
+    test('a failed account action shows a plain sentence and keeps the detail out of the message', () async {
+      final accounts = AccountsNotifier();
+      addTearDown(accounts.dispose);
+      await db.execute('DROP TABLE account');
+      expect(await accounts.archiveAccount(bank), isFalse);
+      expect(accounts.state.errorMessage, 'Could not archive the account. Please try again.');
+      await accounts.loadAccounts();
+      expect(accounts.state.errorMessage, 'Could not load the accounts. Please try again.');
+      expect(accounts.state.errorMessage, isNot(contains('no such table')));
     });
   });
 
