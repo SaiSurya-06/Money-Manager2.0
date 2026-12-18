@@ -281,8 +281,9 @@ void main() {
     });
 
     test('the filtered list is reused until the rows or a filter change, and stays sorted', () async {
-      for (final (title, day, amount) in [('UAT_A', 3, 10.0), ('UAT_B', 9, 20.0), ('UAT_C', 6, 30.0)]) {
-        await dao.insertTransaction(entry(amount, date: DateTime(now.year, now.month, 1).add(Duration(days: day)), title: title));
+      // Always before today, so the entry added below (dated today) is newest on any date.
+      for (final (title, daysAgo, amount) in [('UAT_A', 7, 10.0), ('UAT_B', 1, 20.0), ('UAT_C', 4, 30.0)]) {
+        await dao.insertTransaction(entry(amount, date: today.subtract(Duration(days: daysAgo)), title: title));
       }
       final container = ProviderContainer();
       addTearDown(container.dispose);

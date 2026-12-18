@@ -104,11 +104,13 @@ void main() {
 
     expect(find.text('Export Monthly Budget Report'), findsNothing);
     expect(find.textContaining('Failed to export CSV'), findsOneWidget);
-    expect(find.textContaining('storage is offline'), findsOneWidget);
+    // Plain message for the person; the exception text belongs in the log only.
+    expect(find.textContaining('storage is offline'), findsNothing);
+    expect(find.textContaining('PlatformException'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('#61 a failed debt save shows the reason and keeps the form open', (tester) async {
+  testWidgets('#61 a failed debt save shows a plain message and keeps the form open', (tester) async {
     await pump(tester, const DebtsPage());
     await tester.tap(find.text('Add Debt / Loan'));
     await settle(tester);
@@ -124,11 +126,12 @@ void main() {
     await settle(tester);
 
     expect(find.textContaining('Failed to add debt'), findsOneWidget);
+    expect(find.textContaining('storage is offline'), findsNothing);
     expect(find.text('Track Debt'), findsOneWidget);
     expect(find.text('Debt added successfully.'), findsNothing);
   });
 
-  testWidgets('#61 a failed goal save shows the reason and keeps the form open', (tester) async {
+  testWidgets('#61 a failed goal save keeps the form open and shows no raw error text', (tester) async {
     await pump(tester, const SavingsGoalsPage());
     await tester.tap(find.text('Create Savings Goal'));
     await settle(tester);
@@ -139,7 +142,9 @@ void main() {
     await tester.tap(find.text('Create Goal'));
     await settle(tester);
 
-    expect(find.textContaining('storage is offline'), findsOneWidget);
+    expect(find.textContaining('Failed to add savings goal'), findsOneWidget);
+    expect(find.textContaining('storage is offline'), findsNothing);
+    expect(find.textContaining('PlatformException'), findsNothing);
     expect(find.text('Create Goal'), findsOneWidget);
     expect(find.text('Savings goal created.'), findsNothing);
   });
