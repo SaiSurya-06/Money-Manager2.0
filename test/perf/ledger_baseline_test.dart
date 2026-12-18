@@ -88,10 +88,8 @@ void main() {
           ? await budgetMonth("strftime('%Y-%m', r.date) = ?", ['2023-06'])
           : -1;
       // ignore: avoid_print
-      print('PERF5 rows=$rows month_new=$month month_old=$monthOld account_new=$byAccount '
-          'account_old=$accountOld budget_month_new=$spendNew budget_month_old=$spendOld');
-      // ignore: avoid_print
-      print('PERF rows=$rows median_ms all=$all month=$month account=$byAccount search=$search recalc=$recalc');
+      print('PERF rows=$rows median_ms all=$all month=$month account=$byAccount search=$search recalc=$recalc '
+          'month_old=$monthOld account_old=$accountOld budget_new=$spendNew budget_old=$spendOld');
     }, timeout: const Timeout(Duration(minutes: 5)));
   }
 }
