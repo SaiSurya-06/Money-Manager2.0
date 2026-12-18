@@ -325,6 +325,38 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
   }
 }
 
+/// Shows what would change and applies it only after the owner agrees (audit #62).
+/// [changes] are new limits in paise by category id; [before] are the current limits.
+@visibleForTesting
+Future<void> confirmAndApplyReductions(
+  BuildContext context, {
+  required Map<int, int> changes,
+  required Map<int?, String> names,
+  required Map<int, double> before,
+  required String currency,
+  required Future<bool> Function(Map<int, int> newLimitsMinor) apply,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Reduce these budgets?'),
+      content: Text(changes.entries.map((e) =>
+          '${names[e.key]}: ${CurrencyFormatter.format(before[e.key]!, currency)} to ${CurrencyFormatter.format(e.value / 100, currency)}').join('\n')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Apply')),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  final saved = await apply(changes);
+  if (!context.mounted) return;
+  ToastNotification.show(context,
+      saved ? '${changes.length} budget${changes.length == 1 ? '' : 's'} reduced.'
+            : 'The budgets could not be saved. Nothing was changed.',
+      isError: !saved);
+}
+
 class GoalFormSheet extends ConsumerStatefulWidget {
   final SavingsGoal? goal;
   const GoalFormSheet({super.key, this.goal});
@@ -773,27 +805,14 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                                 ToastNotification.show(context, 'None of these categories has a budget to reduce.', isError: true);
                                 return;
                               }
-                              final names = {for (final c in categoriesState.categories) c.id: c.name};
-                              final before = {for (final b in budgetsState.budgets) b.categoryId: b.limitAmount};
-                              final confirmed = await showDialog<bool>(
-                                context: context,
-                                builder: (dialog) => AlertDialog(
-                                  title: const Text('Reduce these budgets?'),
-                                  content: Text(changes.entries.map((e) =>
-                                      '${names[e.key]}: ${CurrencyFormatter.format(before[e.key]!, currency)} to ${CurrencyFormatter.format(e.value / 100, currency)}').join('\n')),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-                                    TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Apply')),
-                                  ],
-                                ),
+                              await confirmAndApplyReductions(
+                                context,
+                                changes: changes,
+                                names: {for (final c in categoriesState.categories) c.id: c.name},
+                                before: {for (final b in budgetsState.budgets) b.categoryId: b.limitAmount},
+                                currency: currency,
+                                apply: ref.read(budgetsProvider.notifier).applyOptimizations,
                               );
-                              if (confirmed != true) return;
-                              final saved = await ref.read(budgetsProvider.notifier).applyOptimizations(changes);
-                              if (!mounted || !context.mounted) return;
-                              ToastNotification.show(context,
-                                  saved ? '${changes.length} budget${changes.length == 1 ? '' : 's'} reduced.'
-                                        : 'The budgets could not be saved. Nothing was changed.',
-                                  isError: !saved);
                             },
                             icon: const Icon(Icons.flash_on, size: 16),
                             label: const Text('Apply Budget Optimization', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),

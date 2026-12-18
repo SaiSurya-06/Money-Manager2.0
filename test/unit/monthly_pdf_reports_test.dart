@@ -172,6 +172,66 @@ void main() {
           reason: 'the two reports are different documents');
     });
 
+    group('the figures printed in the income and expense report', () {
+      test('are the ledger totals to the paisa, with the largest expenses first', () {
+        final figures = IncomeExpenseFigures.compute(transactions);
+
+        expect(figures.totalIncomeMinor, 500000);
+        expect(figures.incomeCount, 1);
+        // 350.00 + 1,500.00 + 200.00: an expense left out of the budget still counts here.
+        expect(figures.totalExpenseMinor, 205000);
+        expect(figures.expenseCount, 3);
+        expect(figures.totalIncomeMinor - figures.totalExpenseMinor, 295000);
+        expect(figures.incomeByCatMinor, {1: 500000});
+        expect(figures.expenseByCatMinor, {2: 35000, 3: 150000, 4: 20000});
+        expect(figures.expenseByCatCount, {2: 1, 3: 1, 4: 1});
+        expect(figures.topExpenses.map((t) => t.title),
+            ['Apartment Rent', 'Supermarket Groceries', 'Company Dinner (Reimbursable)']);
+      });
+
+      test('count a split once in the totals and by part in the categories', () {
+        final now = DateTime(2026, 3, 1);
+        Transaction row(int id, double amount, int category, {int? parent}) => Transaction(
+              id: id, accountId: 1, categoryId: category, title: 'Split $id', amount: amount,
+              type: 'expense', date: DateTime(2026, 3, 8), isPrivate: false, createdAt: now,
+              parentId: parent,
+            );
+
+        final figures = IncomeExpenseFigures.compute([
+          row(10, 1000.0, 2),
+          row(11, 600.0, 2, parent: 10),
+          row(12, 400.0, 3, parent: 10),
+        ]);
+
+        expect(figures.totalExpenseMinor, 100000);
+        expect(figures.expenseCount, 1);
+        expect(figures.expenseByCatMinor, {2: 60000, 3: 40000});
+        expect(figures.topExpenses.map((t) => t.id), [10]);
+      });
+
+      test('leave out transfers and card payments, which only move money', () {
+        final now = DateTime(2026, 3, 1);
+        final figures = IncomeExpenseFigures.compute([
+          Transaction(
+            id: 1, accountId: 1, categoryId: 2, title: 'To savings', amount: 700.0, type: 'transfer',
+            date: DateTime(2026, 3, 3), isPrivate: false, createdAt: now, transferToAccountId: 2,
+          ),
+          Transaction(
+            id: 2, accountId: 1, categoryId: 2, title: 'Card bill', amount: 900.0, type: 'expense',
+            date: DateTime(2026, 3, 4), isPrivate: false, createdAt: now, transferToAccountId: 2,
+          ),
+          Transaction(
+            id: 3, accountId: 1, categoryId: 2, title: 'Lunch', amount: 120.5, type: 'expense',
+            date: DateTime(2026, 3, 5), isPrivate: false, createdAt: now,
+          ),
+        ]);
+
+        expect(figures.totalExpenseMinor, 12050);
+        expect(figures.expenseCount, 1);
+        expect(figures.totalIncomeMinor, 0);
+      });
+    });
+
     test('SHA-256 checksum calculation is deterministic', () {
       final sampleBytes = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8, 9]);
       final hash1 = MonthlyPdfReportService.calculateChecksum(sampleBytes);

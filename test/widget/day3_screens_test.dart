@@ -17,6 +17,7 @@ import 'package:money_manager/pages/budgets/widgets/plan_tab.dart';
 import 'package:money_manager/pages/budgets/widgets/planning_wizard.dart';
 import 'package:money_manager/pages/categories/category_form.dart';
 import 'package:money_manager/pages/more/more_page.dart';
+import 'package:money_manager/pages/savings/savings_goals_page.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 import 'package:money_manager/providers/auth_provider.dart';
@@ -379,13 +380,82 @@ void main() {
 
   });
 
-  test('#62 reductions are confirmed before they are applied', () {
-    final source = File('lib/pages/savings/savings_goals_page.dart').readAsStringSync();
-    final ask = source.indexOf("Text('Reduce these budgets?')");
-    final refuse = source.indexOf('if (confirmed != true) return;', ask);
-    final apply = source.indexOf('.applyOptimizations(changes)');
-    expect(ask, greaterThan(0));
-    expect(refuse, inExclusiveRange(ask, apply));
+  group('#62 reductions are confirmed before they are applied', () {
+    final applied = <Map<int, int>>[];
+    var saves = true;
+
+    Future<void> open(WidgetTester tester) async {
+      applied.clear();
+      saves = true;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => confirmAndApplyReductions(
+                context,
+                changes: {1: 650000, 2: 1400000}, // new limits in paise
+                names: {1: 'Dining', 2: 'Shopping'},
+                before: {1: 8000.0, 2: 15000.0},
+                currency: 'INR',
+                apply: (limits) async {
+                  applied.add(limits);
+                  return saves;
+                },
+              ),
+              child: const Text('Optimise'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Optimise'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the owner sees each budget with its old and new limit, and nothing is saved yet', (tester) async {
+      await open(tester);
+
+      expect(find.text('Reduce these budgets?'), findsOneWidget);
+      expect(find.textContaining('Dining'), findsOneWidget);
+      expect(find.textContaining('Shopping'), findsOneWidget);
+      expect(find.textContaining('₹8,000'), findsOneWidget);
+      expect(find.textContaining('₹6,500'), findsOneWidget);
+      expect(applied, isEmpty);
+    });
+
+    testWidgets('Cancel applies nothing', (tester) async {
+      await open(tester);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(applied, isEmpty);
+      expect(find.textContaining('reduced'), findsNothing);
+    });
+
+    testWidgets('Apply saves exactly the shown limits and says how many budgets changed', (tester) async {
+      await open(tester);
+
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(applied, [
+        {1: 650000, 2: 1400000},
+      ]);
+      expect(find.text('2 budgets reduced.'), findsOneWidget);
+    });
+
+    testWidgets('a failed save is reported and not announced as done', (tester) async {
+      await open(tester);
+      saves = false;
+
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('The budgets could not be saved. Nothing was changed.'), findsOneWidget);
+      expect(find.textContaining('reduced.'), findsNothing);
+    });
   });
 
   group('#21 controls that did nothing are gone', () {

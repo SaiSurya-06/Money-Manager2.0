@@ -68,8 +68,10 @@ void main() {
   testWidgets('the date picker is dark on dark and light on light, so its text is never white on white', (tester) async {
     for (final brightness in [Brightness.light, Brightness.dark]) {
       late ColorScheme scheme;
+      // No theme animation: otherwise the second pass still sees the first theme.
       await tester.pumpWidget(MaterialApp(
         theme: ThemeData(brightness: brightness),
+        themeAnimationDuration: Duration.zero,
         home: Builder(
           builder: (context) => pickerTheme(
             context,
@@ -80,6 +82,7 @@ void main() {
           ),
         ),
       ));
+      await tester.pump();
       expect(scheme.brightness, brightness);
       // Text drawn in onSurface must contrast with the surface it sits on.
       expect(scheme.onSurface.computeLuminance() > 0.5, brightness == Brightness.dark);

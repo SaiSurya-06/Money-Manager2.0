@@ -31,9 +31,21 @@ class FinancialSnapshotBuilder {
     return key < nowKey ? DateTime(year, monthNumber + 1, 0) : DateTime(year, monthNumber);
   }
 
+  /// Completed months before the selected one that the forecasts and the income stability
+  /// read. Older entries are not loaded: they cannot change a figure of the last two years.
+  /// shortcut: a longer history is not read, raise this if forecasts need it.
+  static const historyMonths = 24;
+
+  /// 'yyyy-MM' of the first month the snapshot reads for [month].
+  static String historyStart(String month) {
+    final parts = month.split('-');
+    final first = DateTime(int.parse(parts[0]), int.parse(parts[1]) - historyMonths);
+    return '${first.year.toString().padLeft(4, '0')}-${first.month.toString().padLeft(2, '0')}';
+  }
+
   Future<FinancialSnapshot> build(String month) async {
     final now = _clock();
-    final transactions = await _transactionDao.getAllTransactions();
+    final transactions = await _transactionDao.getTransactionsFromMonth(historyStart(month));
     final categories = await _categoryDao.getAllCategories();
     final budgets = await _budgetDao.getBudgetsForMonth(month);
     final goals = await _savingsGoalDao.getAllSavingsGoals();

@@ -98,7 +98,9 @@ void main() {
           'record_data': '{}', 'created_at': '2026-01-01',
         });
       }
-      final rows = await db.query('transaction_log', orderBy: 'id');
+      // Later upgrade steps may add columns, so the rows are compared on what v23 stored.
+      const stored = ['id', 'account_id', 'category_id', 'title', 'amount', 'amount_minor', 'type', 'date'];
+      final rows = await db.query('transaction_log', columns: stored, orderBy: 'id');
       final balances = await db.query('account', columns: ['id', 'balance', 'balance_minor']);
       for (final index in ['date', 'account', 'category', 'parent']) {
         await db.execute('DROP INDEX transaction_log_$index');
@@ -108,14 +110,18 @@ void main() {
 
       db = await AppDatabase.instance.database;
       expect(await db.getVersion(), AppDatabase.schemaVersion);
-      expect(AppDatabase.schemaVersion, 24);
+      expect(AppDatabase.schemaVersion, greaterThanOrEqualTo(24));
       expect(await db.query('sync_queue'), isEmpty);
-      expect(await db.query('transaction_log', orderBy: 'id'), rows);
+      expect(await db.query('transaction_log', columns: stored, orderBy: 'id'), rows);
       expect(await db.query('account', columns: ['id', 'balance', 'balance_minor']), balances);
       final indexes = (await db.rawQuery(
               "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'transaction_log_%'"))
-          .length;
-      expect(indexes, 4);
+          .map((r) => r['name'])
+          .toSet();
+      expect(indexes, containsAll([
+        'transaction_log_date', 'transaction_log_account',
+        'transaction_log_category', 'transaction_log_parent',
+      ]));
     });
 
     test('changing accounts and transactions no longer fills the sync queue', () async {
