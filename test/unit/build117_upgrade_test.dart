@@ -46,7 +46,7 @@ void main() {
       'is_private': 0, 'tags': '', 'parent_id': parent, 'transfer_to_account_id': to,
       'created_at': stamp, 'is_budget_included': 1,
     });
-    if (parent == null && recurrence == 'none') {
+    if (parent == null) { // a recurring rule is also a real entry that moved its balance
       final sign = type == 'income' ? 1 : -1;
       expected[acc] = expected[acc]! + sign * minor;
       if (to != null) expected[to] = expected[to]! + minor;

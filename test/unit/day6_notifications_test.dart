@@ -93,7 +93,7 @@ void main() {
   });
 
   test('#114 the widget only shows a spend stored today', () {
-    final widget = File('android/app/src/main/kotlin/com/saisurya/moneymanager/MoneyWidgetProvider.kt').readAsStringSync();
+    final widget = (Directory('android/app/src/main/kotlin').listSync(recursive: true).whereType<File>().firstWhere((f) => f.path.endsWith('MoneyWidgetProvider.kt'))).readAsStringSync();
     final analytics = File('lib/providers/analytics_provider.dart').readAsStringSync();
     expect(analytics, contains("'today_spend_date'"));
     expect(widget, contains('today_spend_date'));
