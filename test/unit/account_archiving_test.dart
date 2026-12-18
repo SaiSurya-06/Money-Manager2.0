@@ -314,6 +314,13 @@ void main() {
         'Recurrence End Date,Is Private,Destination Account,Deduct from Budget';
     const row = '2026-01-01,Transfer,20,transfer,Other,Checking,,none,,no,Savings,no';
 
+    // A CSV file cannot create accounts (#5), so both are on the device first.
+    for (final name in ['Checking', 'Savings']) {
+      await accountDao.insertAccount(Account(
+        name: name, type: 'Bank', balance: 0, icon: 'account_balance',
+        color: '#4CAF50', isShared: false, createdAt: DateTime(2026, 1, 1),
+      ));
+    }
     final service = BackupService.instance;
     await service.importDataFromCsv('$header\r\n$row');
     final entry = (await transactionDao.getAllTransactions()).single;
