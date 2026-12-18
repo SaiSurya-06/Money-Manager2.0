@@ -15,13 +15,14 @@ function backend() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../assets/gas_sync_template.js'), 'utf8'), scope);
   scope.v3Digest = digest;
   scope.getValueByKey = (_, key) => data.get(key);
+  scope.keysWithPrefix = (_, prefix) => [...data.keys()].filter((key) => key.startsWith(prefix));
+  scope.rowsWithPrefix = (_, prefix) => [...data].filter(([key]) => key.startsWith(prefix))
+    .map(([key, value]) => ({ key, value }));
   scope.setValueByKey = (_, key, value, remove = []) => {
     for (const item of remove) data.delete(item);
     data.set(key, value);
   };
-  const sheet = {
-    getDataRange: () => ({ getValues: () => [['Key', 'Value'], ...data] }),
-  };
+  const sheet = {};
   const token = 'a'.repeat(64);
   const room = 'r'.repeat(24);
   const now = 1000000000;
@@ -148,7 +149,9 @@ test('Apps Script refuses writes on the routes without authorisation by default'
   assert.match(script.chunk(), /old sync protocol/);
   assert.match(script.snapshot(), /old sync protocol/);
   assert.deepEqual(script.writes, []);
-  assert.equal(script.read(), 'stored');
+  // Reading is behind the same opt-in, so old-format data is not served to anyone.
+  assert.match(script.read(), /old sync protocol/);
+  assert.doesNotMatch(script.read(), /stored/);
 });
 
 test('Apps Script accepts those writes only after the owner opts in', () => {
@@ -156,9 +159,14 @@ test('Apps Script accepts those writes only after the owner opts in', () => {
   assert.equal(script.chunk(), 'assembled');
   assert.equal(script.snapshot(), 'assembled');
   assert.equal(script.writes.length, 2);
+  assert.equal(script.read(), 'stored');
   const other = legacyScript({ ALLOW_LEGACY_WRITES: 'yes please' });
   assert.match(other.snapshot(), /old sync protocol/);
+  assert.match(other.read(), /old sync protocol/);
 });
+
+// The server joins its own directory with path, so the tests do the same.
+const stored = (name) => path.join('/server', name);
 
 function nodeServer(env = {}) {
   const files = new Map();
@@ -172,20 +180,33 @@ function nodeServer(env = {}) {
   const app = { use(fn) { middleware.push(fn); }, get: register('GET'), post: register('POST'), listen() {} };
   const express = () => app;
   express.text = () => (req, res, next) => next();
+  const fault = { write: false, rename: false };
   const fakeFs = {
     existsSync: (file) => files.has(file),
     readFileSync: (file) => files.get(file),
-    writeFileSync: (file, data) => files.set(file, data),
-    renameSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
+    writeFileSync: (file, data) => {
+      if (fault.write) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      files.set(file, data);
+    },
+    renameSync: (from, to) => {
+      if (fault.rename) throw Object.assign(new Error('denied'), { code: 'EPERM' });
+      files.set(to, files.get(from));
+      files.delete(from);
+    },
   };
   const scope = vm.createContext({
     require: (name) => ({ express, fs: fakeFs, path, crypto })[name],
     __dirname: '/server',
     process: { env },
+    Buffer,
     console,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8'), scope);
-  const call = (method, route, query, body) => {
+  const call = (method, route, rawQuery, body, viaQuery = false) => {
+    // The app sends its token in a header; viaQuery keeps the old query form.
+    const { auth_token: token, ...query } = rawQuery;
+    const headers = token && !viaQuery ? { 'x-auth-token': token } : {};
+    if (token && viaQuery) query.auth_token = token;
     const out = { status: 200, type: 'text/html', body: undefined };
     const res = {
       type(value) { out.type = value; return this; },
@@ -193,14 +214,28 @@ function nodeServer(env = {}) {
       send(value) { out.body = value; return this; },
     };
     const chain = routes[`${method} ${route}`];
-    const run = (i) => chain[i]({ query, body, ip: 'test', socket: {} }, res, () => run(i + 1));
+    const run = (i) => chain[i]({ query, body, headers, ip: 'test', socket: {} }, res, () => run(i + 1));
     run(0);
     return out;
   };
   return {
+    files,
+    fault,
+    scope,
     post: (query, body = 'AAAA') => call('POST', '/sync', query, body),
     get: (query) => call('GET', '/sync', query),
     root: (query) => call('GET', '/', query),
+    postViaQuery: (query, body = 'AAAA') => call('POST', '/sync', query, body, true),
+    getViaQuery: (query) => call('GET', '/sync', query, undefined, true),
+    // Same route, different client address (for the rate limiter).
+    from: (ip, query) => {
+      const out = { status: 200 };
+      const res = { type() { return this; }, status(code) { out.status = code; return this; }, send() { return this; } };
+      const chain = routes['GET /sync'];
+      const run = (i) => chain[i]({ query, headers: {}, ip, socket: {} }, res, () => run(i + 1));
+      run(0);
+      return out;
+    },
   };
 }
 
@@ -227,6 +262,100 @@ test('Node server lets only the registering token change or read a key', () => {
   assert.equal(server.root({ action: 'test' }).body, 'ok');
 });
 
+test('Node server takes the token from a header and ignores the query form unless the owner allows it', () => {
+  const server = nodeServer();
+  assert.equal(server.postViaQuery({ key: 'room', action: 'set_snapshot', auth_token: 'one' }).status, 401);
+  assert.equal(server.files.has(stored('auth.json')), false);
+  assert.equal(server.post({ key: 'room', action: 'set_snapshot', auth_token: 'one' }).body, 'assembled');
+  assert.equal(server.getViaQuery({ key: 'room', auth_token: 'one' }).status, 401);
+  assert.equal(server.get({ key: 'room', auth_token: 'one' }).body, 'AAAA');
+  const transition = nodeServer({ ALLOW_QUERY_TOKEN: 'true' });
+  assert.equal(transition.postViaQuery({ key: 'room', action: 'set_snapshot', auth_token: 'one' }).body, 'assembled');
+  assert.equal(transition.getViaQuery({ key: 'room', auth_token: 'one' }).body, 'AAAA');
+  assert.equal(transition.getViaQuery({ key: 'room', auth_token: 'two' }).status, 401);
+});
+
+test('Node server does not let a read claim a key, so the first writer after a read still registers it', () => {
+  const server = nodeServer();
+  assert.equal(server.get({ key: 'room', auth_token: 'thief' }).body, '404');
+  assert.equal(server.files.has(stored('auth.json')), false);
+  assert.equal(server.post({ key: 'room', action: 'set_snapshot', auth_token: 'owner' }).body, 'assembled');
+  assert.equal(server.get({ key: 'room', auth_token: 'thief' }).status, 401);
+  assert.equal(server.get({ key: 'room', auth_token: 'owner' }).body, 'AAAA');
+});
+
+test('Node server fails closed when a stored file cannot be parsed', () => {
+  const server = nodeServer();
+  const token = { auth_token: 'one' };
+  assert.equal(server.post({ key: 'room', action: 'set_snapshot', ...token }).body, 'assembled');
+  for (const file of [stored('db.json'), stored('versions.json'), stored('auth.json')]) {
+    const good = server.files.get(file);
+    server.files.set(file, '{not json');
+    const read = server.get({ key: 'room', since_version: '1', ...token });
+    const write = server.post({ key: 'room', action: 'set_snapshot', ...token }, 'BBBB');
+    assert.equal(read.status, 500, file);
+    assert.equal(write.status, 500, file);
+    assert.equal(server.files.get(file), '{not json', file);
+    assert.doesNotMatch(String(write.body), /assembled/);
+    server.files.set(file, good);
+  }
+  assert.equal(server.get({ key: 'room', ...token }).body, 'AAAA');
+});
+
+test('Node server answers an error, never an acknowledgement, when a write fails, and keeps earlier data', () => {
+  const server = nodeServer();
+  const token = { auth_token: 'one' };
+  assert.equal(server.post({ key: 'room', action: 'set_snapshot', ...token }).body, 'assembled');
+  for (const kind of ['write', 'rename']) {
+    server.fault[kind] = true;
+    for (const query of [
+      { key: 'room', action: 'set_snapshot' },
+      { key: 'room' },
+      { key: 'parts', action: 'set_chunk', index: '0', total: '1', val: 'ZZ' },
+    ]) {
+      const out = server.post({ ...query, ...token }, 'BBBB');
+      assert.equal(out.status, 500);
+      assert.doesNotMatch(String(out.body), /assembled|ok|chunk_received/);
+    }
+    server.fault[kind] = false;
+  }
+  assert.equal(server.get({ key: 'room', ...token }).body, 'AAAA');
+  assert.equal(server.files.has(stored('db.json.tmp')), true);
+  assert.equal(server.post({ key: 'room', action: 'set_snapshot', ...token }, 'CCCC').body, 'assembled');
+  assert.equal(server.get({ key: 'room', ...token }).body, 'CCCC');
+});
+
+test('Node server rejects unsafe keys and keeps in-progress chunks unreadable', () => {
+  const server = nodeServer();
+  const token = { auth_token: 'one' };
+  assert.match(server.post({ key: 'parts', action: 'set_chunk', index: '0', total: '2', val: 'AB', ...token }).body, /partial:1\/2/);
+  assert.equal(server.get({ key: 'parts_chunks', ...token }).status, 400);
+  assert.equal(server.get({ key: 'parts_chunks' }).status, 400);
+  assert.equal(server.post({ key: 'parts_chunks', action: 'set_snapshot', ...token }).status, 400);
+  assert.equal(server.get({ key: '../etc', ...token }).status, 400);
+  assert.equal(server.get({ key: 'a'.repeat(129), ...token }).status, 400);
+  assert.equal(server.get({ key: 'parts', ...token }).body, '404');
+});
+
+test('Node server forgets idle addresses so the rate limiter cannot grow without bound', () => {
+  const server = nodeServer();
+  const counts = () => vm.runInContext('requestCounts.size', server.scope);
+  let clock = 1000000;
+  vm.runInContext('Date.now = () => globalThis.__clock', server.scope);
+  server.scope.__clock = clock;
+  const tick = (ms) => { clock += ms; server.scope.__clock = clock; };
+  {
+    for (let i = 0; i < 5000; i++) server.from(`10.0.${Math.floor(i / 250)}.${i % 250}`, { action: 'test' });
+    assert.equal(counts(), 5000);
+    tick(61000);
+    server.from('192.0.2.1', { action: 'test' });
+    assert.equal(counts(), 1);
+    // A flood inside one window is capped, not unbounded.
+    for (let i = 0; i < 6000; i++) server.from(`172.16.${Math.floor(i / 250)}.${i % 250}`, { action: 'test' });
+    assert.ok(counts() <= 5000);
+  }
+});
+
 test('Node server verifies checksums and assembles chunks for an authorised writer', () => {
   const server = nodeServer();
   const token = { auth_token: 'one' };
@@ -249,7 +378,7 @@ test('Node server carries two partners in both directions on one room token', ()
   const A = { key: 'Ab12Cd__A_data' }, B = { key: 'Ab12Cd__B_data' };
   const put = (slot, body) => server.post({ ...slot, action: 'set_snapshot', ...t }, body).body;
   assert.equal(put(A, 'HOST1'), 'assembled');
-  // The host polls for the guest first. That read registers the guest's key.
+  // The host polls for the guest first. That read must not claim the guest's key.
   assert.equal(server.get({ ...B, ...t }).body, '404');
   assert.equal(put(B, 'GUEST1'), 'assembled');
   assert.equal(server.get({ ...A, ...t }).body, 'HOST1');
@@ -277,16 +406,48 @@ test('Node server labels its replies text/plain, which the app requires', () => 
 // Runs the unmodified template through doPost. Only Google's own services are
 // faked (spreadsheet, hashing, lock, output); the validation, sheet helpers,
 // digest and token check are the real code.
-function realAppsScript() {
-  let rows = [];
+// The fake sheet is a grid that counts the cells each call reads and writes, so
+// a test can show how much of the spreadsheet one request touches.
+function realAppsScript(properties = {}) {
+  const rows = [['Key', 'Value', 'UpdatedAt']];
+  const touched = { read: [], written: [] };
+  let maxRows = 1000;
   const sheet = {
-    appendRow: (row) => rows.push(row),
-    setFrozenRows() {},
-    getMaxRows: () => Math.max(rows.length, 1000),
-    insertRowsAfter() {},
-    getDataRange: () => ({ getValues: () => rows.map((row) => row.slice()) }),
-    getRange: () => {
-      const range = { setNumberFormat: () => range, setValues: (values) => { rows = values.map((row) => row.slice()); } };
+    getMaxRows: () => maxRows,
+    insertRowsAfter: (_, count) => { maxRows += count; },
+    getLastRow: () => {
+      let last = rows.length;
+      while (last > 0 && rows[last - 1].every((cell) => cell === '')) last--;
+      return last;
+    },
+    getRange: (row, column, count = 1, width = 1) => {
+      const cells = (fn) => {
+        for (let r = 0; r < count; r++) for (let c = 0; c < width; c++) fn(row - 1 + r, column - 1 + c, r, c);
+      };
+      assert.ok(row + count - 1 <= maxRows, 'range inside the sheet');
+      const range = {
+        setNumberFormat: () => range,
+        getValues: () => {
+          const out = [];
+          cells((r, c, i, j) => {
+            (out[i] ||= [])[j] = rows[r] ? (rows[r][c] ?? '') : '';
+            touched.read.push([r + 1, c + 1]);
+          });
+          return out;
+        },
+        setValues: (values) => {
+          assert.equal(values.length, count);
+          cells((r, c, i, j) => {
+            while (rows.length <= r) rows.push(['', '', '']);
+            rows[r][c] = values[i][j];
+            touched.written.push([r + 1, c + 1]);
+          });
+        },
+        clearContent: () => cells((r, c) => {
+          if (rows[r]) rows[r][c] = '';
+          touched.written.push([r + 1, c + 1]);
+        }),
+      };
       return range;
     },
   };
@@ -296,7 +457,7 @@ function realAppsScript() {
       MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
       createTextOutput: (text) => ({ setMimeType: () => ({ text }) }),
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (name) => properties[name] ?? null }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, flush() {} },
     Utilities: {
@@ -311,7 +472,9 @@ function realAppsScript() {
     parameter: { action: 'snapshot_v3' },
     postData: { contents: JSON.stringify({ protocol: 3, room, ...body }) },
   }).text);
-  return { post, rows: () => rows.map((row) => String(row[0])) };
+  const keys = () => rows.slice(1).map((row) => String(row[0])).filter((key) => key !== '');
+  const get = (parameter) => scope.doGet({ parameter }).text;
+  return { post, get, rows: keys, grid: rows, touched, room };
 }
 
 test('Apps Script, through its real doPost, refuses writes and reads from anyone without the room token', () => {
@@ -341,4 +504,66 @@ test('Apps Script, through its real doPost, refuses writes and reads from anyone
   // The host still gets its own snapshot back, and a malformed token is invalid.
   assert.equal(post({ slot: 'A', token: host, operation: 'download' }).payload, 'SNAP');
   assert.equal(post({ slot: 'A', token: 'short', operation: 'download' }).status, 'invalid');
+});
+
+test('Apps Script touches only the rows of the room being synced, and reuses rows it frees', () => {
+  const { post, rows, grid, touched } = realAppsScript();
+  const token = 'a'.repeat(64);
+  const upload = (room, id, payload) => {
+    const slices = payload.match(/.{1,32000}/g);
+    const common = { slot: 'A', token, room };
+    assert.equal(post({ ...common, operation: 'begin', id, length: payload.length, count: slices.length, checksum: digest(payload), started: Date.now() }).status, 'ok');
+    slices.forEach((data, index) => assert.equal(post({ ...common, operation: 'chunk', id, index, data }).status, 'ok'));
+    assert.equal(post({ ...common, operation: 'complete', id }).status, 'ready');
+  };
+  // Over the single-cell limit, so the published snapshot spans several cells.
+  const big = 'B'.repeat(100000);
+  const otherRoom = 'z'.repeat(24);
+  upload(otherRoom, '1'.repeat(32), big);
+  const otherRows = new Set();
+  grid.forEach((row, index) => { if (String(row[0]).startsWith(otherRoom)) otherRows.add(index + 1); });
+  assert.ok(otherRows.size >= 3);
+  assert.equal(post({ slot: 'A', token, room: otherRoom, operation: 'download' }).payload, big);
+
+  // One chunk upload for another room reads no value, and writes no cell, of the first room.
+  const room = 'q'.repeat(24);
+  const payload = 'C'.repeat(64000);
+  const id = '2'.repeat(32);
+  const common = { slot: 'A', token, room };
+  assert.equal(post({ ...common, operation: 'begin', id, length: payload.length, count: 2, checksum: digest(payload), started: Date.now() }).status, 'ok');
+  touched.read.length = 0;
+  touched.written.length = 0;
+  assert.equal(post({ ...common, operation: 'chunk', id, index: 0, data: payload.slice(0, 32000) }).status, 'ok');
+  assert.deepEqual(touched.read.filter(([row, column]) => column !== 1 && otherRows.has(row)), []);
+  assert.deepEqual(touched.written.filter(([row]) => otherRows.has(row)), []);
+  assert.equal(touched.written.length, 3);
+
+  assert.equal(post({ ...common, operation: 'chunk', id, index: 1, data: payload.slice(32000) }).status, 'ok');
+  assert.equal(post({ ...common, operation: 'complete', id }).status, 'ready');
+  assert.equal(post({ ...common, operation: 'download' }).payload, payload);
+  assert.equal(post({ slot: 'A', token, room: otherRoom, operation: 'download' }).payload, big);
+  assert.ok(rows().every((key) => !/:[a-f0-9]{32}:\d+$/.test(key)), 'staging rows are gone once published');
+
+  // Later uploads for the same room reuse the freed rows instead of growing the sheet.
+  upload(room, '3'.repeat(32), 'D'.repeat(64000));
+  const settled = grid.length;
+  const next = 'E'.repeat(64000);
+  upload(room, '4'.repeat(32), next);
+  assert.equal(post({ ...common, operation: 'download' }).payload, next);
+  assert.equal(grid.length, settled);
+  assert.equal(post({ slot: 'A', token, room: otherRoom, operation: 'download' }).payload, big);
+});
+
+test('Apps Script old-format chunks still assemble and read back, only once the owner opts in', () => {
+  const key = 'ABC123__A_data';
+  const closed = realAppsScript();
+  assert.match(closed.get({ action: 'get', key }), /old sync protocol/);
+  const open = realAppsScript({ ALLOW_LEGACY_WRITES: 'true' });
+  const chunk = (index, val) => open.get({ action: 'set_chunk', key, index: String(index), total: '3', val });
+  assert.equal(chunk(2, 'EF'), 'chunk_received');
+  assert.equal(chunk(0, 'AB'), 'chunk_received');
+  assert.equal(chunk(1, 'CD'), 'assembled');
+  assert.equal(open.get({ action: 'get', key }), 'ABCDEF');
+  assert.deepEqual(open.rows(), [key]);
+  assert.equal(open.get({ action: 'get', key: 'ABC123__B_data' }), '404');
 });
