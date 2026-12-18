@@ -4,9 +4,17 @@
     <cloud-backup>
         <exclude domain="root" path="app_flutter/" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
+        <exclude domain="file" path="error_log.txt" />
+        <exclude domain="file" path="error_log.txt.1" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="app_flutter/" />
         <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
+        <exclude domain="file" path="error_log.txt" />
+        <exclude domain="file" path="error_log.txt.1" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
     </device-transfer>
 </data-extraction-rules>

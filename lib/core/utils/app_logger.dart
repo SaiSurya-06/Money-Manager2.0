@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:sqflite_common/sqlite_api.dart' show DatabaseException;
 
 enum LogLevel { debug, info, warning, error }
 
@@ -11,6 +12,28 @@ class AppLogger {
   static const _maxBytes = 256 * 1024;
 
   static void useFile(File? file) => _file = file;
+
+  /// Stops writing to the log file and deletes it, so nothing logged later brings it back.
+  /// Erase All uses this (audit v2 No. 118).
+  static void stopFileLogging() {
+    final file = _file;
+    _file = null;
+    if (file == null) return;
+    for (final path in [file.path, '${file.path}.1']) {
+      try {
+        final old = File(path);
+        if (old.existsSync()) old.deleteSync();
+      } catch (_) {
+        // Nothing more can be done here; the erase step reports its own failures.
+      }
+    }
+  }
+
+  /// A database error carries the SQL and its values, which are the user's amounts and titles.
+  /// Only the type of such an error is written to the file (audit v2 No. 18).
+  @visibleForTesting
+  static String describeForFile(Object error) =>
+      error is DatabaseException ? 'Database error (${error.runtimeType})' : error.toString();
 
   static void log(String message, {LogLevel level = LogLevel.info, Object? error, StackTrace? stackTrace, String? tag}) {
     final tagPrefix = tag != null ? '[$tag] ' : '';
@@ -34,7 +57,7 @@ class AppLogger {
         file.renameSync('${file.path}.1');
       }
       final detail = StringBuffer(line);
-      if (error != null) detail.write('\n  $error');
+      if (error != null) detail.write('\n  ${describeForFile(error)}');
       if (stackTrace != null) detail.write('\n  ${stackTrace.toString().split('\n').take(12).join('\n  ')}');
       file.writeAsStringSync('$detail\n', mode: FileMode.append, flush: true);
     } catch (_) {

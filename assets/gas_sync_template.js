@@ -12,7 +12,7 @@ function doGet(e) {
         .setMimeType(ContentService.MimeType.TEXT);
     }
     
-    if (action === 'set_chunk' && !legacyWritesAllowed()) {
+    if ((action === 'set_chunk' || action === 'get') && !legacyWritesAllowed()) {
       return ContentService.createTextOutput(LEGACY_WRITES_OFF).setMimeType(ContentService.MimeType.TEXT);
     }
 
@@ -61,17 +61,9 @@ function doGet(e) {
         // Save current chunk
         setValueByKey(sheet, chunkKey, val);
         
-        // Re-read data to verify all chunks
-        var allData = sheet.getDataRange().getValues();
+        // Re-read this key's chunks to verify all of them arrived
         var chunkMap = {};
-        for (var r = 1; r < allData.length; r++) {
-          var rowKey = String(allData[r][0]);
-          if (rowKey.indexOf(key + '_chunk_') === 0) {
-            var cStr = String(allData[r][1]);
-            if (cStr.charAt(0) === "'") { cStr = cStr.substring(1); }
-            chunkMap[rowKey] = cStr;
-          }
-        }
+        rowsWithPrefix(sheet, key + '_chunk_').forEach(function (row) { chunkMap[row.key] = row.value; });
         
         // Check if all chunks from 0 to total - 1 exist
         var allPresent = true;
@@ -107,7 +99,7 @@ function doGet(e) {
 }
 
 // The routes used by rooms with six character codes carry no authorisation, so
-// writing through them is off. If you still use such a room and accept that,
+// reading and writing through them is off. If you still use such a room and accept that,
 // add the script property ALLOW_LEGACY_WRITES with the value true.
 var LEGACY_WRITES_OFF = 'error: this room uses the old sync protocol. Create a new room in the app.';
 
@@ -177,106 +169,131 @@ function getOrCreateSheet(name) {
   return sheet;
 }
 
-function getValueByKey(sheet, key) {
-  var data = sheet.getDataRange().getValues();
-  
-  // 1. Direct single-cell lookup
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(key)) {
-      var val = data[i][1];
-      if (val === null || val === undefined || val === '') return null;
+// Sheet access touches only the rows it needs: one read of the key column, then
+// just the cells of the matching rows. Writes go to those rows (or a free or new
+// row) and never rewrite the rest of the sheet, so the cost of a call follows the
+// size of one room, not of the whole spreadsheet.
+function keyRows(sheet) {
+  var last = sheet.getLastRow();
+  var rows = [];
+  if (last < 2) return rows;
+  var keys = sheet.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < keys.length; i++) rows.push({row: i + 2, key: String(keys[i][0])});
+  return rows;
+}
+
+// Reads column B for the given row numbers, one call per run of adjacent rows.
+function readValues(sheet, rowNumbers) {
+  var out = [];
+  var i = 0;
+  while (i < rowNumbers.length) {
+    var j = i;
+    while (j + 1 < rowNumbers.length && rowNumbers[j + 1] === rowNumbers[j] + 1) j++;
+    var cells = sheet.getRange(rowNumbers[i], 2, j - i + 1, 1).getValues();
+    for (var k = 0; k < cells.length; k++) {
+      var val = cells[k][0];
+      if (val === null || val === undefined || val === '') { out.push(null); continue; }
       var str = String(val);
-      if (str.charAt(0) === "'") { str = str.substring(1); }
-      return str;
+      out.push(str.charAt(0) === "'" ? str.substring(1) : str);
     }
+    i = j + 1;
   }
-  
+  return out;
+}
+
+function keysWithPrefix(sheet, prefix) {
+  return keyRows(sheet).filter(function (r) { return r.key.indexOf(prefix) === 0; })
+    .map(function (r) { return r.key; });
+}
+
+function rowsWithPrefix(sheet, prefix) {
+  var rows = keyRows(sheet).filter(function (r) { return r.key.indexOf(prefix) === 0; });
+  var values = readValues(sheet, rows.map(function (r) { return r.row; }));
+  return rows.map(function (r, i) { return {key: r.key, value: values[i] === null ? '' : values[i]}; });
+}
+
+function getValueByKey(sheet, key) {
+  var first = Object.create(null);
+  keyRows(sheet).forEach(function (r) { if (!(r.key in first)) first[r.key] = r.row; });
+
+  // 1. Direct single-cell lookup
+  if (key in first) return readValues(sheet, [first[key]])[0];
+
   // 2. Multi-part lookup (if value exceeded Google Sheets 45,000 char per-cell limit)
-  var parts = [];
-  var partIdx = 0;
-  while (true) {
-    var partKey = key + '__p' + partIdx;
-    var found = false;
-    for (var j = 1; j < data.length; j++) {
-      if (String(data[j][0]) === partKey) {
-        var pVal = data[j][1];
-        if (pVal !== null && pVal !== undefined) {
-          var pStr = String(pVal);
-          if (pStr.charAt(0) === "'") { pStr = pStr.substring(1); }
-          parts.push(pStr);
-          found = true;
-          break;
-        }
-      }
-    }
-    if (!found) break;
-    partIdx++;
-  }
-  
-  if (parts.length > 0) {
-    return parts.join('');
-  }
-  
-  return null;
+  var partRows = [];
+  while ((key + '__p' + partRows.length) in first) partRows.push(first[key + '__p' + partRows.length]);
+  if (partRows.length === 0) return null;
+  var parts = readValues(sheet, partRows).filter(function (part) { return part !== null; });
+  return parts.length > 0 ? parts.join('') : null;
+}
+
+// Runs of adjacent row numbers, so each run is one range call.
+function rowRuns(rowNumbers) {
+  var runs = [];
+  rowNumbers.forEach(function (row) {
+    var run = runs[runs.length - 1];
+    if (run && run.start + run.length === row) run.length++;
+    else runs.push({start: row, length: 1});
+  });
+  return runs;
 }
 
 /**
- * High-performance batch updater:
- * Updates keys and deletes specified keys in ONE atomic memory pass.
- * Automatically splits payloads > 45,000 chars into multiple cells to avoid Google Sheets cell limits.
+ * Updates one key and removes the listed keys, touching only those rows.
+ * New values reuse the key's existing rows first, then blank rows, then new rows
+ * at the end. Rows left over are cleared. Payloads over 45,000 characters are
+ * split across cells to stay within the Google Sheets cell limit.
  * Prepends "'" to prevent Google Sheets from interpreting values as formulas.
  */
 function setValueByKey(sheet, key, value, keysToDelete) {
   keysToDelete = keysToDelete || [];
-  var data = sheet.getDataRange().getValues();
   var dateStr = new Date().toISOString();
   var strVal = String(value);
-  
+
   var deleteMap = {};
-  for (var d = 0; d < keysToDelete.length; d++) {
-    deleteMap[keysToDelete[d]] = true;
-  }
-  
-  var partPrefix = key + '__p';
+  for (var d = 0; d < keysToDelete.length; d++) deleteMap[keysToDelete[d]] = true;
   deleteMap[key] = true;
-  
-  var newRows = [];
-  if (data.length > 0) {
-    newRows.push(data[0]); // Header row
-  } else {
-    newRows.push(['Key', 'Value', 'UpdatedAt']);
-  }
-  
-  // Filter out deleted / updated rows in memory
-  for (var r = 1; r < data.length; r++) {
-    var k = String(data[r][0]);
-    if (!deleteMap[k] && !(k.indexOf(partPrefix) === 0 && /^\d+$/.test(k.slice(partPrefix.length)))) {
-      newRows.push(data[r]);
-    }
-  }
-  
-  // Split into parts if string exceeds 45,000 characters
+  var partPrefix = key + '__p';
+
+  var existing = keyRows(sheet);
+  var stale = [];
+  var blank = [];
+  existing.forEach(function (r) {
+    if (deleteMap[r.key] ||
+        (r.key.indexOf(partPrefix) === 0 && /^\d+$/.test(r.key.slice(partPrefix.length)))) stale.push(r.row);
+    else if (r.key === '') blank.push(r.row);
+  });
+
   var MAX_CELL_LEN = 45000;
+  var fresh = [];
   if (strVal.length > MAX_CELL_LEN) {
-    var partIdx = 0;
-    for (var offset = 0; offset < strVal.length; offset += MAX_CELL_LEN) {
-      var chunk = strVal.substring(offset, offset + MAX_CELL_LEN);
-      newRows.push([key + '__p' + partIdx, "'" + chunk, dateStr]);
-      partIdx++;
+    for (var offset = 0, partIdx = 0; offset < strVal.length; offset += MAX_CELL_LEN, partIdx++) {
+      fresh.push([key + '__p' + partIdx, "'" + strVal.substring(offset, offset + MAX_CELL_LEN), dateStr]);
     }
   } else {
-    newRows.push([key, "'" + strVal, dateStr]);
+    fresh.push([key, "'" + strVal, dateStr]);
   }
-  
-  // Replace the rows in one write so readers never see a cleared sheet.
-  while (newRows.length < data.length) {
-    newRows.push(['', '', '']);
-  }
+
+  var slots = stale.concat(blank).slice(0, fresh.length);
+  var next = Math.max(sheet.getLastRow(), 1) + 1;
+  while (slots.length < fresh.length) slots.push(next++);
+  slots.sort(function (a, b) { return a - b; });
+  var needed = slots[slots.length - 1];
   var maxRows = sheet.getMaxRows();
-  if (newRows.length > maxRows) {
-    sheet.insertRowsAfter(maxRows, newRows.length - maxRows);
-  }
-  sheet.getRange(1, 1, newRows.length, 3).setNumberFormat('@').setValues(newRows);
+  if (needed > maxRows) sheet.insertRowsAfter(maxRows, needed - maxRows);
+
+  var written = 0;
+  rowRuns(slots).forEach(function (run) {
+    sheet.getRange(run.start, 1, run.length, 3).setNumberFormat('@')
+      .setValues(fresh.slice(written, written + run.length));
+    written += run.length;
+  });
+  // Only after the new values are in place, so a reader never sees the key missing.
+  var used = {};
+  slots.forEach(function (row) { used[row] = true; });
+  rowRuns(stale.filter(function (row) { return !used[row]; })).forEach(function (run) {
+    sheet.getRange(run.start, 1, run.length, 3).clearContent();
+  });
 }
 
 
@@ -374,15 +391,12 @@ function processSnapshotV3(sheet, request, now) {
     }
     // Keep this sender's previous published payload while replacing its staging session.
     if (ready && ready.manifest.started >= started) return {status: 'conflict'};
-    var rows = sheet.getDataRange().getValues();
-    var newerExists = rows.slice(1).some(function (row) {
-      var key = String(row[0]);
-      return key.indexOf(base + ':') === 0 && /:manifest$/.test(key) &&
-        JSON.parse(String(row[1]).replace(/^'/, '')).started >= started;
+    var sessionKeys = keysWithPrefix(sheet, base + ':');
+    var newerExists = sessionKeys.some(function (key) {
+      return /:manifest$/.test(key) && JSON.parse(getValueByKey(sheet, key)).started >= started;
     });
     if (newerExists) return {status: 'conflict'};
-    var stale = rows.slice(1).map(function (row) { return String(row[0]); })
-      .filter(function (key) { return key.indexOf(base + ':') === 0 && /^[a-f0-9]{32}:/.test(key.slice(base.length + 1)); });
+    var stale = sessionKeys.filter(function (key) { return /^[a-f0-9]{32}:/.test(key.slice(base.length + 1)); });
     manifest = {protocol: 3, id: id, room: request.room, slot: request.slot,
       length: length, count: count, checksum: request.checksum, created: now, started: started};
     setValueByKey(sheet, metadataKey, JSON.stringify(manifest), stale);
@@ -405,10 +419,7 @@ function processSnapshotV3(sheet, request, now) {
   }
   if (request.operation !== 'complete') return {status: 'invalid'};
   var all = Object.create(null);
-  sheet.getDataRange().getValues().slice(1).forEach(function (row) {
-    var key = String(row[0]);
-    if (key.indexOf(prefix) === 0) all[key] = String(row[1]).replace(/^'/, '');
-  });
+  rowsWithPrefix(sheet, prefix).forEach(function (row) { all[row.key] = row.value; });
   var keys = [metadataKey];
   var payload = '';
   for (var part = 0; part < manifest.count; part++) {

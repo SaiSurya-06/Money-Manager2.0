@@ -1,4 +1,5 @@
 import 'widgets/invite_secret_gate.dart';
+import 'widgets/join_consent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -146,6 +147,13 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
       return;
     }
 
+    final disclosure = InviteDisclosure.from(code);
+    if (disclosure == null) {
+      ToastNotification.show(context, 'This invitation code could not be read.', isError: true);
+      return;
+    }
+    if (!await confirmJoin(context, disclosure) || !mounted) return;
+
     final success = await ref.read(partnerSyncProvider.notifier).joinWithInviteCode(code);
     if (!mounted) return;
     if (success) {
@@ -168,6 +176,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
     }
 
     if (!mounted) return;
+    final scan = FirstScan();
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -185,13 +194,8 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
           ),
           body: MobileScanner(
             onDetect: (capture) {
-              final List<Barcode> barcodes = capture.barcodes;
-              for (final barcode in barcodes) {
-                if (barcode.rawValue != null) {
-                  Navigator.pop(context, barcode.rawValue);
-                  break;
-                }
-              }
+              final value = scan.take(capture.barcodes.map((b) => b.rawValue));
+              if (value != null) Navigator.pop(context, value);
             },
           ),
         );
@@ -618,7 +622,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             ),
             const SizedBox(height: 8),
             Text(
-              'Your Google Sheets sync server is online. Ask your partner to open the app, tap Join Room, and scan/paste the details below.',
+              'Your sync server is online. Ask your partner to open the app, tap Join Room, and scan/paste the details below.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: subTextColor, height: 1.4),
             ),
@@ -1234,7 +1238,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
               children: [
                 _buildDiagramNode('My Device', Icons.phone_android),
                 Icon(Icons.swap_horiz, color: Colors.grey.withValues(alpha: 0.6), size: 20),
-                _buildDiagramNode('Secure Cloud\n(Apps Script)', Icons.cloud_outlined),
+                _buildDiagramNode('Secure Cloud\n(sync server)', Icons.cloud_outlined),
                 Icon(Icons.swap_horiz, color: Colors.grey.withValues(alpha: 0.6), size: 20),
                 _buildDiagramNode('Partner', Icons.people_outline),
               ],

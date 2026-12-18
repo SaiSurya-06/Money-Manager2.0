@@ -6,6 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/transactions_provider.dart';
+import '../../providers/planning_state_provider.dart';
+import '../../providers/money_map_view_model.dart';
+import '../../providers/money_intelligence_provider.dart';
+import '../../providers/analytics_provider.dart';
+import '../../providers/diagnostic_provider.dart';
+import '../../core/constants/app_constants.dart';
+import '../../core/services/widget_privacy.dart';
+import '../../core/utils/app_logger.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/budgets_provider.dart';
 import '../../providers/debts_provider.dart';
@@ -51,16 +59,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _nameController = TextEditingController();
   bool _isEditingName = false;
 
-  final List<String> _currencies = [
-    'USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'HKD',
-    'NZD', 'SEK', 'SGD', 'NOK', 'KRW', 'TRY', 'RUB', 'BRL', 'ZAR', 'MXN'
-  ];
+  final List<String> _currencies = AppConstants.supportedCurrencies;
+  bool _widgetHidden = false;
 
   @override
   void initState() {
     super.initState();
     final profile = ref.read(authProvider).profile;
     _nameController.text = profile?.name ?? '';
+    WidgetPrivacy.isHidden().then((hidden) {
+      if (mounted) setState(() => _widgetHidden = hidden);
+    });
   }
 
   @override
@@ -77,11 +86,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (newName.isEmpty) return;
 
     final updated = profile.copyWith(name: newName);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    setState(() => _isEditingName = false);
-    if (mounted) {
-      ToastNotification.show(context, 'Name updated successfully.');
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    if (!saved) {
+      ToastNotification.show(context, 'Could not save the name. Please try again.', isError: true);
+      return;
     }
+    setState(() => _isEditingName = false);
+    ToastNotification.show(context, 'Name updated successfully.');
   }
 
   Future<void> _updateCurrency(String val) async {
@@ -91,25 +103,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (val == profile.preferredCurrency) return;
     if (!await confirmCurrencyChange(context, profile.preferredCurrency, val)) return;
     final updated = profile.copyWith(preferredCurrency: val);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    if (mounted) {
-      ToastNotification.show(context, 'Currency updated to $val.');
-    }
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    ToastNotification.show(
+      context,
+      saved ? 'Currency updated to $val.' : 'Could not change the currency. Please try again.',
+      isError: !saved,
+    );
   }
 
-  void _showCurrencyPickerDialog(BuildContext context, String currentCurrency) {
-    showDialog(
+  /// The picker closes first, so the confirmation is the only dialog left on screen (audit v2 No. 10).
+  Future<void> _showCurrencyPickerDialog(BuildContext context, String currentCurrency) async {
+    final picked = await showDialog<String>(
       context: context,
-      builder: (context) {
-        return _CurrencyPickerDialog(
-          currencies: _currencies,
-          initialCurrency: currentCurrency,
-          onSelected: (val) {
-            _updateCurrency(val);
-          },
-        );
-      },
+      builder: (context) => _CurrencyPickerDialog(
+        currencies: _currencies,
+        initialCurrency: currentCurrency,
+      ),
     );
+    if (picked != null && mounted) await _updateCurrency(picked);
   }
 
   Future<void> _confirmDeleteDatabase() async {
@@ -180,7 +192,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       await DataEraser.eraseAll();
       if (mounted) ToastNotification.show(context, 'All data deleted.');
     } catch (e) {
-      if (mounted) ToastNotification.show(context, 'Error deleting data: $e', isError: true);
+      AppLogger.e('Delete database failed (${e.runtimeType})', error: e, tag: 'Settings');
+      if (mounted) {
+        ToastNotification.show(context, 'Some data could not be deleted. Please try again.', isError: true);
+      }
     }
     await _resetSession(container, auth);
   }
@@ -193,10 +208,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     for (final provider in <ProviderOrFamily>[
       accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
       debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
+      ..._derivedProviders,
     ]) {
       container.invalidate(provider);
     }
   }
+
+  /// Screens built from the ledger rather than reading it: planning, Money Map and the
+  /// assistant. They keep their own copy, so erase and restore must reset them (audit v2 No. 35).
+  static final List<ProviderOrFamily> _derivedProviders = [
+    planningStateProvider, moneyMapViewModelProvider, moneyIntelligenceProvider,
+    analyticsProvider, diagnosticProvider,
+  ];
 
   Future<void> _uninstallAppData() async {
     final choice = await showDialog<String>(
@@ -281,7 +304,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.show(context, 'Error wiping app data: $e', isError: true);
+        AppLogger.e('Wipe failed (${e.runtimeType})', error: e, tag: 'Settings');
+        ToastNotification.show(context, 'Some app data could not be wiped. Please try again.', isError: true);
       }
     }
     if (!isAndroid) return;
@@ -328,7 +352,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (profile == null) return;
 
     final updated = profile.copyWith(themePreference: isDark ? 'dark' : 'light');
-    await ref.read(authProvider.notifier).updateProfile(updated);
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!saved && mounted) {
+      ToastNotification.show(context, 'Could not save the theme. Please try again.', isError: true);
+    }
   }
 
   Future<void> _updateBiometric(bool enabled) async {
@@ -345,10 +372,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
 
     final updated = profile.copyWith(biometricEnabled: enabled);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    if (mounted) {
-      ToastNotification.show(context, enabled ? 'Biometric login enabled.' : 'Biometric login disabled.');
-    }
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    ToastNotification.show(
+      context,
+      !saved
+          ? 'Could not change biometric login. Please try again.'
+          : (enabled ? 'Biometric login enabled.' : 'Biometric login disabled.'),
+      isError: !saved,
+    );
   }
 
   Future<void> _updateReminderToggle(bool enabled) async {
@@ -356,7 +388,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (profile == null) return;
 
     final updated = profile.copyWith(reminderEnabled: enabled);
-    await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!await ref.read(authProvider.notifier).updateProfile(updated)) {
+      if (mounted) {
+        ToastNotification.show(context, 'Could not change the reminder. Please try again.', isError: true);
+      }
+      return;
+    }
 
     if (enabled) {
       // Schedule reminder
@@ -412,7 +449,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final timeStr = '${hour.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
 
       final updated = profile.copyWith(reminderTime: timeStr);
-      await ref.read(authProvider.notifier).updateProfile(updated);
+      if (!await ref.read(authProvider.notifier).updateProfile(updated)) {
+        if (mounted) {
+          ToastNotification.show(context, 'Could not save the reminder time. Please try again.', isError: true);
+        }
+        return;
+      }
 
       if (profile.reminderEnabled &&
           !await NotificationService.instance.scheduleDailyReminder(hour, min)) {
@@ -472,7 +514,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 12),
               _buildBackupSection(context, 'json', 'JSON Database Export (.json)', 'Human-readable portable format.'),
               const SizedBox(height: 12),
-              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Transactions only. Not included: account types and opening balances, category splits, budgets. Split purchases are saved as one row.'),
+              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Transactions only. Not included: accounts (types, opening balances, card settings), category splits, budgets. Split purchases are saved as one row. To move to a new phone, use SQLite or JSON.'),
               const SizedBox(height: 24),
             ],
           ),
@@ -514,7 +556,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   onPressed: () => _performBackup(context, format, 'drive'),
                   icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: const Text('Google Drive', style: TextStyle(fontSize: 12)),
+                  label: Text(BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive',
+                      style: const TextStyle(fontSize: 12)),
                 ),
               ),
               const SizedBox(width: 12),
@@ -566,7 +609,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ToastNotification.show(
             this.context,
             BackupService.instance.isSimulatedMode && destination == 'drive'
-                ? 'Backup simulated successfully (Sandbox Mode).'
+                ? 'Saved a copy on this device only. It is not an off-device backup.'
                 : 'Backup completed successfully!'
           );
         } else if (destination == 'drive') {
@@ -627,7 +670,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 12),
               _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
               const SizedBox(height: 12),
-              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Missing accounts are created as Bank with zero opening balance. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
+              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Every account in the file must already be on this device, otherwise the restore is refused: use a SQLite or JSON backup to rebuild accounts. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
               TextButton.icon(
                 onPressed: () => _performRestore(context, 'sqlite', 'previous'),
                 icon: const Icon(Icons.undo, size: 16),
@@ -763,11 +806,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ref.read(debtsProvider.notifier).loadDebts();
           ref.read(savingsGoalsProvider.notifier).loadGoals();
           ref.read(transactionTemplatesProvider.notifier).loadTemplates();
-          
+          for (final provider in _derivedProviders) {
+            ref.invalidate(provider);
+          }
+
           ToastNotification.show(
             context,
             BackupService.instance.isSimulatedMode && destination == 'drive'
-                ? 'Restore simulated successfully (Sandbox Mode).'
+                ? 'Restored from the copy kept on this device. ${result.restoredAccounts} accounts & ${result.restoredTransactions} transactions reconciled.'
                 : 'Restored successfully! ${result.restoredAccounts} accounts & ${result.restoredTransactions} transactions reconciled.',
           );
         } else {
@@ -781,8 +827,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         }
       }
     } catch (e) {
+      AppLogger.e('Restore failed (${e.runtimeType})', error: e, tag: 'Settings');
       if (mounted) {
-        ToastNotification.show(context, 'Restore error: $e', isError: true);
+        ToastNotification.show(context, 'The restore could not be completed. Your data is unchanged.', isError: true);
       }
     }
   }
@@ -1034,6 +1081,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onChanged: _updateBiometric,
               ),
             ),
+            const SizedBox(height: 12),
+            GlassmorphismCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: SwitchListTile(
+                value: _widgetHidden,
+                activeColor: AppColors.expense,
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Hide figures on home screen widget',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  "Keeps today's spend off the widget, which stays visible while the app is locked.",
+                  style: TextStyle(fontSize: 11),
+                ),
+                onChanged: (hide) async {
+                  final saved = await WidgetPrivacy.setHidden(hide);
+                  if (!mounted || !context.mounted) return;
+                  if (saved) {
+                    setState(() => _widgetHidden = hide);
+                  } else {
+                    ToastNotification.show(context, 'Could not change the widget setting on this device.', isError: true);
+                  }
+                },
+              ),
+            ),
 
             const SizedBox(height: 24),
 
@@ -1082,25 +1155,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   const Divider(height: 24, thickness: 0.5),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Google Drive Connection',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    title: Text(
+                      BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive Connection',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                     subtitle: Text(
                       BackupService.instance.isSignedIn
                           ? 'Signed in as ${BackupService.instance.currentUser?.email}'
                           : (BackupService.instance.isSimulatedMode 
-                              ? 'Running in Sandbox Simulation Mode' 
+                              ? 'Copies stay on this device. This is not a cloud backup.' 
                               : 'Secure your financial history on Google Drive.'),
                       style: const TextStyle(fontSize: 11),
                     ),
+                    // Only a real Google sign-in earns the green cloud (audit v2 No. 26).
                     trailing: Icon(
-                      BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode
+                      BackupService.instance.isSignedIn
                           ? Icons.cloud_done_outlined
-                          : Icons.cloud_off_outlined,
-                      color: BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode
+                          : (BackupService.instance.isSimulatedMode
+                              ? Icons.phone_android
+                              : Icons.cloud_off_outlined),
+                      color: BackupService.instance.isSignedIn
                           ? Colors.green
-                          : Colors.grey,
+                          : (BackupService.instance.isSimulatedMode ? Colors.orange : Colors.grey),
                     ),
                     onTap: () async {
                       if (BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode) {
@@ -1126,8 +1202,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   backgroundColor: Theme.of(context).cardColor,
                                   title: const Text('Connection Failed', style: TextStyle(fontWeight: FontWeight.bold)),
                                   content: const Text(
-                                    'Could not connect to Google Drive. Would you like to use local Sandbox Simulation Mode instead?\n\n'
-                                    'Note: Backups in Sandbox Mode will be stored locally on this device and will not sync to the cloud.',
+                                    'Could not connect to Google Drive. You can keep copies on this device only instead.\n\n'
+                                    'These copies are not an off-device backup: they are lost with the phone or a data wipe.',
                                   ),
                                   actions: [
                                     TextButton(
@@ -1141,9 +1217,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                         BackupService.instance.enableSimulatedMode();
                                         Navigator.pop(ctx);
                                         setState(() {});
-                                        ToastNotification.show(context, 'Sandbox Simulation Mode enabled.');
+                                        ToastNotification.show(context, 'Copies will stay on this device only.');
                                       },
-                                      child: const Text('Enable Sandbox', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
+                                      child: const Text('Keep copies on this device', style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold)),
                                     ),
                                   ],
                                 );
@@ -1187,7 +1263,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   const Divider(height: 16, thickness: 0.5),
                   _buildFormatInfoItem(
                     'CSV Transaction Ledger (.csv)',
-                    'A comma-separated plain text file containing only the transaction ledger entries (date, amount, category, account, tags, note). Easy to open and edit in Excel, Google Sheets, or Numbers.',
+                    'A comma-separated plain text file containing only the transaction ledger entries (date, amount, category, account, note). It cannot rebuild accounts, so restore it on a device that already has them. Easy to open in Excel, Google Sheets, or Numbers.',
                   ),
                 ],
               ),
@@ -1364,12 +1440,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 class _CurrencyPickerDialog extends StatefulWidget {
   final List<String> currencies;
   final String initialCurrency;
-  final ValueChanged<String> onSelected;
 
   const _CurrencyPickerDialog({
     required this.currencies,
     required this.initialCurrency,
-    required this.onSelected,
   });
 
   @override
@@ -1470,10 +1544,7 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
                     trailing: isSelected
                         ? const Icon(Icons.check, color: AppColors.expense)
                         : null,
-                    onTap: () {
-                      widget.onSelected(curr);
-                      Navigator.pop(context);
-                    },
+                    onTap: () => Navigator.pop(context, curr),
                   );
                 },
               ),

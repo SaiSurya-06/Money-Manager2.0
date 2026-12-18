@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/sync/snapshot_transport.dart';
 import 'package:money_manager/core/utils/encryption_service.dart';
 import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/category.dart';
@@ -15,7 +16,7 @@ void main() {
   group('self-hosted sync token (NEW-024)', () {
     const url = 'https://sync.example.test/?tenant=a';
     String? token(String room, String? password, [String at = url]) =>
-        selfHostedSyncEndpoint(at, room, password).queryParameters['auth_token'];
+        selfHostedSyncHeaders(at, room, password)['x-auth-token'];
 
     test('both partners derive the same token from the invite', () {
       expect(token('Ab12Cd', 'synthetic-secret'), matches(RegExp(r'^[a-f0-9]{64}$')));
@@ -26,12 +27,12 @@ void main() {
       final t = token('Ab12Cd', 'synthetic-secret');
       expect(t, isNot(token('Zz98Yy', 'synthetic-secret')));
       expect(t, isNot(token('Ab12Cd', 'another-secret')));
-      expect(selfHostedSyncEndpoint(url, 'Ab12Cd', 'synthetic-secret').toString(),
+      expect(selfHostedSyncHeaders(url, 'Ab12Cd', 'synthetic-secret').toString(),
           isNot(contains('synthetic-secret')));
     });
 
-    test('existing query parameters stay, and Apps Script gets no token', () {
-      expect(selfHostedSyncEndpoint(url, 'Ab12Cd', 's').queryParameters['tenant'], 'a');
+    test('the token goes in a header, never the URL, and Apps Script gets none', () {
+      expect(selfHostedSyncHeaders(url, 'Ab12Cd', 's').keys, ['x-auth-token']);
       expect(token('Ab12Cd', 's', 'https://script.google.com/macros/s/x/exec'), isNull);
       expect(token('Ab12Cd', null), isNull);
     });
@@ -183,6 +184,26 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC-INVITE'), findsNothing);
+    });
+  });
+
+  group('server wording (Audit v2 No. 86)', () {
+    final script = Uri.parse('https://script.google.com/macros/s/x/exec');
+    final own = Uri.parse('https://sync.example.test/');
+
+    test('a self-hosted server is never described as a Google deployment', () {
+      for (final status in [401, 403, 404, 410, 418, 429, 500, 503]) {
+        final text = serverStatusMessage(own, status);
+        expect(text, isNot(contains('Google')), reason: '$status');
+        expect(text, isNot(contains('Apps Script')), reason: '$status');
+        expect(text, isNot(contains('Web App')), reason: '$status');
+      }
+      expect(serverStatusMessage(own, 401), contains('refused access'));
+    });
+
+    test('Apps Script hosts keep the Google guidance', () {
+      expect(serverStatusMessage(script, 403), contains('Google denied Web App access'));
+      expect(serverStatusMessage(script, 404), contains('/exec'));
     });
   });
 }

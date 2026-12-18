@@ -45,6 +45,8 @@ class DataEraser {
       }
     }
 
+    // Close the log first: warnings written while erasing would recreate the file afterwards.
+    AppLogger.stopFileLogging();
     await step('database', AppDatabase.instance.close);
     await step('app files', () async {
       final documents = await getApplicationDocumentsDirectory();

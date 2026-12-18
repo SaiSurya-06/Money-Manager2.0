@@ -95,12 +95,13 @@ void main() {
   });
 
   test('a PIN lockout also blocks biometrics (#14)', () async {
-    final id = await addProfile(biometric: true);
+    await addProfile(biometric: true);
     await const FlutterSecureStorage().write(
-      key: 'user_pin_attempts_$id',
+      key: 'user_pin_lockout',
       value: jsonEncode({
-        'attempts': 5,
+        'failures': 5,
         'until': DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+        'lockMs': const Duration(minutes: 30).inMilliseconds,
       }),
     );
     final auth = await notifier();

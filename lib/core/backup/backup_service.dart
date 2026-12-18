@@ -16,7 +16,6 @@ import 'package:sqflite/sqflite.dart';
 import '../database/database.dart';
 import '../database/category_rules.dart';
 import '../credit_cards/card_billing.dart';
-import '../database/daos/category_dao.dart';
 import '../utils/app_logger.dart';
 
 class GoogleAuthClient extends http.BaseClient {
@@ -35,6 +34,16 @@ class GoogleAuthClient extends http.BaseClient {
 class BackupExportException implements Exception {
   final String message;
   const BackupExportException(this.message);
+}
+
+/// A restore that was refused before anything changed. [message] is written for the
+/// person using the app: what is wrong and what to do instead.
+class BackupRestoreException implements Exception {
+  final String message;
+  const BackupRestoreException(this.message);
+
+  @override
+  String toString() => message;
 }
 
 class BackupValidationResult {
@@ -247,7 +256,6 @@ class BackupService {
       'intelligence_report_history',
       'weekly_checkins',
       'planning_meta',
-      'report_history',
       'backup_metadata',
       'balance_audit_log',
     ];
@@ -257,6 +265,17 @@ class BackupService {
     for (final table in tables) {
       if (!existing.contains(table)) continue;
       final rows = await db.query(table);
+      if (table == 'user_profile') {
+        // A PIN verifier in a plain file helps anyone trying to recover the PIN (audit v2 No. 17).
+        data[table] = [for (final row in rows) {...row}..remove('pin_hash')];
+        continue;
+      }
+      if (table == 'diagnostic_profile') {
+        data[table] = [
+          for (final row in rows) {...row, 'profile_json': _withoutContactDetails(row['profile_json'])}
+        ];
+        continue;
+      }
       if (table == 'debt_loan') {
         // Kept beside the rows: earlier readers would reject an unknown column.
         final links = <Map<String, Object?>>[];
@@ -286,6 +305,23 @@ class BackupService {
       if (billing.isNotEmpty) data['credit_card_billing'] = billing;
     }
     return compute(jsonEncode, data);
+  }
+
+  /// The Get Help section holds a name, email, phone and message. They stay on the device
+  /// and are left out of every backup file (audit v2 No. 116).
+  static Object? _withoutContactDetails(Object? profileJson) {
+    if (profileJson is! String) return profileJson;
+    try {
+      final data = jsonDecode(profileJson);
+      final help = data is Map<String, dynamic> ? data['getHelp'] : null;
+      if (help is Map<String, dynamic>) {
+        data['getHelp'] = {...help, 'name': '', 'email': '', 'phone': '', 'message': ''};
+        return jsonEncode(data);
+      }
+    } catch (_) {
+      // Not a structured profile: nothing here this code could find.
+    }
+    return profileJson;
   }
 
   List<Map<String, dynamic>> _restoreDiagnosticOwners(
@@ -324,9 +360,10 @@ class BackupService {
     }
     final db = await AppDatabase.instance.database;
 
-    await db.transaction((txn) async {
-      // Older backups can carry dangling references; they are repaired below.
-      await txn.execute('PRAGMA defer_foreign_keys = ON');
+    // Foreign keys cannot be switched inside a transaction. Left on, deleting a replaced
+    // parent table would also cascade into child rows the backup does not carry (audit v2 No. 87).
+    await _withForeignKeysOff(db, () => db.transaction((txn) async {
+      final danglingBefore = await _danglingReferences(txn);
       final tables = [
         'user_profile',
         'account',
@@ -342,10 +379,9 @@ class BackupService {
         'intelligence_report_history',
         'weekly_checkins',
         'planning_meta',
-        'report_history',
         'backup_metadata',
         'balance_audit_log',
-      ];
+      ]; // report_history holds file paths of the source device, so it is never restored (No. 90)
 
       final imported = <String, List<Map<String, dynamic>>>{};
       for (final table in tables) {
@@ -455,8 +491,27 @@ class BackupService {
       await AppDatabase.instance.recalculateAllBalances(txn);
       await CategoryRules.ensureSystemCategories(txn);
       await CategoryRules.repairTransferCategories(txn);
-    });
+      if ((await _danglingReferences(txn)).difference(danglingBefore).isNotEmpty) {
+        throw const BackupRestoreException(
+            'This backup leaves records that point at accounts or categories it does not contain. '
+            'Nothing was changed. Use the SQLite backup from the same device instead.');
+      }
+    }));
   }
+
+  Future<T> _withForeignKeysOff<T>(Database db, Future<T> Function() work) async {
+    await db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      return await work();
+    } finally {
+      await db.execute('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  Future<Set<String>> _danglingReferences(DatabaseExecutor db) async => {
+        for (final row in await db.rawQuery('PRAGMA foreign_key_check'))
+          '${row['table']}:${row['rowid']}:${row['parent']}:${row['fkid']}'
+      };
 
   Future<String> exportDataToCsv() => _withReadSnapshot(_serializeCsv);
 
@@ -524,7 +579,12 @@ class BackupService {
     return '${negative ? '-' : ''}${digits.substring(0, split)}.${digits.substring(split)}';
   }
 
-  Future<void> importDataFromCsv(String csvStr) async {
+  /// A CSV file holds transactions only. It cannot say what an account is (type, opening
+  /// balance, card limit and billing), so it never creates accounts: every account it names
+  /// must already be on this device, otherwise the restore is refused and nothing changes.
+  /// [today] is the restore day; recurring rules resume after it, because the occurrences up
+  /// to then are already rows in the file (audit v2 No. 4, 5, 24, 25).
+  Future<void> importDataFromCsv(String csvStr, {DateTime? today}) async {
     final List<List<dynamic>> rows = const CsvToListConverter().convert(csvStr);
 
     int headerRowIndex = -1;
@@ -541,41 +601,73 @@ class BackupService {
     }
 
     if (headerRowIndex == -1) {
-      throw Exception('Invalid CSV file: missing transaction headers');
+      throw const BackupRestoreException(
+          'This is not a Money Manager CSV backup: the transaction headers are missing.');
     }
+    final restoreDay = (today ?? DateTime.now()).toIso8601String().substring(0, 10);
 
     final db = await AppDatabase.instance.database;
 
     await db.transaction((txn) async {
       final categoryList = await txn.query('category');
-      final Map<String, int> categoryNameToId = {
-        for (var row in categoryList) (row['name'] as String).toLowerCase().trim(): row['id'] as int
-      };
-      final otherCategoryId = categoryNameToId['other'] ?? CategoryDao.otherCategoryId;
 
       final accountList = await txn.query('account');
-      final Map<String, int> accountNameToId = {
-        for (var row in accountList) (row['name'] as String).toLowerCase().trim(): row['id'] as int
-      };
+      final accountsByName = <String, List<int>>{};
+      final accountTypes = <int, String>{};
+      for (final row in accountList) {
+        accountsByName
+            .putIfAbsent((row['name'] as String).toLowerCase().trim(), () => [])
+            .add(row['id'] as int);
+        accountTypes[row['id'] as int] = row['type'] as String;
+      }
 
-      Future<int> findOrCreateAccount(String name) async {
-        final key = name.toLowerCase();
-        final existing = accountNameToId[key];
-        if (existing != null) return existing;
-        final id = await txn.insert('account', {
-          'name': name,
-          'type': 'Bank',
-          'balance': 0.0,
-          'balance_minor': 0,
-          'initial_balance': 0.0,
-          'initial_balance_minor': 0,
-          'icon': 'account_balance',
-          'color': '1E88E5',
-          'is_shared': 0,
-          'created_at': DateTime.now().toIso8601String(),
-        });
-        accountNameToId[key] = id;
-        return id;
+      // Accounts first, before anything is deleted.
+      final unknown = <String>{};
+      final ambiguous = <String>{};
+      void checkAccount(String name) {
+        final ids = accountsByName[name.toLowerCase()];
+        if (ids == null) unknown.add(name);
+        if (ids != null && ids.length > 1) ambiguous.add(name);
+      }
+
+      for (int i = headerRowIndex + 1; i < rows.length; i++) {
+        final row = rows[i];
+        if (row.length < 6 || row.every((cell) => cell.toString().trim().isEmpty)) continue;
+        checkAccount(csvUntext(row[5].toString().trim()).trim());
+        if (row.length > 10 && row[10].toString().trim().isNotEmpty) {
+          checkAccount(csvUntext(row[10].toString().trim()).trim());
+        }
+      }
+      if (unknown.isNotEmpty) {
+        throw BackupRestoreException(
+            'This CSV file uses accounts that are not on this device (${unknown.take(5).join(', ')}). '
+            'A CSV file does not carry account types, opening balances or card settings, so it cannot '
+            'create them. Restore a SQLite or JSON backup to rebuild your accounts, or add these '
+            'accounts first and import the CSV again. Nothing was changed.');
+      }
+      if (ambiguous.isNotEmpty) {
+        throw BackupRestoreException(
+            'Two accounts on this device share the name ${ambiguous.take(3).join(', ')}, so the CSV '
+            'cannot tell which one it means. Rename one of them and try again. Nothing was changed.');
+      }
+
+      int accountId(String name) => accountsByName[name.toLowerCase()]!.single;
+
+      // Name and type together: "Uncategorized" exists for expenses and for income.
+      int? categoryFor(String name, String type, {required bool cardPayment}) {
+        final wanted = type == 'transfer' ? null : type;
+        for (final row in categoryList) {
+          if ((row['name'] as String).toLowerCase().trim() != name.toLowerCase() ||
+              row['is_archived'] == 1) {
+            continue;
+          }
+          final kind = row['type'] as String;
+          if (wanted == null || (kind != wanted && kind != 'both' && kind != 'person')) continue;
+          final system = row['is_system'] == 1;
+          if (!system || row['name'] == CategoryRules.uncategorizedName) return row['id'] as int;
+          if (cardPayment && CategoryRules.cardPaymentName == row['name']) return row['id'] as int;
+        }
+        return null;
       }
 
       await txn.delete('transaction_log');
@@ -602,25 +694,45 @@ class BackupService {
             accountName.isEmpty ||
             !amount.isFinite ||
             amount <= 0 ||
-            !['income', 'expense', 'transfer'].contains(type)) {
+            !['income', 'expense', 'transfer'].contains(type) ||
+            !['none', 'daily', 'weekly', 'monthly', 'yearly'].contains(recurrence)) {
           throw FormatException('Invalid transaction on CSV row ${i + 1}.');
         }
 
-        final categoryId = categoryNameToId[categoryName.toLowerCase()] ??
-            await CategoryRules.existingOrUncategorized(txn, otherCategoryId, type);
-
-        final accountId = await findOrCreateAccount(accountName);
+        final sourceId = accountId(accountName);
         final destinationName = row.length > 10 ? csvUntext(row[10].toString().trim()).trim() : '';
-        final destinationId = destinationName.isNotEmpty
-            ? await findOrCreateAccount(destinationName)
-            : AppDatabase.parseCreditCardTargetAccountId(note) ??
-                AppDatabase.parseDestAccountId(note);
-        if (type == 'transfer' &&
-            (destinationId == null ||
-                destinationId == accountId ||
-                !accountNameToId.containsValue(destinationId))) {
+        // Account numbers written in notes belong to the device that wrote them (No. 25).
+        final foreignNumber = AppDatabase.parseCreditCardTargetAccountId(note) ??
+            AppDatabase.parseDestAccountId(note);
+        int? destinationId;
+        if (type != 'income') {
+          if (destinationName.isNotEmpty) {
+            destinationId = accountId(destinationName);
+          } else if (foreignNumber != null) {
+            throw FormatException(
+                'CSV row ${i + 1} names its destination account only by a number from another device. '
+                'Restore a SQLite or JSON backup instead.');
+          }
+        }
+        if (type == 'transfer' && destinationId == null) {
           throw FormatException('Missing or invalid transfer destination on CSV row ${i + 1}.');
         }
+        if (destinationId != null) {
+          if (destinationId == sourceId) {
+            throw FormatException('Source and destination accounts must differ on CSV row ${i + 1}.');
+          }
+          if (type == 'expense' && accountTypes[destinationId] != 'Credit Card') {
+            throw FormatException('The destination of a payment must be a credit card on CSV row ${i + 1}.');
+          }
+        }
+        final cardPayment = type == 'expense' && destinationId != null;
+        if (type == 'expense' &&
+            destinationId == null &&
+            categoryName.toLowerCase() == CategoryRules.cardPaymentName.toLowerCase()) {
+          throw FormatException('A credit card payment needs a card on CSV row ${i + 1}.');
+        }
+        final categoryId = categoryFor(categoryName, type, cardPayment: cardPayment) ??
+            await CategoryRules.otherOrUncategorized(txn, type == 'income' ? 'income' : 'expense');
         final budgetIncluded =
             row.length <= 11 || row[11].toString().trim().toLowerCase() != 'no';
 
@@ -641,7 +753,7 @@ class BackupService {
         final amtMinor = (amount * 100).round();
 
         await txn.insert('transaction_log', {
-          'account_id': accountId,
+          'account_id': sourceId,
           'category_id': categoryId,
           'title': title,
           'amount': amount,
@@ -651,6 +763,9 @@ class BackupService {
           'note': note.isEmpty ? null : note,
           'recurrence': recurrence,
           'recurrence_end_date': recurrenceEndDate?.toIso8601String().substring(0, 10),
+          // The links to entries a rule already posted are not in a CSV file, but those
+          // entries are rows of their own; the rule must not post them a second time.
+          if (recurrence != 'none') 'recurrence_resume_after': restoreDay,
           'is_private': isPrivate ? 1 : 0,
           'transfer_to_account_id': destinationId,
           'is_budget_included': budgetIncluded ? 1 : 0,
@@ -812,6 +927,7 @@ class BackupService {
               'Database integrity validation failed. Keep the installed app and its data.');
         }
         await _recoverSnapshotCategories(snapshot);
+        await _removePrivateDataFromSnapshot(snapshot);
         if ((await snapshot.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
           throw const BackupExportException(
               'The database has unresolved record references. Keep the installed app and its data.');
@@ -866,6 +982,25 @@ class BackupService {
         LEFT JOIN category ON category.id = missing.id
         WHERE category.id IS NULL
       ''');
+    });
+  }
+
+  /// A backup file leaves the device unprotected, so on the copy only (never the live ledger)
+  /// the PIN verifiers are blanked and the Get Help contact details removed. A restore keeps
+  /// the PIN profiles of the device it runs on (audit v2 No. 17, 116).
+  Future<void> _removePrivateDataFromSnapshot(Database snapshot) async {
+    await snapshot.transaction((txn) async {
+      final tables = (await txn.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+          .map((row) => row['name']).toSet();
+      if (tables.contains('user_profile')) await txn.update('user_profile', {'pin_hash': ''});
+      if (!tables.contains('diagnostic_profile')) return;
+      for (final row in await txn.query('diagnostic_profile', columns: ['id', 'profile_json'])) {
+        final scrubbed = _withoutContactDetails(row['profile_json']);
+        if (scrubbed != row['profile_json']) {
+          await txn.update('diagnostic_profile', {'profile_json': scrubbed},
+              where: 'id = ?', whereArgs: [row['id']]);
+        }
+      }
     });
   }
 
@@ -1006,9 +1141,10 @@ class BackupService {
         await db.close();
       }
     } catch (e) {
-      return BackupValidationResult(
+      AppLogger.w('Backup validation failed (${e.runtimeType})', tag: 'BackupService');
+      return const BackupValidationResult(
         isValid: false,
-        errorMessage: 'Validation failed: $e',
+        errorMessage: 'The selected file could not be read as a Money Manager backup.',
       );
     }
   }
@@ -1045,11 +1181,17 @@ class BackupService {
           success: true,
           message: 'Data restored successfully.',
         );
-      } catch (e) {
+      } catch (e, stack) {
+        AppLogger.w('Restore from a $format file failed (${e.runtimeType})', tag: 'BackupService');
+        AppLogger.d(stack.toString(), tag: 'BackupService');
         return RestoreResult(
           success: false,
           message: 'Restore failed.',
-          errorMessage: '$e',
+          errorMessage: e is BackupRestoreException
+              ? e.message
+              : e is FormatException
+                  ? e.message
+                  : 'The file could not be restored. Your data is unchanged.',
         );
       } finally {
         if (pending != null && await pending.exists()) await pending.delete();
@@ -1120,6 +1262,11 @@ class BackupService {
         await txn.delete('user_profile');
         for (final profile in deviceProfiles) {
           await txn.insert('user_profile', profile);
+        }
+        // Report files and profile numbers belong to the device that wrote the backup. The
+        // list is rebuilt here, so it shows only reports that can be opened (audit v2 No. 90).
+        for (final table in const ['report_history', 'monthly_report_catalog']) {
+          if ((await txn.rawQuery('PRAGMA table_info($table)')).isNotEmpty) await txn.delete(table);
         }
       });
 
@@ -1228,10 +1375,11 @@ class BackupService {
 
       return await restoreFromFile(File(path), format: format);
     } catch (e) {
-      return RestoreResult(
+      AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
+      return const RestoreResult(
         success: false,
         message: 'Restore error',
-        errorMessage: '$e',
+        errorMessage: 'The file could not be restored. Your data is unchanged.',
       );
     } finally {
       // The picker leaves a copy of the chosen file in the app cache.
@@ -1295,10 +1443,11 @@ class BackupService {
       }
       return await restoreFromFile(downloaded, format: format);
     } catch (e) {
-      return RestoreResult(
+      AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
+      return const RestoreResult(
         success: false,
         message: 'Restore error',
-        errorMessage: '$e',
+        errorMessage: 'The file could not be restored. Your data is unchanged.',
       );
     } finally {
       if (downloaded != null && await downloaded.exists()) await downloaded.delete();

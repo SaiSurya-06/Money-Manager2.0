@@ -12,18 +12,18 @@ Using a custom sync server offers:
 
 Google Apps Script runs in the Google Cloud for free under your own Google account. It requires zero server maintenance.
 
-1. Open [Google Apps Script](https://script.google.com/) and log in with your Google account.
-2. Click **New Project**.
-3. Open `assets/gas_sync_template.js` from the repository root, copy its entire contents, and paste them into the script editor (replacing any existing code).
-4. Click the **Save** (floppy disk) icon.
-5. Click **Deploy** -> **New Deployment**.
-6. Select **Web App** as the deployment type (click the gear icon to select it if not shown).
-7. Configure:
+The script must belong to a spreadsheet, so create the sheet first. A standalone project from script.google.com has nowhere to store data.
+
+1. Create a blank, private Google Sheet.
+2. In the sheet, open **Extensions -> Apps Script**.
+3. Open `assets/gas_sync_template.js` from the repository root (or use **Partner Sharing -> Copy Script Template** in the app), copy its entire contents, and paste them over the placeholder code.
+4. Click **Save**.
+5. Choose `initializePartnerSharing` in the function list, click **Run**, and approve the access request. The sheet gets `SyncData` and `SyncSnapshotsV3` tabs.
+6. Click **Deploy -> New deployment**, choose **Web app**, and set:
    - **Execute as**: "Me" (your Google account)
    - **Who has access**: "Anyone"
-8. Click **Deploy**. Authorize Google permissions.
-9. Copy the generated **Web App URL** (e.g., `https://script.google.com/macros/s/xxxx/exec`).
-10. Open the Money Manager app, go to **Partner Sharing** -> **Custom Sync Server** (under Advanced settings), paste the URL, and click **Save**.
+7. Click **Deploy** and copy the Web App URL ending in `/exec`.
+8. In Money Manager, open **Partner Sharing**, paste the URL into **Link to Money Manager**, verify the connection, and start hosting.
 
 ---
 
@@ -48,10 +48,12 @@ You can host the Node.js Express server on any free hosting service (like Render
 
 Rooms created by current app versions use the authorised snapshot protocol (v3) of the Apps Script. The older routes, used by rooms with six character codes, have no authorisation, so both servers refuse writes through them by default:
 
-- Apps Script: add the script property `ALLOW_LEGACY_WRITES` = `true` to keep an old room working after you deploy this template. Creating a new room in the app is the better fix.
-- Node server: a write needs an `auth_token` query parameter. The first token used for a key registers it. Set the environment variable `ALLOW_LEGACY_WRITES=true` to accept writes without one.
+- Apps Script: add the script property `ALLOW_LEGACY_WRITES` = `true` to keep an old room working after you deploy this template. It enables the old read and write routes together. Creating a new room in the app is the better fix.
+- Node server: a write needs an `x-auth-token` header. The first token written for a key registers it, and a read never registers one. Set the environment variable `ALLOW_LEGACY_WRITES=true` to accept writes without a token. Set `ALLOW_QUERY_TOKEN=true` only while partners still run an older app build that sends the token as an `auth_token` query parameter, then remove it.
 
-The app sends that token on a self-hosted server, derived from the room's shared secret. Both partners need an app build that does this before this `server.js` goes live, because a room's first token locks out requests without it.
+The app sends that token on a self-hosted server, derived from the room's shared secret. Both partners need an app build that sends it in the header before you remove `ALLOW_QUERY_TOKEN`, because a room's first token locks out requests without it.
+
+The Node server stores its data in `db.json`, `versions.json` and `auth.json` next to `server.js`. It replaces each file by writing a temporary copy and renaming it. If a file cannot be read or parsed, the server answers 500 and leaves the file untouched, so restore it from a backup instead of letting the server start over.
 
 ## Updating an existing Apps Script deployment
 

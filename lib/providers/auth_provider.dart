@@ -17,6 +17,7 @@ import '../models/user_profile.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/constants/app_constants.dart';
 import '../core/utils/app_logger.dart';
+import '../core/utils/currency_formatter.dart';
 
 const _pinHashPrefix = 'pbkdf2-sha256-v1:';
 
@@ -100,6 +101,28 @@ class AuthNotifier extends StateNotifier<AuthState> {
   bool _settingUpPin = false;
   DateTime? _backgroundedAt;
 
+  final DateTime Function() _wallClock;
+  final Future<bool> Function()? _biometricPrompt;
+  // The stopwatch keeps running if the user moves the clock, so a lock made in
+  // this session cannot be shortened that way.
+  final Stopwatch _monotonic = Stopwatch()..start();
+  Duration? _lockEndsAt;
+  int? _lockUntilMs;
+
+  static const _lockoutKey = 'user_pin_lockout';
+
+  /// Five wrong PINs start a lock. The failure count is kept on the device until a
+  /// correct PIN or biometric unlock, so each further round locks for longer.
+  static Duration lockoutFor(int failures) {
+    if (failures < 5 || failures % 5 != 0) return Duration.zero;
+    final minutes = 30 * (1 << (failures ~/ 5 - 1).clamp(0, 6).toInt());
+    return Duration(minutes: minutes > 1440 ? 1440 : minutes);
+  }
+
+  static String describeDuration(Duration d) => d.inHours >= 1 && d.inMinutes % 60 == 0
+      ? '${d.inHours} hour${d.inHours == 1 ? '' : 's'}'
+      : '${d.inMinutes} minutes';
+
   /// Grace period so file pickers, share sheets and quick app switches do not lock.
   static const lockAfter = Duration(seconds: 60);
 
@@ -125,7 +148,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return pin.substring(0, 2) == pin.substring(2);
   }
 
-  AuthNotifier() : super(AuthState(status: AuthStatus.undetermined)) {
+  /// [clock] and [biometricPrompt] exist so tests can drive time and the system prompt.
+  AuthNotifier({DateTime Function()? clock, Future<bool> Function()? biometricPrompt})
+      : _wallClock = clock ?? DateTime.now,
+        _biometricPrompt = biometricPrompt,
+        super(AuthState(status: AuthStatus.undetermined)) {
     checkProfile();
   }
 
@@ -162,7 +189,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final profileLoad = _profileDao.getAllProfiles();
       final biometricsCheck = _checkBiometricsAvailability();
-      final profiles = await profileLoad;
+      var profiles = await profileLoad;
       final isBioAvailable = await biometricsCheck;
       if (!mounted) return;
       
@@ -173,18 +200,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isBiometricAvailable: isBioAvailable,
         );
       } else {
+        profiles = await _withLedgerCurrency(profiles);
+        if (!mounted) return;
         final selectedId = state.profile?.id;
         final selected = profiles.where((profile) => profile.id == selectedId);
         final activeProfile =
             selected.isNotEmpty ? selected.first : (profiles.length == 1 ? profiles.first : null);
         var throttle = (attempts: 0, until: null as DateTime?);
-        final profileId = activeProfile?.id;
-        if (profileId != null) {
-          try {
-            throttle = await _readThrottle(profileId);
-          } catch (e) {
-            AppLogger.w('Could not load PIN lockout state', error: e, tag: 'AuthProvider');
-          }
+        try {
+          throttle = await _readThrottle();
+        } catch (e) {
+          AppLogger.w('Could not load PIN lockout state', error: e, tag: 'AuthProvider');
         }
         state = AuthState(
           status: AuthStatus.unauthenticated,
@@ -220,13 +246,25 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Every profile opens the same ledger, so they share one currency (audit v2 No. 48).
+  /// Older installs may hold different ones; the first profile's choice becomes the ledger's.
+  Future<List<UserProfile>> _withLedgerCurrency(List<UserProfile> profiles) async {
+    final currency = profiles.first.preferredCurrency;
+    if (profiles.every((profile) => profile.preferredCurrency == currency)) return profiles;
+    try {
+      await _profileDao.setLedgerCurrency(currency);
+    } catch (e) {
+      AppLogger.w('Could not unify the ledger currency', error: e, tag: 'AuthProvider');
+    }
+    return [for (final profile in profiles) profile.copyWith(preferredCurrency: currency)];
+  }
+
+  // The lockout belongs to the device, so choosing another profile does not reset it.
   void selectProfile(UserProfile profile) {
     state = state.copyWith(
       profile: profile,
       status: AuthStatus.unauthenticated,
       netWorthRevealed: false,
-      wrongAttempts: 0,
-      clearLockedUntil: true,
     );
     _scheduleReminderIfEnabled(profile);
   }
@@ -237,8 +275,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       clearProfile: true,
       status: AuthStatus.unauthenticated,
       netWorthRevealed: false,
-      wrongAttempts: 0,
-      clearLockedUntil: true,
     );
   }
 
@@ -265,7 +301,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   void appResumed({DateTime? now}) {
     final since = _backgroundedAt;
     _backgroundedAt = null;
-    if (since == null || state.status != AuthStatus.authenticated) return;
+    // The set-up screen for an extra profile is as private as any other screen.
+    final addingProfile = state.status == AuthStatus.pinSetupRequired && state.profiles.isNotEmpty;
+    if (since == null || (state.status != AuthStatus.authenticated && !addingProfile)) return;
     final away = (now ?? DateTime.now()).difference(since);
     // A negative gap means the clock moved back, so lock.
     final limit = _openPickers > 0 ? pickerLockAfter : lockAfter;
@@ -291,7 +329,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       
       final profile = UserProfile(
         name: name,
-        preferredCurrency: currency,
+        // One ledger, one currency: extra profiles take the ledger's.
+        preferredCurrency: state.profiles.isEmpty ? currency : state.profiles.first.preferredCurrency,
         pinHash: pinHash,
         biometricEnabled: false,
         themePreference: AppConstants.defaultTheme,
@@ -302,7 +341,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final id = await _profileDao.insertProfile(
         profile,
         saveCredentials: (id) async {
-          await _secureStorage.delete(key: _attemptKey(id));
           await _secureStorage.write(key: _currentSaltKey(id, pinHash), value: salt);
         },
       );
@@ -332,19 +370,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   String _currentSaltKey(int id, String verifier) => '${AppConstants.securePinSaltKey}_${id}_$verifier';
 
-  String _attemptKey(int id) => 'user_pin_attempts_$id';
-
-  Future<({int attempts, DateTime? until})> _readThrottle(int id) async {
-    final value = await _secureStorage.read(key: _attemptKey(id));
+  Future<({int attempts, DateTime? until})> _readThrottle() async {
+    final value = await _secureStorage.read(key: _lockoutKey);
     if (value == null) return (attempts: 0, until: null);
     final data = jsonDecode(value) as Map<String, dynamic>;
-    final until = data['until'] == null
-        ? null
-        : DateTime.fromMillisecondsSinceEpoch(data['until'] as int);
-    if (until != null && !until.isAfter(DateTime.now())) {
-      return (attempts: 0, until: null);
+    final failures = data['failures'] as int;
+    final untilMs = data['until'] as int?;
+    if (untilMs == null) return (attempts: failures, until: null);
+    final lockMs = data['lockMs'] as int? ?? 0;
+    var remaining = DateTime.fromMillisecondsSinceEpoch(untilMs).difference(_wallClock());
+    if (_lockUntilMs == untilMs && _lockEndsAt != null) {
+      // Locked during this session: the clock on the wall cannot shorten it.
+      remaining = _lockEndsAt! - _monotonic.elapsed;
+    } else if (lockMs > 0 && remaining.inMilliseconds > lockMs) {
+      remaining = Duration(milliseconds: lockMs); // the clock was moved back
     }
-    return (attempts: data['attempts'] as int, until: until);
+    if (remaining <= Duration.zero) return (attempts: failures, until: null);
+    return (attempts: failures, until: _wallClock().add(remaining));
   }
 
   Future<bool> verifyPin(String pin, {bool authenticateSession = true}) async {
@@ -361,10 +403,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     _verifyingPin = true;
     try {
-      final throttle = await _readThrottle(id);
+      final throttle = await _readThrottle();
       if (!isCurrent()) return false;
       if (throttle.until != null) {
-        final remaining = throttle.until!.difference(DateTime.now());
+        final remaining = throttle.until!.difference(_wallClock());
         state = state.copyWith(
           wrongAttempts: throttle.attempts,
           lockedUntil: throttle.until,
@@ -391,27 +433,36 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       if (!matches) {
         final attempts = throttle.attempts + 1;
-        final until = attempts >= 5
-            ? DateTime.now().add(const Duration(minutes: 30))
-            : null;
+        final delay = lockoutFor(attempts);
+        final until = delay > Duration.zero ? _wallClock().add(delay) : null;
         await _secureStorage.write(
-          key: _attemptKey(id),
-          value: jsonEncode({'attempts': attempts, 'until': until?.millisecondsSinceEpoch}),
+          key: _lockoutKey,
+          value: jsonEncode({
+            'failures': attempts,
+            'until': until?.millisecondsSinceEpoch,
+            'lockMs': delay.inMilliseconds,
+          }),
         );
+        if (until != null) {
+          _lockEndsAt = _monotonic.elapsed + delay;
+          _lockUntilMs = until.millisecondsSinceEpoch;
+        }
         if (!isCurrent()) return false;
         state = state.copyWith(
           wrongAttempts: attempts,
           lockedUntil: until,
           clearLockedUntil: until == null,
           errorMessage: until == null
-              ? 'Incorrect PIN. Please try again. (${5 - attempts} attempts remaining)'
-              : 'Too many failed attempts. App locked for 30 minutes.',
+              ? 'Incorrect PIN. Please try again. (${5 - attempts % 5} attempts remaining)'
+              : 'Too many failed attempts. App locked for ${describeDuration(delay)}.',
         );
         if (until != null) await NotificationService.instance.showLockoutAlert();
         return false;
       }
 
-      await _secureStorage.delete(key: _attemptKey(id));
+      await _secureStorage.delete(key: _lockoutKey);
+      _lockEndsAt = null;
+      _lockUntilMs = null;
       var verifier = saved.pinHash;
       if (legacy && isCurrent()) {
         try {
@@ -456,7 +507,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (profile == null || !profile.biometricEnabled) return false;
 
     try {
-      final throttle = await _readThrottle(profile.id!);
+      final throttle = await _readThrottle();
       if (throttle.until != null) {
         state = state.copyWith(
           wrongAttempts: throttle.attempts,
@@ -466,40 +517,65 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return false;
       }
 
-      final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Authenticate to access your Money Manager',
-        options: const AuthenticationOptions(
-          stickyAuth: true,
-          biometricOnly: true,
-        ),
-      );
+      final authenticated = await (_biometricPrompt?.call() ??
+          _localAuth.authenticate(
+            localizedReason: 'Authenticate to access your Money Manager',
+            options: const AuthenticationOptions(
+              stickyAuth: true,
+              biometricOnly: true,
+            ),
+          ));
 
       if (authenticated) {
-        state = state.copyWith(status: AuthStatus.authenticated);
+        // A device unlock proves the owner is here, so earlier wrong PINs no longer count.
+        await _secureStorage.delete(key: _lockoutKey);
+        _lockEndsAt = null;
+        _lockUntilMs = null;
+        state = state.copyWith(
+          status: AuthStatus.authenticated,
+          wrongAttempts: 0,
+          clearLockedUntil: true,
+          clearErrorMessage: true,
+        );
         await _scheduleReminderIfEnabled(profile);
         return true;
       }
       return false;
     } catch (e, stack) {
       AppLogger.e('Biometric authentication failed', error: e, stackTrace: stack, tag: 'AuthProvider');
-      state = state.copyWith(errorMessage: 'Biometric authentication failed: $e');
+      state = state.copyWith(errorMessage: 'Biometric authentication failed. Use your PIN.');
       return false;
     }
   }
 
-  Future<void> updateProfile(UserProfile updatedProfile) async {
+  /// True only when the change was stored. Callers show the outcome (audit v2 No. 50).
+  Future<bool> updateProfile(UserProfile updatedProfile) async {
     try {
-      await _profileDao.updateProfile(updatedProfile);
-      final saved = await _profileDao.getProfileById(updatedProfile.id!);
-      if (saved == null || state.profile?.id != saved.id) return;
+      final id = updatedProfile.id!;
+      final before = await _profileDao.getProfileById(id);
+      if (before == null || await _profileDao.updateProfile(updatedProfile) == 0) {
+        throw StateError('profile $id was not updated');
+      }
+      // The currency belongs to the ledger, so every profile follows the change.
+      if (before.preferredCurrency != updatedProfile.preferredCurrency) {
+        await _profileDao.setLedgerCurrency(updatedProfile.preferredCurrency);
+      }
+      final saved = await _profileDao.getProfileById(id);
+      if (saved == null) throw StateError('profile $id is missing');
+      if (!mounted) return true;
+      final profiles = await _profileDao.getAllProfiles();
+      if (!mounted) return true;
       state = state.copyWith(
-        profile: saved,
-        profiles: state.profiles.map((entry) => entry.id == saved.id ? saved : entry).toList(),
+        profile: state.profile?.id == saved.id ? saved : null,
+        profiles: [for (final entry in profiles) entry.id == saved.id ? saved : entry],
+        clearErrorMessage: true,
       );
-      await _scheduleReminderIfEnabled(saved);
+      if (state.profile?.id == saved.id) await _scheduleReminderIfEnabled(saved);
+      return true;
     } catch (e, stack) {
-      AppLogger.e('Failed to update profile', error: e, stackTrace: stack, tag: 'AuthProvider');
-      state = state.copyWith(errorMessage: 'Failed to update profile: $e');
+      AppLogger.e('Failed to update profile (${e.runtimeType})', stackTrace: stack, tag: 'AuthProvider');
+      if (mounted) state = state.copyWith(errorMessage: 'Could not save your changes.');
+      return false;
     }
   }
 
@@ -516,4 +592,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   return AuthNotifier();
+});
+
+/// The ledger's currency, shared by every profile. The static formatter mirrors it
+/// for code that has no `ref`, and is updated here rather than during a build.
+final ledgerCurrencyProvider = Provider<String>((ref) {
+  final currency = ref.watch(authProvider.select(
+          (s) => s.profile?.preferredCurrency ?? s.profiles.firstOrNull?.preferredCurrency)) ??
+      AppConstants.defaultCurrency;
+  CurrencyFormatter.displayCurrency = currency;
+  return currency;
 });
