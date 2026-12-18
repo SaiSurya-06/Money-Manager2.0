@@ -280,24 +280,26 @@ String? acceptPartnerSnapshotStamp(String? stored, String room, Object? sentAt) 
 }
 
 /// A self-hosted sync server needs a token on every read and write of a room.
-/// Both partners must derive the same one: the first request carrying it, which
-/// may be the host polling for the guest, registers it for that key.
+/// Both partners derive the same one, and it travels in a header so it stays
+/// out of URLs and server logs. The first write carrying it registers the key.
 @visibleForTesting
-Uri selfHostedSyncEndpoint(String webAppUrl, String room, String? password) {
+Map<String, String> selfHostedSyncHeaders(String webAppUrl, String room, String? password) {
   final uri = Uri.parse(webAppUrl);
   if (uri.host == 'script.google.com' || password == null || password.isEmpty) {
-    return uri;
+    return const {};
   }
   final token = Hmac(sha256, utf8.encode(password))
       .convert(utf8.encode('money-manager:self-hosted-v1:$room'))
       .toString();
-  return uri.replace(queryParameters: {...uri.queryParameters, 'auth_token': token});
+  return {'x-auth-token': token};
 }
 
 class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
   final Ref _ref;
   Timer? _syncTimer;
   final _credentials = const FlutterSecureStorage();
+  Map<String, String> get _syncHeaders =>
+      selfHostedSyncHeaders(state.webAppUrl, state.roomCode, state.syncPassword);
   bool get _usesSnapshotV3 => state.roomCode.length == 24;
   SnapshotTransport get _snapshotTransport => SnapshotTransport(
     Uri.parse(state.webAppUrl), state.roomCode, state.syncPassword!,
@@ -440,7 +442,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
   Future<String?> _pollPartnerSnapshot() async {
     try {
       if (_usesSnapshotV3) return await _snapshotTransport.download('B');
-      final response = await http.get(_snapshotUri(state.mySlot == 'A' ? 'B' : 'A')).timeout(const Duration(seconds: 10));
+      final response = await http.get(_snapshotUri(state.mySlot == 'A' ? 'B' : 'A'), headers: _syncHeaders).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) return _parsePartnerResponse(response.body);
     } on FormatException catch (error) {
       if (mounted && state.isConnected && !state.isSyncing) {
@@ -482,7 +484,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     if (body == 'ok:snapshot-v3') return true;
     if (body == 'ok' || body == 'ok:post-v1') return false;
     throw const FormatException(
-        'Unsupported or unexpected server response. Deploy the current Apps Script and retry.');
+        'Unsupported or unexpected server response. Update the sync server and retry.');
   }
 
   Future<bool> testConnection(String url) async {
@@ -584,11 +586,11 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
 
       final isValid = await testConnection(url);
       if (!isValid) {
-        throw Exception('Could not connect to the host spreadsheet script.');
+        throw Exception('Could not connect to the host sync server.');
       }
 
       if (room.length == 24 && !await _hasSnapshotV3(Uri.parse(url))) {
-        throw StateError('The host must deploy the current Apps Script before this room can sync.');
+        throw StateError('The host must update the sync server before this room can sync.');
       }
 
       state = PartnerSyncState(
@@ -840,23 +842,24 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     throw StateError('Could not verify the partner server upload protocol.');
   }
 
-  Future<void> _uploadSnapshot(Uri endpoint, String key, String payload) async {
+  Future<void> _uploadSnapshot(Uri endpoint, String key, String payload,
+      {Map<String, String> headers = const {}}) async {
     final uri = endpoint.replace(queryParameters: {
       ...endpoint.queryParameters,
       'action': 'set_snapshot',
       'key': key,
     });
-    if (await postSnapshot(uri, payload) != 'assembled') {
+    if (await postSnapshot(uri, payload, headers: headers) != 'assembled') {
       throw StateError('The partner server did not confirm the snapshot upload.');
     }
   }
 
   Future<void> _verifyLegacyUpload(String payload) async {
     state = state.copyWith(syncStatusMessage: 'Verifying uploaded data…');
-    final response = await http.get(_snapshotUri(state.mySlot))
+    final response = await http.get(_snapshotUri(state.mySlot), headers: _syncHeaders)
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200 || _parsePartnerResponse(response.body) != payload) {
-      throw StateError('The deployed script did not return the complete upload. Deploy the current Apps Script and retry.');
+      throw StateError('The sync server did not return the complete upload. Update the server and retry.');
     }
   }
 
@@ -866,7 +869,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     if (_usesSnapshotV3) {
       try {
         if (state.syncPassword == null || !await _hasSnapshotV3(endpoint)) {
-          throw StateError('This room requires the current Apps Script deployment. Update the Web App and retry.');
+          throw StateError('This room requires the current sync server version. Update the server and retry.');
         }
       } catch (error) {
         throw StateError('Connection check — ${partnerDeploymentError(error)}');
@@ -878,8 +881,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     }
     if (await _supportsPostUploads(endpoint)) {
       state = state.copyWith(syncStatusMessage: 'Uploading partner snapshot...');
-      await _uploadSnapshot(
-          selfHostedSyncEndpoint(state.webAppUrl, state.roomCode, state.syncPassword), key, payload);
+      await _uploadSnapshot(endpoint, key, payload, headers: _syncHeaders);
       await _verifyLegacyUpload(payload);
       return;
     }
@@ -958,7 +960,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         // older deployments that return only "ok". Compare the published
         // snapshot so an incomplete upload cannot be reported as successful.
         try {
-          final receipt = await http.get(_snapshotUri(state.mySlot))
+          final receipt = await http.get(_snapshotUri(state.mySlot), headers: _syncHeaders)
               .timeout(const Duration(seconds: 10));
           success = receipt.statusCode == 200 &&
               _parsePartnerResponse(receipt.body) == payload;
@@ -980,7 +982,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
 
   Uri _snapshotUri(String slot) {
     final key = '${state.roomCode}__${slot}_data';
-    final baseUri = selfHostedSyncEndpoint(state.webAppUrl, state.roomCode, state.syncPassword);
+    final baseUri = Uri.parse(state.webAppUrl);
     final queryParams = Map<String, dynamic>.from(baseUri.queryParameters);
     queryParams['action'] = 'get';
     queryParams['key'] = key;
@@ -1006,7 +1008,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     while (!success && attempts < 3) {
       try {
         attempts++;
-        final response = await http.get(uri).timeout(const Duration(seconds: 45));
+        final response = await http.get(uri, headers: _syncHeaders).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
           responseBody = response.body;
           success = true;

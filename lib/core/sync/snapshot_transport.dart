@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 String snapshotChecksum(String payload) =>
@@ -186,9 +187,33 @@ String partnerDeploymentError(Object error) => switch (error) {
       _ => 'Could not verify the deployment. Check the Web App and retry.',
     };
 
-Future<String> postSnapshot(Uri uri, String payload) async {
+/// Explains a failed HTTP status. Apps Script wording is used only for Google
+/// hosts, so a self-hosted server is never described as a Google deployment.
+@visibleForTesting
+String serverStatusMessage(Uri uri, int status) {
+  final apps = uri.host == 'script.google.com';
+  if (status == 429 || status >= 500) {
+    return apps
+        ? 'The deployment returned HTTP $status. Retry and check Apps Script Executions.'
+        : 'The sync server returned HTTP $status. Retry in a moment.';
+  }
+  return switch (status) {
+    401 || 403 => apps
+        ? 'Google denied Web App access. Check the deployment permissions.'
+        : 'The sync server refused access. Check the room credentials and the server settings.',
+    404 || 410 => apps
+        ? 'The deployment was not found. Copy the current Web App /exec URL.'
+        : 'The sync server address was not found. Check the URL you entered.',
+    _ => apps
+        ? 'The deployment returned HTTP $status. Check the Web App URL.'
+        : 'The sync server returned HTTP $status. Check the server address.',
+  };
+}
+
+Future<String> postSnapshot(Uri uri, String payload,
+    {Map<String, String> headers = const {}}) async {
   try {
-    return await _requestDeployment(uri, payload: payload);
+    return await _requestDeployment(uri, payload: payload, headers: headers);
   } on _RetryableHttpFailure catch (error) {
     throw StateError(error.message);
   }
@@ -201,11 +226,13 @@ Future<String> getPartnerCapability(Uri uri, String version) =>
       'client': version,
     }));
 
-Future<String> _requestDeployment(Uri uri, {String? payload}) async {
+Future<String> _requestDeployment(Uri uri,
+    {String? payload, Map<String, String> headers = const {}}) async {
   final client = http.Client();
   try {
     final request = http.Request(payload == null ? 'GET' : 'POST', uri)
-      ..followRedirects = false;
+      ..followRedirects = false
+      ..headers.addAll(headers);
     if (payload != null) {
       request.headers['content-type'] = 'text/plain; charset=utf-8';
       request.body = payload;
@@ -234,26 +261,17 @@ Future<String> _requestDeployment(Uri uri, {String? payload}) async {
           .timeout(const Duration(seconds: 30));
     }
     if (response.statusCode == 429 || response.statusCode >= 500) {
-      throw _RetryableHttpFailure(
-          'The deployment returned HTTP ${response.statusCode}. Retry and check Apps Script Executions.');
+      throw _RetryableHttpFailure(serverStatusMessage(uri, response.statusCode));
     }
     if (response.statusCode != 200) {
-      throw FormatException(switch (response.statusCode) {
-        401 ||
-        403 =>
-          'Google denied Web App access. Check the deployment permissions.',
-        404 ||
-        410 =>
-          'The deployment was not found. Copy the current Web App /exec URL.',
-        _ =>
-          'The deployment returned HTTP ${response.statusCode}. Check the Web App URL.',
-      });
+      throw FormatException(serverStatusMessage(uri, response.statusCode));
     }
     final mime =
         response.headers['content-type']?.split(';').first.trim().toLowerCase();
     if (mime == 'text/html') {
-      throw const FormatException(
-          'The deployment returned HTML. Verify Web App access and check Apps Script Executions.');
+      throw FormatException(uri.host == 'script.google.com'
+          ? 'The deployment returned HTML. Verify Web App access and check Apps Script Executions.'
+          : 'The server returned a web page instead of sync data. Check the server address and access settings.');
     }
     if (uri.queryParameters['action'] == 'snapshot_v3' &&
         mime != null &&
