@@ -100,7 +100,7 @@ class DailySpendingCalculator {
     final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     final eligibleTxs = transactions.where((tx) {
       if (tx.type != 'expense') return false;
-      if (tx.effectiveDestinationAccountId != null) return false;
+      if (tx.effectiveDestinationAccountId != null || tx.isInternal) return false;
       if (categoryId == null ? tx.parentId != null : splitParents.contains(tx.id)) return false;
       if (!tx.isBudgetIncluded) return false;
       if (categoryId != null && tx.categoryId != categoryId) return false;

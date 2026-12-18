@@ -36,6 +36,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
       FROM transaction_log t
       INNER JOIN category c ON t.category_id = c.id
       WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
+        AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
       GROUP BY c.id, month
       ORDER BY month ASC
     ''', [DateHelpers.monthRange(startStr).first, DateHelpers.monthRange(endStr).last]);
@@ -52,6 +53,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         FROM transaction_log t
         INNER JOIN category c ON t.category_id = c.id
         WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
+          AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
         GROUP BY t.category_id
         ORDER BY total DESC
       ''', DateHelpers.monthRange(month));
@@ -81,6 +83,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         FROM transaction_log t
         INNER JOIN category c ON t.category_id = c.id
         WHERE substr(t.date, 1, 7) = ? AND c.type != 'person'
+          AND COALESCE(t.entry_kind, '') NOT IN ('goal_contribution', 'goal_withdrawal', 'goal_refund')
       ''', [monthStr]);
 
       final income = (result.isNotEmpty ? (result.first['income'] as num?)?.toDouble() ?? 0.0 : 0.0);

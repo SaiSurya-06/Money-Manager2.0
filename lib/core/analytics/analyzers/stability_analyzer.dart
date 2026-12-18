@@ -50,7 +50,7 @@ class StabilityAnalyzer implements Capability<StabilityAnalysis> {
 
     // Group all income transactions by month
     for (var tx in snapshot.transactions) {
-      if (tx.type == 'income' && tx.parentId == null) {
+      if (tx.type == 'income' && !tx.isInternal && tx.parentId == null) {
         final monthStr = tx.date.toIso8601String().substring(0, 7);
         incomeByMonth[monthStr] = (incomeByMonth[monthStr] ?? 0.0) + tx.amount;
       }

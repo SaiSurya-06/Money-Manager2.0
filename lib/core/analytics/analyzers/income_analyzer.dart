@@ -40,7 +40,7 @@ class IncomeAnalyzer implements Capability<IncomeAnalysis> {
     final incomeTx = snapshot.transactions.where((tx) {
       final txMonth = tx.date.toIso8601String().substring(0, 7);
       // Ensure we check parent_id to avoid double-counting splits
-      return tx.type == 'income' && txMonth == currentMonth && tx.parentId == null;
+      return tx.type == 'income' && !tx.isInternal && txMonth == currentMonth && tx.parentId == null;
     }).toList();
 
     double totalIncome = 0.0;

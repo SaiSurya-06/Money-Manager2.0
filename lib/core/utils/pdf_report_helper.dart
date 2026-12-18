@@ -50,6 +50,7 @@ class PdfReportHelper {
     final Map<String, double> categorySpends = {};
 
     for (var tx in transactions) {
+      if (tx.isGoalMove) continue;
       if (tx.type == 'income') {
         totalIncome += tx.amount;
       } else if (tx.type == 'expense') {

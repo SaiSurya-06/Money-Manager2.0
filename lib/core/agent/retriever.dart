@@ -68,7 +68,7 @@ class DatabaseRetriever {
 
     if (req.contains('transaction') || plan.intent == 'search' || plan.intent == 'compare') {
       String sql = '''
-        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id,
+        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id, t.entry_kind,
           ${LedgerRules.amountMinorSql('t')} AS amount_minor,
           EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts
         FROM transaction_log t

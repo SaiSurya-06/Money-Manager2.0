@@ -67,6 +67,7 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
     for (var tx in widget.transactions) {
       final key = tx.date.toIso8601String().substring(0, 10);
       _dailyTransactions.putIfAbsent(key, () => []).add(tx);
+      if (tx.isGoalMove) continue;
       if (tx.type == 'expense') {
         _dailyExpenses[key] = (_dailyExpenses[key] ?? 0.0) + tx.amount;
       } else if (tx.type == 'income') {
@@ -110,10 +111,10 @@ class _CalendarWidgetState extends ConsumerState<CalendarWidget> {
 
     // Pre-calculate income & expense totals for this day
     final double dayIncome = txs
-        .where((tx) => tx.type == 'income')
+        .where((tx) => tx.type == 'income' && !tx.isGoalMove)
         .fold(0.0, (sum, tx) => sum + tx.amount);
     final double dayExpenses = txs
-        .where((tx) => tx.type == 'expense')
+        .where((tx) => tx.type == 'expense' && !tx.isGoalMove)
         .fold(0.0, (sum, tx) => sum + tx.amount);
     final double dayNet = dayIncome - dayExpenses;
 

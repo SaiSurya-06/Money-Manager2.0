@@ -1,5 +1,4 @@
 import '../capability.dart';
-import '../../finance/ledger_rules.dart';
 import '../../../models/transaction.dart';
 import '../../../models/category.dart';
 
@@ -107,7 +106,7 @@ class ExpenseAnalyzer implements Capability<ExpenseAnalysis> {
     for (var tx in expenseTx) {
       final amount = tx.amount;
       // Transfers and card payments move money between accounts; they are not spending.
-      if (!LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note)) {
+      if (!tx.isInternal) {
         totalExpense += amount;
       }
 
