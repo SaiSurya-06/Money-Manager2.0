@@ -13,6 +13,15 @@ import 'account_transactions_page.dart';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
 
+/// What the delete confirmation says. An account with no entries can still
+/// hold an opening balance, and deleting it takes that out of net worth.
+@visibleForTesting
+String deleteAccountMessage(Account account, String currency) {
+  if (account.balanceMinorUnits == 0) return 'Delete empty account "${account.name}"?';
+  return 'Delete account "${account.name}"? It has no transactions, but its balance of '
+      '${CurrencyFormatter.format(account.balance, currency)} will be removed from your net worth.';
+}
+
 class AccountsPage extends ConsumerStatefulWidget {
   const AccountsPage({super.key});
 
@@ -30,6 +39,14 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
       backgroundColor: Colors.transparent,
       builder: (context) => AccountForm(account: account),
     );
+  }
+
+  void _showAccountFailure(BuildContext context, String fallback) {
+    // The provider's own sentence is shown when it is a plain rule ("archive it instead"), not a raw exception.
+    final message = ref.read(accountsProvider).errorMessage;
+    ToastNotification.show(
+        context, message != null && !message.startsWith('Failed to') ? message : fallback,
+        isError: true);
   }
 
   Future<void> _reorderAccounts(List<Account> accounts) async {
@@ -158,6 +175,24 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
       ),
       body: accountsState.isLoading
           ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
+          : accountsState.accounts.isEmpty && accountsState.errorMessage != null
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.error_outline, size: 56, color: AppColors.expense),
+                  const SizedBox(height: 12),
+                  const Text('Could not load your accounts.',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => ref.read(accountsProvider.notifier).loadAccounts(),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            )
           : TweenAnimationBuilder<double>(
               tween: Tween<double>(begin: 0.0, end: 1.0),
               duration: entranceDuration(context),
@@ -507,9 +542,13 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                             confirmDismiss: (direction) async {
                               if (account.isArchived) {
                                 // Restore account
-                                await ref.read(accountsProvider.notifier).restoreAccount(account.id!);
+                                final restored = await ref.read(accountsProvider.notifier).restoreAccount(account.id!);
                                 if (!context.mounted) return false;
-                                ToastNotification.show(context, 'Account "${account.name}" restored.');
+                                if (restored) {
+                                  ToastNotification.show(context, 'Account "${account.name}" restored.');
+                                } else {
+                                  _showAccountFailure(context, 'The account could not be restored.');
+                                }
                                 return false;
                               }
 
@@ -541,9 +580,13 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                 );
 
                                 if (shouldArchive == true) {
-                                  await ref.read(accountsProvider.notifier).archiveAccount(account.id!);
+                                  final archived = await ref.read(accountsProvider.notifier).archiveAccount(account.id!);
                                   if (context.mounted) {
-                                    ToastNotification.show(context, 'Archived "${account.name}".');
+                                    if (archived) {
+                                      ToastNotification.show(context, 'Archived "${account.name}".');
+                                    } else {
+                                      _showAccountFailure(context, 'The account could not be archived.');
+                                    }
                                   }
                                 }
                                 return false;
@@ -551,12 +594,12 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
 
                               // 0 transactions: allow delete confirmation
                               if (!context.mounted) return false;
-                              return await showDialog<bool>(
+                              final confirmedDelete = await showDialog<bool>(
                                 context: context,
                                 builder: (context) => AlertDialog(
                                   backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
                                   title: const Text('Delete Account', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                                  content: Text('Delete empty account "${account.name}"?'),
+                                  content: Text(deleteAccountMessage(account, currency)),
                                   actions: [
                                     TextButton(
                                       onPressed: () => Navigator.pop(context, false),
@@ -573,9 +616,13 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                   ],
                                 ),
                               );
-                            },
-                            onDismissed: (direction) async {
-                              await ref.read(accountsProvider.notifier).deleteAccount(account.id!);
+                              if (confirmedDelete != true) return false;
+                              // Deleting here, not after the swipe finishes, so a failed delete leaves the row in place.
+                              final deleted = await ref.read(accountsProvider.notifier).deleteAccount(account.id!);
+                              if (!deleted && context.mounted) {
+                                _showAccountFailure(context, 'The account could not be deleted.');
+                              }
+                              return false;
                             },
                             child: compact ? SizedBox.expand(child: cardItem) : cardItem,
                           );
