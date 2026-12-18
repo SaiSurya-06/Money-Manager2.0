@@ -17,7 +17,11 @@ lines = open(sys.argv[1], encoding='utf-8', errors='replace').read().split('\n')
 summary = [line for line in lines if re.match(r'\d+:\d+ \+\d+', line)]
 emit('notice', 'Flutter tests', summary[-1] if summary else 'no result line')
 emit('notice', 'Ledger baseline', '\n'.join(line for line in lines if line.startswith('PERF ')), 1)
-failures = ['\n'.join(lines[max(0, i - 45):i + 12]) for i, line in enumerate(lines) if line.endswith('[E]')]
-emit('error', 'Flutter failures', '\n=====\n'.join(failures))
+failed = [i for i, line in enumerate(lines) if line.endswith('[E]')]
+# Every failing test name in one annotation, so none is lost to the per-step annotation limit.
+names = list(dict.fromkeys(re.sub(r'^\d+:\d+ [+~-][^:]*: ', '', lines[i]) for i in failed))
+emit('error', 'Failing tests (%d)' % len(names), '\n'.join(names), 3)
+failures = ['\n'.join(lines[max(0, i - 2):i + 14]) for i in failed]
+emit('error', 'Flutter failures', '\n=====\n'.join(failures), 6)
 for image in glob.glob('test/failures/*_testImage.png'):
     emit('notice', 'golden', base64.b64encode(open(image, 'rb').read()).decode())
