@@ -64,6 +64,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
               const Text('Source Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
               const SizedBox(height: 6),
               DropdownButtonFormField<int>(
+                isExpanded: true,
                 key: ValueKey(selected?.id),
                 value: selected?.id,
                 decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
@@ -551,6 +552,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 12),
 
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedType,
                 decoration: const InputDecoration(labelText: 'Type', prefixIcon: Icon(Icons.category_outlined)),
                 dropdownColor: isDark ? AppColors.dialogDark : Colors.white,

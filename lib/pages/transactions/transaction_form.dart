@@ -790,6 +790,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<int>(
+                        isExpanded: true,
                         key: ValueKey(sourceChoices.any((a) => a.id == _selectedAccountId) ? _selectedAccountId : null),
                         value: sourceChoices.any((a) => a.id == _selectedAccountId) ? _selectedAccountId : null,
                         decoration: InputDecoration(
@@ -883,6 +884,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               // Target Account dropdown (Only for transfers)
               if (_selectedType == 'transfer') ...[
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   key: ValueKey(transferChoices.any((a) => a.id == _selectedTargetAccountId) ? _selectedTargetAccountId : null),
                   value: transferChoices.any((a) => a.id == _selectedTargetAccountId) ? _selectedTargetAccountId : null,
                   decoration: const InputDecoration(
@@ -1023,6 +1025,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<int>(
+                          isExpanded: true,
                           value: _selectedCategoryId,
                           decoration: const InputDecoration(
                             labelText: 'Category',
@@ -1085,6 +1088,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           children: [
                             Expanded(
                               child: DropdownButtonFormField<int?>(
+                                isExpanded: true,
                                 value: subcategories.any((sub) => sub.id == _selectedSubcategoryId)
                                     ? _selectedSubcategoryId
                                     : null,
@@ -1130,6 +1134,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<int>(
+                            isExpanded: true,
                             value: _selectedCategoryId,
                             decoration: const InputDecoration(
                               labelText: 'Select Person',
@@ -1233,6 +1238,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         DropdownButtonFormField<int>(
+                          isExpanded: true,
                           key: ValueKey(selectedCard),
                           value: selectedCard,
                           decoration: const InputDecoration(
@@ -1282,6 +1288,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             Expanded(
                               flex: 3,
                               child: DropdownButtonFormField<int>(
+                                isExpanded: true,
                                 // An older split saved with Credit Card Payment shows no choice until the user picks one.
                                 value: splitCategories.any((c) => c.id == split['categoryId']) ? split['categoryId'] as int? : null,
                                 hint: const Text('Choose a category'),
@@ -1491,6 +1498,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
               // Recurrence Selector
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedRecurrence,
                 decoration: const InputDecoration(
                   labelText: 'Recurrence',
@@ -1969,6 +1977,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: selectedType,
                       decoration: const InputDecoration(
                         labelText: 'Account Type',

@@ -1603,6 +1603,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
               ),
               const SizedBox(width: 8),
               IconButton(
+                tooltip: _obscurePin ? 'Show PIN' : 'Hide PIN',
                 icon: Icon(
                   _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                   color: Colors.grey,

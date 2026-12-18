@@ -205,6 +205,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                             ),
                         ),
                         IconButton(
+                          tooltip: _isNetWorthVisible ? 'Hide net worth' : 'Show net worth',
                           icon: Icon(
                             _isNetWorthVisible ? Icons.visibility_off : Icons.visibility,
                             color: Colors.white70,

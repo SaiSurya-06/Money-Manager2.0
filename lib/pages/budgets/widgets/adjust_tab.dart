@@ -67,6 +67,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                   
                   // Source Dropdown
                   DropdownButtonFormField<int>(
+                    isExpanded: true,
                     value: _sourceCategoryId,
                     style: TextStyle(color: textColor),
                     decoration: const InputDecoration(labelText: 'From Category'),
@@ -83,6 +84,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
 
                   // Destination Dropdown
                   DropdownButtonFormField<int>(
+                    isExpanded: true,
                     value: _destCategoryId,
                     style: TextStyle(color: textColor),
                     decoration: const InputDecoration(labelText: 'To Category'),

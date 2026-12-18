@@ -25,6 +25,7 @@ import 'package:intl/intl.dart';
 import 'dart:convert';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
 
 class TransactionsPage extends ConsumerStatefulWidget {
   const TransactionsPage({super.key});
@@ -404,18 +405,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2030),
                   initialDateRange: DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
-                  builder: (context, child) {
-                    return Theme(
-                      data: Theme.of(context).copyWith(
-                        colorScheme: ColorScheme.dark(
-                          primary: AppColors.expense,
-                          onPrimary: Colors.white,
-                          surface: isDark ? AppColors.dialogDark : Colors.white,
-                        ),
-                      ),
-                      child: child!,
-                    );
-                  },
+                  builder: pickerTheme,
                 );
                 if (picked != null) {
                   final range = tp.DateTimeRange(start: picked.start, end: picked.end);

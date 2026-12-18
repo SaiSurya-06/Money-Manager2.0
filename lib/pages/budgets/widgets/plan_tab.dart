@@ -424,6 +424,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     value: selectedGroup,
                     decoration: const InputDecoration(labelText: 'Group / Allocation'),
                     items: ['Needs', 'Wants', 'Savings', 'Investments']

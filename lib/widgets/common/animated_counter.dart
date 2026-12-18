@@ -62,19 +62,16 @@ class _AnimatedCounterState extends State<AnimatedCounter>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        final val = _animation.value;
-        final formattedText = widget.formatter != null
-            ? widget.formatter!(val)
-            : val.toStringAsFixed(2);
-        
-        return Text(
-          '${widget.prefix}$formattedText${widget.suffix}',
-          style: widget.style,
-        );
-      },
+    String format(double val) => '${widget.prefix}${widget.formatter != null ? widget.formatter!(val) : val.toStringAsFixed(2)}${widget.suffix}';
+    // Screen readers get the final value, not every step of the animation.
+    return Semantics(
+      label: format(widget.value),
+      liveRegion: true,
+      excludeSemantics: true,
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, child) => Text(format(_animation.value), style: widget.style),
+      ),
     );
   }
 }

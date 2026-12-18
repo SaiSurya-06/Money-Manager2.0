@@ -616,6 +616,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
 
               // Account Type dropdown
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedType,
                 decoration: const InputDecoration(
                   labelText: 'Account Type',

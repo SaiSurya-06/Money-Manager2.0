@@ -14,6 +14,7 @@ import 'account_billing_card.dart';
 import 'account_form.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
 
 class AccountTransactionsPage extends ConsumerStatefulWidget {
   final Account account;
@@ -129,19 +130,7 @@ class _AccountTransactionsPageState
                       start: DateTime(now.year, now.month, 1),
                       end: DateTime(now.year, now.month, now.day),
                     ),
-                builder: (context, child) {
-                  return Theme(
-                    data: Theme.of(context).copyWith(
-                      colorScheme: ColorScheme.dark(
-                        primary: AppColors.expense,
-                        onPrimary: Colors.white,
-                        surface:
-                            isDark ? AppColors.dialogDark : Colors.white,
-                      ),
-                    ),
-                    child: child!,
-                  );
-                },
+                builder: pickerTheme,
               );
               if (picked != null) {
                 setState(() {

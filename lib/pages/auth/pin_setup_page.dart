@@ -149,6 +149,7 @@ class _PinSetupPageState extends ConsumerState<PinSetupPage> {
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     value: _selectedCurrency,
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.monetization_on_outlined),
