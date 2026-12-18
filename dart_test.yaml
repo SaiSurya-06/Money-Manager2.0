@@ -1,0 +1,4 @@
+tags:
+  perf:
+    # Ledger timing thresholds; run by the CI perf job, excluded from the main test step.
+    timeout: 5x

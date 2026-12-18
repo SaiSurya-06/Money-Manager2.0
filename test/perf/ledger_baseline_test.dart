@@ -1,4 +1,8 @@
 // Query timings on synthetic ledgers (host SQLite, not device numbers).
+// Tagged `perf`: the main test step excludes it and the CI `perf` job runs it alone.
+@Tags(['perf'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -90,6 +94,14 @@ void main() {
       // ignore: avoid_print
       print('PERF rows=$rows median_ms all=$all month=$month account=$byAccount search=$search recalc=$recalc '
           'month_old=$monthOld account_old=$accountOld budget_new=$spendNew budget_old=$spendOld');
+      // Thresholds are about ten times what a CI runner needs, so only a real regression
+      // (a dropped index, a per-row query) trips them. Indexed queries must not scale with the ledger.
+      expect(month, lessThan(1000), reason: 'month query with indexes, $rows rows');
+      expect(spendNew, lessThan(3000), reason: 'budget spending query with indexes, $rows rows');
+      expect(byAccount, lessThan(5000), reason: 'account query, $rows rows');
+      expect(all, lessThan(10000), reason: 'full ledger read, $rows rows');
+      expect(search, lessThan(3000), reason: 'title search, $rows rows');
+      expect(recalc, lessThan(30000), reason: 'balance recalculation, $rows rows');
     }, timeout: const Timeout(Duration(minutes: 5)));
   }
 }

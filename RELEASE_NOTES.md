@@ -1,5 +1,13 @@
 # Money Manager 1.1.4 — stabilization candidate (supersedes 1.1.2 Build 96 notes below)
 
+## Which build updates your existing app in place
+
+Android decides this from the application ID and the signing certificate, not from the app name.
+
+- **Build 117 is installed (application ID `com.example.money_manager`):** only the APK released with the application ID `com.example.money_manager`, signed by Build 117's original certificate, installs over it and keeps your data. The release workflow has no default ID; the person running it must choose `com.example.money_manager` for this build.
+- **The `com.saisurya.moneymanager` build** is a separate app. It installs next to the old one with no data. Do not uninstall the old app until you have exported a backup from it and restored that backup in the new app.
+- The attached `.metadata.txt` file of each release shows the application ID (`package: name=...`); check it before installing.
+
 ## Financial correctness (1.1.4 candidate)
 
 - Deleting a category never reassigns transactions automatically; choose Archive, Uncategorized or a specific category.
