@@ -660,6 +660,18 @@ class TransactionDao {
     return result.map<Transaction>((json) => Transaction.fromMap(json)).toList();
   }
 
+  /// Every entry dated on or after the first day of [monthStr] ('yyyy-MM'), newest first.
+  Future<List<Transaction>> getTransactionsFromMonth(String monthStr) async {
+    final db = await _dbProvider.database;
+    final result = await db.query(
+      'transaction_log',
+      where: 'date >= ?',
+      whereArgs: [DateHelpers.monthRange(monthStr).first],
+      orderBy: 'date DESC, id DESC',
+    );
+    return result.map<Transaction>((json) => Transaction.fromMap(json)).toList();
+  }
+
   Future<List<Transaction>> getTransactionsForMonth(String monthStr) async {
     final db = await _dbProvider.database;
     final result = await db.query(
