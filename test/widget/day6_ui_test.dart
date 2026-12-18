@@ -60,10 +60,6 @@ void main() {
   });
 
   testWidgets('#96 the ledger lays out at 1.5 times text size', (tester) async {
-    final reported = <String>[];
-    final previous = FlutterError.onError;
-    FlutterError.onError = (d) => reported.add(d.toDiagnosticsNode().toStringDeep().split('\n').where((l) => l.contains('creator') || l.contains('← ')).take(2).join(' ').replaceAll(RegExp(r'\s+'), ' '));
-    addTearDown(() => FlutterError.onError = previous);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -86,6 +82,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('UAT_Row'), findsOneWidget);
+    final reported = <String>[];
+    Object? error;
+    while ((error = tester.takeException()) != null) {
+      final nodes = error is FlutterError ? error.diagnostics.map((n) => n.toStringDeep()).join(' ') : '$error';
+      reported.add(nodes.replaceAll(RegExp(r'\s+'), ' ').split('direction:').first);
+    }
     expect(reported, isEmpty, reason: 'no overflow at large text');
   });
 
