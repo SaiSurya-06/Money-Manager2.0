@@ -19,7 +19,8 @@ import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/auth_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/transaction_templates_provider.dart';
-import 'package:money_manager/providers/transactions_provider.dart';
+import 'package:money_manager/providers/transactions_provider.dart' hide DateTimeRange;
+import 'package:money_manager/widgets/common/picker_theme.dart';
 
 import 'ledger_widget_support.dart';
 
@@ -232,9 +233,11 @@ void main() {
       await openLedger(tester, templates: [
         TransactionTemplate(id: 1, title: 'UAT_Tea', amount: 40, type: 'expense', categoryId: 1, accountId: 1),
       ]);
-      await tester.tap(find.text('Quick Log'));
-      await tester.pumpAndSettle();
-      expect(find.text('The entry could not be saved.'), findsOneWidget);
+      // Same taps and pumps as the passing Quick Log test: the save is awaited, then the toast animates in.
+      await tester.tap(find.text('Quick Log').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('The entry could not be saved.'), findsWidgets);
       expect(find.textContaining('Quick Logged'), findsNothing);
       await _drain(tester);
     });
@@ -461,6 +464,35 @@ void main() {
     });
   });
 
+  group('Date range pickers', () {
+    testWidgets('No. 101 the limits follow today and still contain a saved range outside them', (tester) async {
+      DateRangePickerDialog openPicker() => tester.widget<DateRangePickerDialog>(find.byType(DateRangePickerDialog));
+      late BuildContext host;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(builder: (context) {
+          host = context;
+          return const Scaffold(body: SizedBox());
+        }),
+      ));
+
+      final thisYear = DateTime.now().year;
+      unawaited(pickDateRange(host));
+      await tester.pumpAndSettle();
+      expect(openPicker().firstDate, DateTime(thisYear - 20));
+      expect(openPicker().lastDate, DateTime(thisYear + 20, 12, 31));
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
+
+      unawaited(pickDateRange(host,
+          current: DateTimeRange(start: DateTime(thisYear - 30, 3, 1), end: DateTime(thisYear + 25, 6, 1))));
+      await tester.pumpAndSettle();
+      expect(openPicker().firstDate, DateTime(thisYear - 30));
+      expect(openPicker().lastDate, DateTime(thisYear + 25, 12, 31));
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
+    });
+  });
+
   group('Transaction form', () {
     Future<NavigatorState> openForm(WidgetTester tester, Transaction edit,
         {TestTransactions Function(Ref)? model}) async {
@@ -509,10 +541,11 @@ void main() {
     testWidgets('No. 101 leaving an edited transfer still asks to discard', (tester) async {
       final navigator = await openForm(tester, transfer);
       await tester.enterText(find.widgetWithText(TextFormField, 'Title'), 'UAT_Move 2');
-      await tester.pump();
+      await tester.pump(); // typing alone must be enough to make the form ask before closing
       await navigator.maybePop();
       await tester.pumpAndSettle();
       expect(find.text('Discard Changes?'), findsOneWidget);
+      expect(find.byType(TransactionForm), findsOneWidget);
     });
 
     testWidgets('No. 101 a repeat end date before the start date is refused', (tester) async {

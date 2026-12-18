@@ -3,6 +3,7 @@ import 'debts_provider.dart';
 import 'savings_goals_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/daos/account_dao.dart';
+import '../core/utils/app_logger.dart';
 import '../models/account.dart';
 
 class AccountsState {
@@ -62,6 +63,15 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
 
   bool _loadedOnce = false;
 
+  /// What the user sees for a failure: our own StateError/ArgumentError text as written,
+  /// anything else a plain sentence, with the detail kept in the log (Audit v2 #82).
+  String _plain(String action, Object error) {
+    if (error is StateError) return error.message;
+    if (error is ArgumentError) return '${error.message}';
+    AppLogger.w(action, error: error, tag: 'AccountsProvider');
+    return '$action. Please try again.';
+  }
+
   Future<void> loadAccounts() async {
     try {
       // The list shows a spinner only until it has rows; a refresh keeps them and the scroll position (#91).
@@ -79,7 +89,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(
-          isLoading: false, errorMessage: 'Failed to load accounts: $e');
+          isLoading: false, errorMessage: _plain('Could not load the accounts', e));
     }
   }
 
@@ -124,7 +134,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       await loadAccounts();
       return id;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not add the account', e));
       return null;
     }
   }
@@ -141,7 +151,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       await loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to update account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not update the account', e));
       return false;
     }
   }
@@ -157,7 +167,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       await loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to archive account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not archive the account', e));
       return false;
     }
   }
@@ -169,7 +179,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       await loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to restore account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not restore the account', e));
       return false;
     }
   }
@@ -189,7 +199,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       await loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not delete the account', e));
       return false;
     }
   }

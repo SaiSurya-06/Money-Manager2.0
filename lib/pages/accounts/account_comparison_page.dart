@@ -125,15 +125,13 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
           IconButton(
             icon: const Icon(Icons.date_range),
             onPressed: () async {
-              final picked = await showDateRangePicker(
-                context: context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2030),
-                initialDateRange: _selectedDateRange ?? DateTimeRange(
+              final picked = await pickDateRange(
+                context,
+                current: _selectedDateRange,
+                initial: _selectedDateRange ?? DateTimeRange(
                   start: DateTime(now.year, now.month, 1),
                   end: DateTime(now.year, now.month, now.day),
                 ),
-                builder: pickerTheme,
               );
               if (picked != null) {
                 setState(() {

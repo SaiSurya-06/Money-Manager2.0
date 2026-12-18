@@ -1,5 +1,17 @@
 import 'package:flutter/material.dart';
+import '../../core/finance/input_rules.dart';
 import '../../theme/app_theme.dart';
+
+/// A date range picker whose limits are relative to today and always contain the [current]
+/// range, so a saved range outside the usual window can still be opened (Audit v2 #101).
+Future<DateTimeRange?> pickDateRange(BuildContext context, {DateTimeRange? current, DateTimeRange? initial}) =>
+    showDateRangePicker(
+      context: context,
+      firstDate: InputRules.dateLimits(current?.start).first,
+      lastDate: InputRules.dateLimits(current?.end).last,
+      initialDateRange: initial ?? current,
+      builder: pickerTheme,
+    );
 
 /// Builder for date pickers: light text on the dark surface and dark text on the light one.
 /// (Forcing the dark colour scheme left white text on a white sheet in the light theme.)

@@ -78,6 +78,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   bool _categoryChosenByUser = false;
   Timer? _autoCategorizeTimer;
 
+  // canPop is read when the form builds and typing alone does not rebuild it, so the
+  // controllers ask for a rebuild whenever the form turns dirty or clean.
+  bool _dirty = false;
+
+  void _syncDirty() {
+    if (mounted && _hasUnsavedChanges() != _dirty) setState(() {});
+  }
+
   bool _hasUnsavedChanges() {
     final tx = widget.transaction;
     if (tx == null) {
@@ -132,6 +140,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     );
     _noteController = TextEditingController(text: InputRules.userNote(tx?.note));
     _tagsController = TextEditingController(text: tx?.tags ?? '');
+    for (final controller in [_titleController, _amountController, _noteController, _tagsController]) {
+      controller.addListener(_syncDirty);
+    }
     
     _selectedType = tx?.type ?? widget.initialType ?? 'expense';
     _selectedAccountId = tx?.accountId ?? widget.initialAccountId;
@@ -698,8 +709,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       }
     }
 
+    _dirty = _hasUnsavedChanges();
     return PopScope(
-      canPop: !_hasUnsavedChanges(),
+      canPop: !_dirty,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         final confirmed = await showDialog<bool>(
