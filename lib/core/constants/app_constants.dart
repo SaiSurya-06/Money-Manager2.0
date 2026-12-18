@@ -1,6 +1,6 @@
 class AppConstants {
   // Full class name: debug and profile builds add an application ID suffix that the class does not have.
-  static const widgetProviderClass = 'com.saisurya.moneymanager.MoneyWidgetProvider';
+  static const widgetProviderClass = 'com.example.money_manager.MoneyWidgetProvider';
 
   static const String encryptionHeader = 'MM_ENC:';
   static const String transferNotePrefix = 'Transfer to target account ID: ';

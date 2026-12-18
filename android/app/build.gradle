@@ -30,11 +30,24 @@ if (keyPropertiesFile.exists()) {
     keyPropertiesFile.withReader("UTF-8") { reader -> keyProperties.load(reader) }
 }
 
+// The default identity is com.saisurya.moneymanager. Users of the published Build 117
+// (com.example.money_manager) can only be updated in place by an APK with that same
+// application ID and signer, so a release may be built with -PreleaseApplicationId=...
+def approvedApplicationIds = ["com.saisurya.moneymanager", "com.example.money_manager"]
+def releaseApplicationId = project.findProperty("releaseApplicationId") ?: approvedApplicationIds[0]
+if (!approvedApplicationIds.contains(releaseApplicationId)) {
+    throw new GradleException("releaseApplicationId must be one of " + approvedApplicationIds)
+}
+
 def releaseKeystore = System.getenv("RELEASE_KEYSTORE_PATH") ?: keyProperties["storeFile"]
 
 
 android {
-    namespace = "com.saisurya.moneymanager"
+    // Build 117 and earlier register com.example.money_manager.MainActivity and
+    // com.example.money_manager.MoneyWidgetProvider with the launcher. Keeping those
+    // class names lets an in-place update keep home screen widgets and shortcuts.
+    // The class package is not the application ID (see approvedApplicationIds).
+    namespace = "com.example.money_manager"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
 
@@ -59,7 +72,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.saisurya.moneymanager"
+        applicationId = releaseApplicationId
         minSdk = 26
         targetSdk = 35
         versionCode = flutterVersionCode.toInteger()

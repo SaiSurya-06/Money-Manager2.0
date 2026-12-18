@@ -1,4 +1,4 @@
-package com.saisurya.moneymanager
+package com.example.money_manager
 
 import android.content.Intent
 import android.os.Bundle

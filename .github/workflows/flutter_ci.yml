@@ -20,6 +20,13 @@ on:
         description: 'Publish a signed APK from the default branch'
         type: boolean
         default: false
+      release_application_id:
+        description: 'Application ID of the signed APK. Use com.example.money_manager only to update Build 117 in place.'
+        type: choice
+        options:
+          - com.saisurya.moneymanager
+          - com.example.money_manager
+        default: com.saisurya.moneymanager
 
 permissions:
   contents: read
@@ -62,10 +69,13 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Check Android identity in sources
         run: |
-          ! git grep -n 'com\.example' -- android lib test ':!android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java'
-          grep -q 'applicationId = "com.saisurya.moneymanager"' android/app/build.gradle
-          grep -q 'namespace = "com.saisurya.moneymanager"' android/app/build.gradle
-          test -f android/app/src/main/kotlin/com/saisurya/moneymanager/MainActivity.kt
+          # com.example.money_manager is allowed only where Build 117 compatibility needs it:
+          # the Android class package (widget and launcher component names) and the approved ID list.
+          ! git grep -n 'com\.example' -- android lib test ':!android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java' ':!android/app/build.gradle' ':!android/app/src/main/kotlin/com/example/money_manager' ':!lib/core/constants/app_constants.dart' ':!test/unit/widget_provider_name_test.dart'
+          grep -q 'applicationId = releaseApplicationId' android/app/build.gradle
+          grep -q 'def approvedApplicationIds = \["com.saisurya.moneymanager", "com.example.money_manager"\]' android/app/build.gradle
+          grep -q 'namespace = "com.example.money_manager"' android/app/build.gradle
+          test -f android/app/src/main/kotlin/com/example/money_manager/MainActivity.kt
       - run: flutter analyze --no-pub --fatal-infos
       - name: Run Flutter tests
         shell: bash
@@ -122,6 +132,23 @@ jobs:
           path: build/app/outputs/flutter-apk/app-profile.apk*
           if-no-files-found: error
           retention-days: 14
+      - name: Verify the Build 117 compatible identity (debug build, same code)
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
+        run: |
+          version="$(awk '/^version:/ {split($2, fields, "+"); print fields[1]}' pubspec.yaml)"
+          build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
+          (( build_number > 117 ))
+          flutter build apk --debug --no-pub --android-skip-build-dependency-validation \
+            --build-name="$version" --build-number="$build_number" \
+            "-PreleaseApplicationId=com.example.money_manager"
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          bash scripts/verify-android-apk.sh "$apk" com.example.money_manager.debug "$version" "$build_number"
+          # Widgets and shortcuts made by Build 117 name these exact components.
+          manifest="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump xmltree "$apk" AndroidManifest.xml)"
+          grep -F 'com.example.money_manager.MainActivity' <<< "$manifest"
+          grep -F 'com.example.money_manager.MoneyWidgetProvider' <<< "$manifest"
+          permissions="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump permissions "$apk")"
+          ! grep -E 'SCHEDULE_EXACT_ALARM|USE_FINGERPRINT' <<< "$permissions"
 
   windows-paths:
     name: Path-sensitive tests on Windows
@@ -250,6 +277,7 @@ jobs:
           EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
           RETIRED_CERT_SHA256: ${{ vars.RETIRED_CERT_SHA256 }}
           PREVIOUS_VERSION_CODE: ${{ vars.RELEASE_PREVIOUS_VERSION_CODE }}
+          RELEASE_APPLICATION_ID: ${{ inputs.release_application_id || 'com.saisurya.moneymanager' }}
         run: |
           : "${RELEASE_KEYSTORE_BASE64:?Configure RELEASE_KEYSTORE_BASE64 in android-release}"
           : "${RELEASE_STORE_PASSWORD:?Configure STORE_PASSWORD in android-release}"
@@ -274,6 +302,14 @@ jobs:
             echo 'Invalid previous production version code'
             exit 1
           }
+          if [[ "$RELEASE_APPLICATION_ID" == com.example.money_manager ]]; then
+            # Published Build 117 (version code 117) is signed by this certificate; an in-place update must be too.
+            [[ "$expected" == be036266d1f5fec18450e0bf3d45ae31bdb87c9ef9581e4b742933718788feea ]] || {
+              echo 'An in-place update of Build 117 must be signed by its original certificate'
+              exit 1
+            }
+            (( 10#$previous >= 117 )) || previous=117
+          fi
           build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
           (( build_number > 10#$previous )) || {
             echo 'The candidate must have a higher version code than the distributed APK'
@@ -284,20 +320,21 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release version'; exit 1; }
           tag="v${version}-build${build_number}"
           apk="Money-Manager-${version}-build${build_number}.apk"
-          flutter build apk --release --no-pub --build-name="$version" --build-number="$build_number"
+          flutter build apk --release --no-pub --build-name="$version" --build-number="$build_number" \
+            "-PreleaseApplicationId=$RELEASE_APPLICATION_ID"
 
           source="build/app/outputs/flutter-apk/app-release.apk"
           report="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$source")"
           actual="$(awk -F ': ' '/certificate SHA-256 digest:/ {print tolower($2)}' <<< "$report")"
           [[ "$actual" == "$expected" ]] || { echo 'APK signing certificate does not match the approved fingerprint'; exit 1; }
           badging="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$source")"
-          grep -F "package: name='com.saisurya.moneymanager' versionCode='$build_number' versionName='$version'" <<< "$badging"
+          grep -F "package: name='$RELEASE_APPLICATION_ID' versionCode='$build_number' versionName='$version'" <<< "$badging"
 
           grep -Fx "application-label:'Money Manager'" <<< "$badging"
 
           mkdir -p dist
           cp "$source" "dist/$apk"
-          bash scripts/verify-android-apk.sh "dist/$apk" com.saisurya.moneymanager "$version" "$build_number"
+          bash scripts/verify-android-apk.sh "dist/$apk" "$RELEASE_APPLICATION_ID" "$version" "$build_number"
           printf 'tag=%s\nfile=%s\nversion=%s\nbuild=%s\n' "$tag" "$apk" "$version" "$build_number" >> "$GITHUB_OUTPUT"
 
       - name: Upload internal signed candidate

@@ -71,7 +71,7 @@ Other tables include `savings_goal`, `debt_loan`, `filter_preset`, `transaction_
 
 Ensure your local Android development environment is configured. You need the Android SDK platform 35 and OpenJDK 17 installed.
 
-The Android application ID is `com.saisurya.moneymanager` (debug builds add `.debug`, internal builds add `.internal`). Earlier public builds used `com.example.money_manager` and cannot be upgraded in place: use Backup in the old app, install the new app, then use Restore and set your PIN again.
+The Android application ID is `com.saisurya.moneymanager` (debug builds add `.debug`, internal builds add `.internal`). Earlier public builds (Build 117 and before) used `com.example.money_manager`. An APK with the new ID cannot update them in place: use Backup in the old app, install the new app, then use Restore and set your PIN again. To update Build 117 in place, build with `-PreleaseApplicationId=com.example.money_manager` and sign with the original release key (the CI release job takes this as the `release_application_id` input). The Android class package stays `com.example.money_manager` for that reason.
 
 ### Pre-requisites (Environment Setup)
 1. Add Flutter to your path:
