@@ -417,6 +417,15 @@ void main() {
     });
   });
 
+  test('a month with spending and no income is a deficit, not a low savings rate', () async {
+    await dao.insertTransaction(tx(500, DateTime(2027, 4, 10)));
+    final report = await MonthlyReportGenerator.generateReportForMonth('2027-04', await allRows(), 'INR');
+    expect(report.totalIncome, 0);
+    expect((report.totalExpense * 100).round(), 50000);
+    expect(report.suggestions.any((s) => s.contains('CRITICAL DEFICIT')), isTrue);
+    expect(report.suggestions.any((s) => s.contains('LOW SAVINGS')), isFalse);
+  });
+
   group('rows that are not spending', () {
     // Twelve Wednesdays of INR 100 with one INR 9,000 today: a real spike.
     List<Transaction> weekly(int idStart, int category, {int? to}) => [
