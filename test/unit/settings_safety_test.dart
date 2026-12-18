@@ -107,7 +107,11 @@ void main() {
       });
     });
 
-    tearDown(() => messenger.setMockMethodCallHandler(widget, null));
+    tearDown(() {
+      messenger.setMockMethodCallHandler(widget, null);
+      // The settings page tests below use the real service object.
+      NotificationService.instance.plugin = FlutterLocalNotificationsPlugin();
+    });
 
     test('clears cache and support files, cancels reminders and blanks the widget', () async {
       await DataEraser.eraseAll();
