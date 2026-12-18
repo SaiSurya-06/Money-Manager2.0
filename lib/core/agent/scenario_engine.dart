@@ -87,15 +87,18 @@ class ScenarioEngine implements FinancialEngine {
       }
       final extra = income * incomePercent / 100;
       total += extra;
-      summary += 'Simulating a **${incomePercent.toStringAsFixed(0)}% income increase** (+${money(extra)}/month). ';
+      summary += 'Simulating a **${incomePercent.toStringAsFixed(0)}% income increase** (+${money(extra)} on the income recorded for $period). ';
     }
     if (monthlyBooster > 0) {
       summary += 'Simulating saving an extra **${money(monthlyBooster)}/month**. ';
     }
 
+    // A cut or a raise is worked out from the figures recorded for the period,
+    // which may be a month still in progress, so the projection says what it assumes.
+    final assumes = cutValue > 0 || incomePercent > 0 ? ' if every month matched $period' : '';
     final projections = [
       for (final months in const [3, 6, 12])
-        '📈 Cumulative Savings in **$months months**: +${money(total * months)}',
+        '📈 Cumulative Savings in **$months months**$assumes: +${money(total * months)}',
     ];
     return context.copyWith(
       scenario: ScenarioResult(

@@ -150,7 +150,7 @@ class ConversationMemory {
   }
 
   static final _followUpCue = RegExp(
-      r'^\s*(and|also|what about|how about|only|just|same)\b|\b(of those|of them)\b');
+      r'^\s*(and|also|what about|how about|only|just|same|compare\s+(?:it\s+|this\s+|that\s+)?(?:with|to|against))\b|\b(of those|of them)\b');
 
   /// Earlier filters apply only when [query] is worded as a follow-up.
   ExecutionPlan mergeNewPlan(ExecutionPlan newPlan, {required String query}) {
@@ -165,7 +165,13 @@ class ConversationMemory {
     }
 
     final newEntity = newPlan.merchant != null || newPlan.category != null;
-    final keepPeriod = !RulePlanner.namesPeriod(query);
+    // "Compare with last month" asks about the month just answered, against the one before it.
+    final comparesLast = newPlan.intent == 'compare' &&
+        !RulePlanner.namesMonth(query) &&
+        last.targetMonth != null &&
+        last.targetYear != null;
+    final keepPeriod = comparesLast || !RulePlanner.namesPeriod(query);
+    final before = comparesLast ? DateTime(last.targetYear!, last.targetMonth! - 1) : null;
     final merged = ExecutionPlan(
       intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
       responseType: newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType,
@@ -175,8 +181,8 @@ class ConversationMemory {
       maxAmount: newPlan.maxAmount ?? last.maxAmount,
       targetMonth: keepPeriod ? last.targetMonth : newPlan.targetMonth,
       targetYear: keepPeriod ? last.targetYear : newPlan.targetYear,
-      comparisonMonth: newPlan.comparisonMonth,
-      comparisonYear: newPlan.comparisonYear,
+      comparisonMonth: before?.month ?? newPlan.comparisonMonth,
+      comparisonYear: before?.year ?? newPlan.comparisonYear,
       paymentMethod: newPlan.paymentMethod ?? last.paymentMethod,
       timeFilter: newPlan.timeFilter ?? last.timeFilter,
       targetType: newPlan.targetType ?? last.targetType,

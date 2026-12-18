@@ -27,13 +27,26 @@ class AssistantAmounts {
     return m == null ? null : _value(m);
   }
 
+  /// A bare four-digit number after a month name or a word such as "in" or
+  /// "by" is a year, not an amount ("a phone in 2026").
+  static final _yearCue = RegExp(
+      '\\b(?:in|by|during|since|until|till|before|after|year|${RulePlanner._months.keys.join('|')})\\s*\$',
+      caseSensitive: false);
+
+  static bool _isYear(String text, RegExpMatch m) =>
+      m.group(1) == null &&
+      m.group(3) == null &&
+      m.group(4) == null &&
+      RegExp(r'^(19|20)\d{2}$').hasMatch(m.group(2)!) &&
+      _yearCue.hasMatch(text.substring(0, m.start));
+
   /// The price in a question: the first amount marked as money, otherwise the
   /// largest number, so "iPhone 15 for 80,000" is 80,000.
   static double? price(String text) {
     double? largest;
     for (final m in _amount.allMatches(text)) {
       final v = _value(m);
-      if (v == null) continue;
+      if (v == null || _isYear(text, m)) continue;
       if (m.group(1) != null) return v;
       if (largest == null || v > largest) largest = v;
     }
@@ -81,6 +94,9 @@ class RulePlanner implements Planner {
     return _monthMatches(clean).isNotEmpty ||
         RegExp(r'\b(this|last) month\b').hasMatch(clean);
   }
+
+  /// Whether the question names a month ("November"), as opposed to "last month".
+  static bool namesMonth(String query) => _monthMatches(query.toLowerCase()).isNotEmpty;
 
   static bool _has(String clean, String words) =>
       RegExp('\\b(?:$words)\\b').hasMatch(clean);
@@ -214,6 +230,9 @@ class RulePlanner implements Planner {
       // that happen to match the item or its price.
       merchant = category = paymentMethod = targetType = null;
       minAmount = maxAmount = null;
+    } else if (_has(clean, '(?:savings?|saving) rate|rate of saving')) {
+      // How much of income was kept, not progress toward goals.
+      responseType = 'savings_rate';
     } else if (_has(clean, 'goal|goals|save|saving|savings(?! account)')) {
       intent = 'budget';
       responseType = 'goal_progress';

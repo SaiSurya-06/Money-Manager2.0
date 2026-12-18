@@ -186,7 +186,10 @@ void main() {
       'Recent transactions in November': {30030, 200040, 300010, 90010, 125075},
       'Budget status for November': <int>{},
       'How are my savings goals in November?': {800025, 10000000, 7484960},
-      'Can I buy a ₹50,000 laptop?': {5000000, 13175000, 8175000},
+      // Price, spendable balance (bank + cash: 1,25,448.90 + 2,300.80), average of the
+      // three full months before December (0 + 100.10 + 5,150.95) / 3, three times that,
+      // and what is left on top.
+      'Can I buy a ₹50,000 laptop?': {5000000, 12774970, 175035, 525105, 7249865},
       'What if I stop ordering food in November?': {175080, 525240, 1050480, 2100960},
       'How did November go?': {8000055, 515095},
       'Where did my money go in November?': {8000055, 515095},
@@ -206,7 +209,7 @@ void main() {
         expect(shown.difference(entry.value), isEmpty, reason: 'unexplained figures');
         expect(cardPaise(context).difference({0, ...entry.value, ...?onCardOnly[entry.key]}), isEmpty,
             reason: 'unexplained figures on a card');
-        expect(shown, containsAll(entry.value.where((v) => v != 8175000)));
+        expect(shown, containsAll(entry.value));
       });
 
       test('#9 "${entry.key}" invents nothing on an empty database', () async {
@@ -374,17 +377,15 @@ void main() {
 
   group('#107 and #36 what the screen says', () {
     test('Food is described as the category', () {
-      final text = welcomeHighlights({'categoryShares': {'Food': 1750.80}}, '₹');
-      expect(text, contains('**Food**: ₹1750.80'));
+      final text = welcomeHighlights({'categoryShares': {'Food': 1750.80}});
+      expect(text, contains('**Food**: ₹1,750.80'));
       expect(text.toLowerCase(), isNot(contains('delivery')));
       expect(text, isNot(contains('30%')));
     });
 
-    test('no cloud switch, consent dialog or agent dependency remains', () {
-      final page = File('lib/pages/more/chatbot_page.dart').readAsStringSync();
-      for (final gone in ['Gemini', 'cloud assistant', 'Enable cloud mode', '_useOnlineAI']) {
-        expect(page, isNot(contains(gone)), reason: gone);
-      }
+    // The screen itself (no cloud switch or consent dialog) is checked by the widget test
+    // test/widget/assistant_screen_test.dart; these two are build configuration.
+    test('no agent dependency remains in the build', () {
       expect(File('android/app/build.gradle').readAsStringSync(), isNot(contains('google-adk')));
       expect(File('lib/core/agent/agent_service.dart').existsSync(), isFalse);
     });
@@ -447,8 +448,8 @@ void main() {
 
     test('#32 the delay follows the saving rate: 12 months of saving against a 6 month date', () async {
       final c = await plannedFor([tx(10000, 'income')], DateTime(2027, 6, 17));
-      final expectedDays = now.add(const Duration(days: 365)).difference(DateTime(2027, 6, 17)).inDays;
-      expect(c.goals!.allocations.single.delayDays, expectedDays);
+      // Saving 10,000 a month toward 120,000 ends on 17 Dec 2027: 183 days after 17 Jun 2027.
+      expect(c.goals!.allocations.single.delayDays, 183);
     });
 
     test('#32 saving twice as fast puts the same goal ahead of the same date', () async {

@@ -1,3 +1,5 @@
+import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
+
 import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
@@ -12,6 +14,10 @@ class RetrievedData {
   final double netWorth;
   /// Stored recurring expense rules, for bill and subscription answers.
   final List<Map<String, dynamic>> recurring;
+  /// Spending in paise for each full month just before the asked period, oldest
+  /// first. Only filled for a purchase question, and only from the first full
+  /// month the records cover, so an empty history does not lower the average.
+  final List<int> fullMonthSpendMinor;
   final int? activeMonth;
   final int? activeYear;
 
@@ -22,6 +28,7 @@ class RetrievedData {
     required this.balances,
     required this.netWorth,
     this.recurring = const [],
+    this.fullMonthSpendMinor = const [],
     this.activeMonth,
     this.activeYear,
   });
@@ -58,6 +65,7 @@ class DatabaseRetriever {
     List<Map<String, dynamic>> goals = [];
     List<Map<String, dynamic>> balances = [];
     List<Map<String, dynamic>> recurring = [];
+    List<int> fullMonths = [];
     double netWorth = 0.0;
 
     // An empty month stays empty. It is never replaced by another month.
@@ -178,10 +186,15 @@ class DatabaseRetriever {
 
     // 4. Account Balance & Net Worth Tool Fetch
     if (req.contains('account') || plan.intent == 'balance') {
-      balances = await db.rawQuery('''
-        SELECT name, type, balance FROM account ORDER BY balance DESC
-      ''');
-      netWorth = (await NetWorth.load(db)).minor / 100;
+      // The list is built from the same active accounts net worth counts, so
+      // an archived account is in neither and the two figures agree.
+      final worth = await NetWorth.load(db);
+      netWorth = worth.minor / 100;
+      balances = [
+        for (final a in worth.accounts.toList()
+          ..sort((x, y) => y.balanceMinorUnits.compareTo(x.balanceMinorUnits)))
+          {'name': a.name, 'type': a.type, 'balance': a.balance}
+      ];
     }
 
     if (req.contains('subscription')) {
@@ -201,6 +214,11 @@ class DatabaseRetriever {
       ];
     }
 
+    if (plan.intent == 'decision') {
+      final now = DateTime.now();
+      fullMonths = await _fullMonthSpending(db, targetMonth ?? now.month, targetYear ?? now.year);
+    }
+
     return RetrievedData(
       transactions: txs,
       budgets: budgets,
@@ -208,67 +226,77 @@ class DatabaseRetriever {
       balances: balances,
       netWorth: netWorth,
       recurring: recurring,
+      fullMonthSpendMinor: fullMonths,
       activeMonth: targetMonth,
       activeYear: targetYear,
     );
   }
 
-  static String _soundex(String s) {
-    if (s.isEmpty) return s;
-    final clean = s.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
-    if (clean.isEmpty) return s;
-
-    final first = clean[0];
-    final buffer = StringBuffer(first);
-
-    final map = {
-      'b': '1', 'f': '1', 'p': '1', 'v': '1',
-      'c': '2', 'g': '2', 'j': '2', 'k': '2', 'q': '2', 's': '2', 'x': '2', 'z': '2',
-      'd': '3', 't': '3',
-      'l': '4',
-      'm': '5', 'n': '5',
-      'r': '6'
-    };
-
-    String prevCode = map[first] ?? '';
-    for (int i = 1; i < clean.length; i++) {
-      final code = map[clean[i]] ?? '';
-      if (code.isNotEmpty && code != prevCode) {
-        buffer.write(code);
-        prevCode = code;
-      }
+  /// Spending (shared ledger rules) in each of the up to three full months before
+  /// [month]/[year], oldest first. A month before the first full month of records
+  /// is left out; the month the records start in counts only if it starts on the 1st.
+  static Future<List<int>> _fullMonthSpending(DatabaseExecutor db, int month, int year) async {
+    final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
+    if (first == null || first.length < 10) return [];
+    final started = DateTime.parse(first.substring(0, 10));
+    final firstFull = started.day == 1 ? DateTime(started.year, started.month) : DateTime(started.year, started.month + 1);
+    final out = <int>[];
+    for (var back = 3; back >= 1; back--) {
+      final start = DateTime(year, month - back);
+      if (start.isBefore(firstFull)) continue;
+      final range = DateHelpers.monthRange('${start.year}-${start.month.toString().padLeft(2, '0')}');
+      final rows = await db.rawQuery(
+          'SELECT COALESCE(SUM(r.amount_minor), 0) AS spent FROM ${LedgerRules.totalRows} r '
+          'WHERE ${LedgerRules.spending('r')} AND r.date >= ? AND r.date < ?',
+          range);
+      out.add(rows.first['spent'] as int);
     }
-    return buffer.toString();
+    return out;
   }
 
+  /// Whether [text] is about [keyword]. A keyword matches at the start of a word
+  /// ("swiggy" in "Swiggy order"), or as a word that is one typo away. Words that
+  /// merely sound alike do not match, so "Shoes" and "Sushi" are not "swiggy"
+  /// and "Oil change" is not "ola".
   static bool _fuzzyMatch(String text, String keyword) {
     final cleanText = text.toLowerCase();
     final cleanKeyword = keyword.toLowerCase();
 
-    if (cleanText.contains(cleanKeyword)) return true;
+    if (RegExp('(?:^|[^a-z0-9])${RegExp.escape(cleanKeyword)}').hasMatch(cleanText)) return true;
 
     final textWords = cleanText.replaceAll(RegExp(r'[^a-z\s]'), '').split(RegExp(r'\s+'));
     final kwWords = cleanKeyword.replaceAll(RegExp(r'[^a-z\s]'), '').split(RegExp(r'\s+'));
 
     for (final kw in kwWords) {
       if (kw.length < 3) continue;
-      final kwSoundex = _soundex(kw);
-
-      bool wordMatched = false;
       for (final tw in textWords) {
         if (tw.length < 3) continue;
-        if (tw.contains(kw) || kw.contains(tw)) {
-          wordMatched = true;
-          break;
-        }
-        if (_soundex(tw) == kwSoundex) {
-          wordMatched = true;
-          break;
-        }
+        if (tw.startsWith(kw) || (kw.length >= 5 && _withinOneEdit(tw, kw))) return true;
       }
-      if (wordMatched) return true;
     }
 
     return false;
+  }
+
+  static bool _withinOneEdit(String a, String b) {
+    if ((a.length - b.length).abs() > 1) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] == b[j]) {
+        i++;
+        j++;
+        continue;
+      }
+      if (++edits > 1) return false;
+      if (a.length > b.length) {
+        i++;
+      } else if (a.length < b.length) {
+        j++;
+      } else {
+        i++;
+        j++;
+      }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1;
   }
 }

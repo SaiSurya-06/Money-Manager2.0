@@ -54,8 +54,15 @@ class CoachingResult {
 /// Words the answer. Every figure comes from the retrieved records or from a
 /// calculation on them, and every period comes from the retrieved period.
 class CoachingEngine implements FinancialEngine {
-  static String money(num value) =>
-      '${value < 0 ? '-' : ''}${CurrencyFormatter.symbol}${value.abs().toStringAsFixed(2)}';
+  /// An amount with digit grouping, in the style the budget screens use: lakh
+  /// and crore grouping for rupees, thousands grouping for other currencies.
+  static String money(num value) {
+    final code = CurrencyFormatter.displayCurrency;
+    final text = CurrencyFormatter.format(value.abs().toDouble(), code,
+        locale: code.toUpperCase() == 'INR' ? 'en_IN' : null);
+    // No minus sign on an amount that shows as zero.
+    return value < 0 && text.contains(RegExp(r'[1-9]')) ? '-$text' : text;
+  }
 
   @override
   Future<FinancialContext> execute(FinancialContext context) async =>
@@ -68,7 +75,7 @@ class CoachingEngine implements FinancialEngine {
     final period = data.period;
     final income = (metrics['totalIncome'] as num? ?? 0).toDouble();
     final expense = (metrics['totalExpense'] as num? ?? 0).toDouble();
-    final count = metrics['transactionCount'] as int? ?? 0;
+    final count = metrics['expenseCount'] as int? ?? 0;
     final scope = <String, dynamic>{
       'transactionsScanned': data.transactions.length,
       'accountsChecked': data.balances.length,
@@ -192,6 +199,18 @@ class CoachingEngine implements FinancialEngine {
         return say(
           'You recorded **${money(income)}** of income in $period. Spending in $period was **${money(expense)}**, so income minus spending is **${money(income - expense)}**.',
           warnings: income < expense ? ['Spending was higher than income in $period.'] : const [],
+        );
+
+      case 'savings_rate':
+        final rate = (metrics['savingsRate'] as num? ?? 0).toDouble();
+        if (income <= 0) {
+          return say('No income is recorded for $period, so there is no savings rate to work out.');
+        }
+        return say(
+          income < expense
+              ? 'You spent more than you earned in $period, so nothing was saved: **${money(income)}** came in and **${money(expense)}** went out.'
+              : 'You saved **${rate.toStringAsFixed(1)}%** of your income in $period: **${money(income)}** came in, **${money(expense)}** was spent, and **${money(income - expense)}** was left.',
+          followUps: ['How are my savings goals?', 'Compare with last month'],
         );
 
       case 'largest_transaction':

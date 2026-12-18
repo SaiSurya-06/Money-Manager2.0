@@ -55,33 +55,41 @@ class DecisionEngine implements FinancialEngine {
       );
     }
 
-    String money(num v) => CoachingEngine.money(v);
-    final balance = context.rawData.netWorth;
-    final expense = (context.metrics['totalExpense'] as num? ?? 0).toDouble();
-    final period = context.rawData.period;
+    String money(int minor) => CoachingEngine.money(minor / 100);
+    // Spendable money: active accounts other than cards (a card balance is debt)
+    // and investments. Net worth also counts goal money, which is not spendable.
+    final spendable = context.rawData.balances
+        .where((b) => b['type'] != 'Credit Card' && b['type'] != 'Investment')
+        .fold<int>(0, (sum, b) => sum + (((b['balance'] as num?) ?? 0) * 100).round());
+    final priceMinor = (price * 100).round();
+    // Typical spending is the average of the full months before the period, not
+    // the part of this month that has passed.
+    final months = context.rawData.fullMonthSpendMinor;
+    final averageMinor = months.isEmpty ? 0 : (months.fold<int>(0, (a, b) => a + b) + months.length ~/ 2) ~/ months.length;
+    final reserveMinor = averageMinor * 3;
 
     final DecisionResult result;
-    if (balance < price) {
+    if (spendable < priceMinor) {
       result = answer(
-        'No. A purchase of ${money(price)} is more than your recorded net worth of ${money(balance)}.',
-        'You would need ${money(price - balance)} more.',
+        'No. A purchase of ${money(priceMinor)} is more than your spendable balance of ${money(spendable)}.',
+        'You would need ${money(priceMinor - spendable)} more.',
       );
-    } else if (expense <= 0) {
+    } else if (averageMinor <= 0) {
       result = answer(
-        'A purchase of ${money(price)} is within your recorded net worth of ${money(balance)}.',
-        'No spending is recorded for $period, so I cannot tell whether an emergency reserve would remain.',
+        'A purchase of ${money(priceMinor)} is within your spendable balance of ${money(spendable)}.',
+        'No spending is recorded in the full months before ${context.rawData.period}, so I cannot tell whether an emergency reserve would remain.',
       );
     } else {
-      final reserve = expense * 3;
-      result = balance >= price + reserve
+      final span = '${months.length} full ${months.length == 1 ? 'month' : 'months'}';
+      result = spendable >= priceMinor + reserveMinor
           ? answer(
-              'Yes, you can comfortably afford this purchase of ${money(price)}.',
-              'A reserve of three times your spending in $period (${money(reserve)}) would remain, with ${money(balance - price - reserve)} on top.',
+              'Yes, you can comfortably afford this purchase of ${money(priceMinor)} from your spendable balance of ${money(spendable)}.',
+              'A reserve of three times your average monthly spending (${money(averageMinor)} over $span, so ${money(reserveMinor)}) would remain, with ${money(spendable - priceMinor - reserveMinor)} on top.',
               comfortable: true,
             )
           : answer(
-              'You have enough for ${money(price)}, but less than three times your spending in $period (${money(reserve)}) would be left.',
-              'You would have ${money(balance - price)} left. Saving another ${money(price + reserve - balance)} first would keep that reserve.',
+              'You have enough for ${money(priceMinor)}, but less than three times your average monthly spending (${money(reserveMinor)}) would be left.',
+              'You would have ${money(spendable - priceMinor)} left. Saving another ${money(priceMinor + reserveMinor - spendable)} first would keep that reserve.',
             );
     }
 
