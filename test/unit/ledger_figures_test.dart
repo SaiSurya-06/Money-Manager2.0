@@ -239,7 +239,8 @@ void main() {
     });
 
     test('a long action checklist flows over more pages and does not fail', () async {
-      final profile = DiagnosticProfile.empty();
+      final profile = DiagnosticProfile.empty()
+          .copyWith(income: IncomeSection.empty().copyWith(monthlyBaseSalary: 50000.0));
       final report = await AiAnalyst.generateDiagnosticReport(profile);
       Future<int> pages(int items) async {
         final long = report.copyWith(checklist: [

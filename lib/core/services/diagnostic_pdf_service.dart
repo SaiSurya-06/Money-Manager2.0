@@ -731,8 +731,8 @@ class DiagnosticPdfService {
                 if (report.checklist.isEmpty)
                   pw.Text('No action items generated! Your finances are in pristine condition.', style: const pw.TextStyle(fontSize: 10))
                 else
-                  pw.Column(
-                    children: report.checklist.map((item) {
+                  // Each item is its own child of the page, so the list can break between items.
+                  ...report.checklist.map((item) {
                       final priorityColor = item.priority == 1
                           ? PdfColors.red800
                           : (item.priority == 2
@@ -771,8 +771,7 @@ class DiagnosticPdfService {
                           ],
                         ),
                       );
-                    }).toList(),
-                  ),
+                    }),
           ];
         },
       ),
