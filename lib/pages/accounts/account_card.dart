@@ -72,7 +72,7 @@ class AccountCard extends StatelessWidget {
     final hasBillingLimit = (limitMinor ?? 0) > 0;
     final showsCreditDetails = account.type == 'Credit Card' && limit > 0;
     final utilization =
-        showsCreditDetails ? account.balance.abs() / limit : 0.0;
+        showsCreditDetails ? account.pendingPayment / limit : 0.0; // signed: an overpaid card owes nothing
     final usedColor = utilization > 0.8
         ? colors.error
         : utilization > 0.5
@@ -81,7 +81,7 @@ class AccountCard extends StatelessWidget {
     final amount = billing
         ? (hasBillingLimit ? account.availableCreditMinorUnits / 100 : 0.0)
         : (showsCreditDetails
-            ? limit - account.balance.abs()
+            ? limit - account.pendingPayment
             : account.balance);
 
     final amountText = Text(

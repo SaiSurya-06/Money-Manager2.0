@@ -7,6 +7,7 @@ import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../transactions/transaction_list_item.dart';
@@ -20,6 +21,26 @@ bool cardSheetShowsTransaction(Transaction tx, int? selectedCardId) =>
     selectedCardId == null ||
     tx.accountId == selectedCardId ||
     tx.effectiveDestinationAccountId == selectedCardId;
+
+/// The card sheet's rows for a month: purchases on the cards, and payments into
+/// them. A payment is saved as an expense with the card as destination (or as a
+/// transfer), so it is matched on the destination, not on the row type.
+@visibleForTesting
+List<Transaction> cardSheetMonthRows(
+  List<Transaction> all,
+  Set<int> cardIds,
+  DateTime month,
+  int? selectedCardId,
+) =>
+    all.where((tx) {
+      if (tx.parentId != null) return false;
+      if (tx.date.year != month.year || tx.date.month != month.month) return false;
+      final destination = tx.effectiveDestinationAccountId;
+      final touchesCard = cardIds.contains(tx.accountId) ||
+          (destination != null && cardIds.contains(destination));
+      return touchesCard && cardSheetShowsTransaction(tx, selectedCardId);
+    }).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
 
 class CombinedCreditCardSheet extends ConsumerStatefulWidget {
   const CombinedCreditCardSheet({super.key});
@@ -62,19 +83,7 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
         key[2] == _selectedAccountId && key[3] == ids) {
       return _baseTxs;
     }
-    final rows = all.where((tx) {
-      if (tx.date.year != _selectedMonth.year || tx.date.month != _selectedMonth.month) {
-        return false;
-      }
-      var isCreditCardTx = cardIds.contains(tx.accountId);
-      if (!isCreditCardTx && tx.type == 'transfer') {
-        final destId = tx.effectiveDestinationAccountId;
-        if (destId != null && cardIds.contains(destId)) isCreditCardTx = true;
-      }
-      if (!isCreditCardTx) return false;
-      return cardSheetShowsTransaction(tx, _selectedAccountId);
-    }).toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
+    final rows = cardSheetMonthRows(all, cardIds, _selectedMonth, _selectedAccountId);
     _baseKey = [all, _selectedMonth, _selectedAccountId, ids];
     return _baseTxs = rows;
   }
@@ -120,7 +129,10 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
     }).toList();
 
     // Calculate total credit card spending for month
-    final totalExpense = monthTxs.where((tx) => tx.type == 'expense').fold(0.0, (sum, tx) => sum + tx.amount);
+    // Payments into a card are listed but are not card usage.
+    final totalExpense = monthTxs
+        .where((tx) => tx.type == 'expense' && !LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note))
+        .fold(0.0, (sum, tx) => sum + tx.amount);
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,

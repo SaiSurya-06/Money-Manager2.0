@@ -51,7 +51,10 @@ class RecurrenceEngine {
       };
       // A weekend or holiday can move an occurrence back by up to two days.
       if (scheduled == null || scheduled.isAfter(_calendarDay(lastDate, 2))) break;
-      final adjusted = adjustForWeekendsAndHolidays(scheduled);
+      // A daily rule posts on every calendar day; only the longer cycles avoid non-working days.
+      final adjusted = template.recurrence == 'daily'
+          ? scheduled
+          : adjustForWeekendsAndHolidays(scheduled);
       if (adjusted.isAfter(anchor) && !adjusted.isAfter(lastDate) && seen.add(adjusted)) {
         yield adjusted;
       }

@@ -28,6 +28,14 @@ class DateHelpers {
     return DateTime(year, month);
   }
 
+  /// True when the calendar day of [date] is [start]'s day, [end]'s day or between
+  /// them. Times of day are ignored, so a picked last day is always included.
+  static bool isWithinDays(DateTime date, DateTime start, DateTime end) {
+    final day = DateTime(date.year, date.month, date.day);
+    return !day.isBefore(DateTime(start.year, start.month, start.day)) &&
+        !day.isAfter(DateTime(end.year, end.month, end.day));
+  }
+
   static String formatTime(String hhMm) {
     final parts = hhMm.split(':');
     final hour = int.parse(parts[0]);

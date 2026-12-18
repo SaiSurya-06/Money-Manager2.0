@@ -87,7 +87,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       final titleChanged = _titleController.text.trim() != tx.title;
       final amountChanged = (double.tryParse(_amountController.text.trim()) ?? 0.0) != tx.amount;
       
-      String originalNote = tx.note ?? '';
+      // The box shows the note without the generated destination text, so compare like with like.
+      String originalNote = InputRules.userNote(tx.note);
       String currentNote = _noteController.text.trim();
       
       final noteChanged = currentNote != originalNote;
@@ -96,8 +97,24 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       final accountChanged = _selectedAccountId != tx.accountId;
       final categoryChanged = _selectedCategoryId != tx.categoryId;
       final subcategoryChanged = _selectedSubcategoryId != tx.subcategoryId;
-      
-      return titleChanged || amountChanged || noteChanged || tagsChanged || typeChanged || accountChanged || categoryChanged || subcategoryChanged;
+      DateTime day(DateTime d) => DateTime(d.year, d.month, d.day);
+      final dateChanged = day(_selectedDate) != day(tx.date);
+      final recurrenceChanged = _selectedRecurrence != tx.recurrence ||
+          (_selectedRecurrence != 'none' &&
+              (_selectedRecurrenceEndDate == null) != (tx.recurrenceEndDate == null)) ||
+          (_selectedRecurrence != 'none' && _selectedRecurrenceEndDate != null &&
+              tx.recurrenceEndDate != null &&
+              day(_selectedRecurrenceEndDate!) != day(tx.recurrenceEndDate!));
+      final destinationChanged = (_selectedType == 'transfer'
+              ? _selectedTargetAccountId
+              : _selectedCreditCardAccountId) !=
+          tx.effectiveDestinationAccountId;
+      final flagsChanged = _isPrivate != tx.isPrivate ||
+          (_selectedType == 'expense' && _isBudgetIncluded != tx.isBudgetIncluded);
+
+      return titleChanged || amountChanged || noteChanged || tagsChanged || typeChanged || accountChanged ||
+          categoryChanged || subcategoryChanged || dateChanged || recurrenceChanged || flagsChanged ||
+          (_selectedType != 'income' && destinationChanged);
     }
   }
 
@@ -140,6 +157,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
   Future<void> _loadExistingSplits(int parentId) async {
     final splits = await ref.read(transactionsProvider.notifier).getSplitsForParent(parentId);
+    if (!mounted) return;
     if (splits.isNotEmpty) {
       setState(() {
         _isSplitMode = true;
@@ -305,11 +323,17 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   }
 
   Future<void> _selectRecurrenceEndDate() async {
+    // The last repeat cannot come before the first entry.
+    final first = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final last = InputRules.dateLimits(_selectedRecurrenceEndDate).last;
+    var initial = _selectedRecurrenceEndDate ?? _selectedDate.add(const Duration(days: 30));
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedRecurrenceEndDate ?? DateTime.now().add(const Duration(days: 30)),
-      firstDate: InputRules.dateLimits(_selectedRecurrenceEndDate).first,
-      lastDate: InputRules.dateLimits(_selectedRecurrenceEndDate).last,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -384,6 +408,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         ToastNotification.show(context, 'Source and Credit Card accounts must be different', isError: true);
         return;
       }
+    }
+
+    final repeatEnd = _selectedRecurrenceEndDate;
+    if (_selectedRecurrence != 'none' && repeatEnd != null &&
+        DateTime(repeatEnd.year, repeatEnd.month, repeatEnd.day)
+            .isBefore(DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day))) {
+      ToastNotification.show(context, 'The repeat end date cannot be before the start date', isError: true);
+      return;
     }
 
     final title = _titleController.text.trim();
@@ -1505,7 +1537,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     setState(() {
                       _selectedRecurrence = val;
                       if (val != 'none' && _selectedRecurrenceEndDate == null) {
-                        _selectedRecurrenceEndDate = DateTime.now().add(const Duration(days: 30));
+                        _selectedRecurrenceEndDate = _selectedDate.add(const Duration(days: 30));
                       }
                     });
                   }
@@ -2008,7 +2040,12 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     final name = nameController.text.trim();
                     if (name.isEmpty) return;
 
-                    final balance = double.tryParse(balanceController.text) ?? 0.0;
+                    final balanceError = InputRules.balanceError(balanceController.text);
+                    if (balanceError != null) {
+                      ToastNotification.show(context, balanceError, isError: true);
+                      return;
+                    }
+                    final balance = double.parse(balanceController.text.trim());
                     const isShared = false;
 
                     final newId = await ref.read(accountsProvider.notifier).addAccount(

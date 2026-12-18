@@ -2,7 +2,7 @@ import '../core/finance/ledger_csv.dart';
 import '../core/utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show compute, debugPrint, listEquals;
+import 'package:flutter/foundation.dart' show compute, debugPrint, listEquals, visibleForTesting;
 import 'package:csv/csv.dart';
 import 'package:flutter/material.dart'
     show AlertDialog, BuildContext, Navigator, SelectableText, SingleChildScrollView, Text, TextButton, showDialog;
@@ -29,6 +29,8 @@ class TransactionsState {
   final List<Transaction> projectedTransactions; // Includes future instances
   final bool isLoading;
   final String? errorMessage;
+  /// The last attempt to read the ledger failed; the list is not really empty.
+  final bool loadFailed;
   final bool sortAscending;
   
   // Filter settings
@@ -49,6 +51,7 @@ class TransactionsState {
     required this.projectedTransactions,
     this.isLoading = false,
     this.errorMessage,
+    this.loadFailed = false,
     this.sortAscending = false,
     this.filterType,
     this.filterAccountIds = const [],
@@ -67,6 +70,7 @@ class TransactionsState {
     List<Transaction>? projectedTransactions,
     bool? isLoading,
     String? errorMessage,
+    bool? loadFailed,
     bool? sortAscending,
     String? filterType,
     int? filterAccountId,
@@ -103,6 +107,7 @@ class TransactionsState {
       projectedTransactions: projectedTransactions ?? this.projectedTransactions,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
+      loadFailed: loadFailed ?? this.loadFailed,
       sortAscending: sortAscending ?? this.sortAscending,
       filterType: clearType ? null : (filterType ?? this.filterType),
       filterAccountIds: resolvedAccountIds,
@@ -122,6 +127,34 @@ class DateTimeRange {
   final DateTime start;
   final DateTime end;
   DateTimeRange({required this.start, required this.end});
+}
+
+/// The categories and amounts spending alerts check for a new expense: each
+/// split part, or the entry itself when it is not split.
+@visibleForTesting
+List<({int categoryId, double amount})> alertTargets(
+        int categoryId, double amount, List<Map<String, dynamic>>? splits) =>
+    splits == null || splits.isEmpty
+        ? [(categoryId: categoryId, amount: amount)]
+        : [
+            for (final part in splits)
+              (categoryId: part['categoryId'] as int, amount: (part['amount'] as num).toDouble()),
+          ];
+
+/// Every tag of a transaction, lower case: the stored Tags field first, then
+/// #hashtags typed in the title or note.
+List<String> transactionTags(Transaction tx) {
+  final tags = <String>[];
+  void add(String? raw) {
+    final tag = raw?.trim().toLowerCase().replaceFirst(RegExp(r'^#+'), '');
+    if (tag != null && tag.isNotEmpty && !tags.contains(tag)) tags.add(tag);
+  }
+
+  tx.tags.split(',').forEach(add);
+  for (final match in RegExp(r'#(\w+)').allMatches('${tx.title} ${tx.note ?? ""}')) {
+    add(match.group(1));
+  }
+  return tags;
 }
 
 class TransactionsNotifier extends StateNotifier<TransactionsState> {
@@ -144,6 +177,15 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     });
     loadTransactions(postDue: true); // startup
     loadPresets();
+  }
+
+  /// A sentence the user can read; the technical detail goes to the log.
+  String _plain(String action, Object error, [StackTrace? stack]) {
+    if (error is StateError) return error.message;
+    if (error is ArgumentError) return '${error.message}';
+    if (error is LinkedEntryException) return error.message;
+    AppLogger.w(action, error: error, tag: 'TransactionsProvider');
+    return '$action. Please try again.';
   }
 
   Future<void> autoPostDueRecurrences() async {
@@ -181,12 +223,14 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         transactions: txs,
         projectedTransactions: projected,
         isLoading: false,
+        loadFailed: false,
       );
-    } catch (e) {
+    } catch (e, stack) {
       if (!mounted || generation != _transactionLoadGeneration) return;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Failed to load transactions: $e',
+        loadFailed: true,
+        errorMessage: _plain('Could not load your transactions', e, stack),
       );
     }
   }
@@ -197,6 +241,55 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     if (type != 'transfer') return categoryId;
     final db = await AppDatabase.instance.database;
     return await CategoryRules.transferCategoryIdIfSupported(db) ?? categoryId;
+  }
+
+  /// Category limit and budget alerts after an expense is saved. A split is
+  /// checked part by part, because the money went to the parts' categories.
+  Future<void> _checkSpendingAlerts({
+    required String type,
+    required DateTime date,
+    required bool isBudgetIncluded,
+    required List<({int categoryId, double amount})> targets,
+  }) async {
+    if (type != 'expense') return;
+    for (final target in targets) {
+      try {
+        final db = await AppDatabase.instance.database;
+        final catResult = await db.query(
+          'category',
+          columns: ['name', 'spending_limit'],
+          where: 'id = ?',
+          whereArgs: [target.categoryId],
+        );
+        if (catResult.isNotEmpty) {
+          final catName = catResult.first['name'] as String;
+          final limit = (catResult.first['spending_limit'] as num?)?.toDouble();
+          if (limit != null && limit > 0) {
+            final monthStr = date.toIso8601String().substring(0, 7);
+            final spendResult = await db.rawQuery('''
+              SELECT SUM(r.amount_minor) / 100.0 as total
+              FROM ${LedgerRules.categoryRows} r
+              WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
+            ''', [target.categoryId, ...DateHelpers.monthRange(monthStr)]);
+            final currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
+            if (currentSpend >= limit) {
+              await NotificationService.instance.showCategoryLimitAlert(catName, limit);
+            }
+          }
+        }
+        if (isBudgetIncluded) {
+          await BudgetsNotifier.checkBudgetThreshold(
+            categoryId: target.categoryId,
+            txAmount: target.amount,
+            txDate: date,
+            txType: type,
+          );
+        }
+      } catch (e) {
+        // The entry is already saved; a failed alert must not report a failed save.
+        AppLogger.w('Spending alert check error', error: e, tag: 'TransactionsProvider');
+      }
+    }
   }
 
   Future<bool> addTransaction({
@@ -255,52 +348,18 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       await _transactionDao.insertTransaction(tx);
       await loadTransactions(postDue: recurrence != 'none');
 
-      // Check category spending limit alert
-      if (type == 'expense') {
-        try {
-          final db = await AppDatabase.instance.database;
-          final List<Map<String, dynamic>> catResult = await db.query(
-            'category',
-            columns: ['name', 'spending_limit'],
-            where: 'id = ?',
-            whereArgs: [categoryId],
-          );
-          if (catResult.isNotEmpty) {
-            final catName = catResult.first['name'] as String;
-            final limit = (catResult.first['spending_limit'] as num?)?.toDouble();
-            if (limit != null && limit > 0) {
-              final monthStr = date.toIso8601String().substring(0, 7);
-              final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
-                SELECT SUM(r.amount_minor) / 100.0 as total
-                FROM ${LedgerRules.categoryRows} r
-                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
-              ''', [categoryId, ...DateHelpers.monthRange(monthStr)]);
-              final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
-              if (currentSpend >= limit) {
-                await NotificationService.instance.showCategoryLimitAlert(catName, limit);
-              }
-            }
-          }
-        } catch (e) {
-          AppLogger.w('Category limit alert check error', error: e, tag: 'TransactionsProvider');
-        }
-      }
-
-      // Check budget threshold alerts immediately if expense is budget-eligible
-      if (type == 'expense' && isBudgetIncluded) {
-        await BudgetsNotifier.checkBudgetThreshold(
-          categoryId: categoryId,
-          txAmount: amount,
-          txDate: date,
-          txType: type,
-        );
-      }
+      await _checkSpendingAlerts(
+        type: type,
+        date: date,
+        isBudgetIncluded: isBudgetIncluded,
+        targets: alertTargets(categoryId, amount, null),
+      );
 
       // Refresh accounts provider as balances changed!
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add transaction: $e');
+      state = state.copyWith(errorMessage: _plain('Could not add the transaction', e));
       return false;
     }
   }
@@ -362,49 +421,17 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       final id = await _transactionDao.insertTransaction(tx, splits: splits);
       await loadTransactions(postDue: recurrence != 'none');
 
-      if (type == 'expense') {
-        try {
-          final db = await AppDatabase.instance.database;
-          final List<Map<String, dynamic>> catResult = await db.query(
-            'category',
-            columns: ['name', 'spending_limit'],
-            where: 'id = ?',
-            whereArgs: [categoryId],
-          );
-          if (catResult.isNotEmpty) {
-            final catName = catResult.first['name'] as String;
-            final limit = (catResult.first['spending_limit'] as num?)?.toDouble();
-            if (limit != null && limit > 0) {
-              final monthStr = date.toIso8601String().substring(0, 7);
-              final List<Map<String, dynamic>> spendResult = await db.rawQuery('''
-                SELECT SUM(r.amount_minor) / 100.0 as total
-                FROM ${LedgerRules.categoryRows} r
-                WHERE ${LedgerRules.spending('r')} AND r.category_id = ? AND r.date >= ? AND r.date < ?
-              ''', [categoryId, ...DateHelpers.monthRange(monthStr)]);
-              final double currentSpend = (spendResult.first['total'] as num?)?.toDouble() ?? 0.0;
-              if (currentSpend >= limit) {
-                await NotificationService.instance.showCategoryLimitAlert(catName, limit);
-              }
-            }
-          }
-        } catch (e) {
-          AppLogger.w('Category limit alert check error', error: e, tag: 'TransactionsProvider');
-        }
-      }
-
-      if (type == 'expense' && isBudgetIncluded) {
-        await BudgetsNotifier.checkBudgetThreshold(
-          categoryId: categoryId,
-          txAmount: amount,
-          txDate: date,
-          txType: type,
-        );
-      }
+      await _checkSpendingAlerts(
+        type: type,
+        date: date,
+        isBudgetIncluded: isBudgetIncluded,
+        targets: alertTargets(categoryId, amount, splits),
+      );
 
       _ref.read(accountsProvider.notifier).loadAccounts();
       return id;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add transaction: $e');
+      state = state.copyWith(errorMessage: _plain('Could not add the transaction', e));
       return null;
     }
   }
@@ -461,7 +488,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to bulk delete transactions: $e');
+      state = state.copyWith(errorMessage: _plain('Could not delete the selected transactions', e));
       return false;
     }
   }
@@ -472,7 +499,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       await loadTransactions();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to bulk edit transactions category: $e');
+      state = state.copyWith(errorMessage: _plain('Could not change the category', e));
       return false;
     }
   }
@@ -506,7 +533,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to update transaction: $e');
+      state = state.copyWith(errorMessage: _plain('Could not update the transaction', e));
       return false;
     }
   }
@@ -526,7 +553,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete transaction: $e');
+      state = state.copyWith(errorMessage: _plain('Could not delete the transaction', e));
       return false;
     }
   }
@@ -543,7 +570,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to restore transaction: $e');
+      state = state.copyWith(errorMessage: _plain('Could not restore the transaction', e));
       return false;
     }
   }
@@ -639,11 +666,11 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       final list = await db.query('filter_preset', orderBy: 'name ASC');
       state = state.copyWith(presets: list);
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to load filter presets: $e');
+      state = state.copyWith(errorMessage: _plain('Could not load your saved filters', e));
     }
   }
 
-  Future<void> savePreset(String name) async {
+  Future<bool> savePreset(String name) async {
     try {
       final db = await AppDatabase.instance.database;
       final filtersMap = {
@@ -662,8 +689,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         'filters_json': jsonStr,
       });
       await loadPresets();
+      return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to save filter preset: $e');
+      state = state.copyWith(errorMessage: _plain('Could not save the filter', e));
+      return false;
     }
   }
 
@@ -673,7 +702,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       await db.delete('filter_preset', where: 'id = ?', whereArgs: [id]);
       await loadPresets();
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete filter preset: $e');
+      state = state.copyWith(errorMessage: _plain('Could not delete the saved filter', e));
     }
   }
 
@@ -721,19 +750,6 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     state = state.copyWith(sortAscending: !state.sortAscending);
   }
 
-  List<String> _extractTags(Transaction tx) {
-    final List<String> tags = [];
-    final RegExp regex = RegExp(r'#(\w+)');
-    final String text = '${tx.title} ${tx.note ?? ""}';
-    for (var match in regex.allMatches(text)) {
-      final tag = match.group(1)?.toLowerCase();
-      if (tag != null && !tags.contains(tag)) {
-        tags.add(tag);
-      }
-    }
-    return tags;
-  }
-
   // The filtered, sorted list for the current rows and filters (#102). Selection
   // taps and other unrelated rebuilds reuse it instead of scanning the ledger again.
   final Map<bool, (List<Object?>, List<Transaction>)> _filteredCache = {};
@@ -775,17 +791,12 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         return false;
       }
       if (state.filterAccountIds.isNotEmpty) {
-        if (tx.type == 'transfer') {
-          final destId = tx.effectiveDestinationAccountId;
-          final isSource = state.filterAccountIds.contains(tx.accountId);
-          final isDest = destId != null && state.filterAccountIds.contains(destId);
-          if (!isSource && !isDest) {
-            return false;
-          }
-        } else {
-          if (!state.filterAccountIds.contains(tx.accountId)) {
-            return false;
-          }
+        // A transfer, and a card payment saved as an expense, also belong to the account they pay into.
+        final destId = tx.effectiveDestinationAccountId;
+        final isSource = state.filterAccountIds.contains(tx.accountId);
+        final isDest = destId != null && state.filterAccountIds.contains(destId);
+        if (!isSource && !isDest) {
+          return false;
         }
       }
       if (state.filterCategoryId != null && tx.categoryId != state.filterCategoryId) {
@@ -794,11 +805,9 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       if (state.filterSubcategoryId != null && tx.subcategoryId != state.filterSubcategoryId) {
         return false;
       }
-      if (state.filterDateRange != null) {
-        if (tx.date.isBefore(state.filterDateRange!.start) ||
-            tx.date.isAfter(state.filterDateRange!.end.add(const Duration(days: 1)))) {
-          return false;
-        }
+      if (state.filterDateRange != null &&
+          !DateHelpers.isWithinDays(tx.date, state.filterDateRange!.start, state.filterDateRange!.end)) {
+        return false;
       }
       if (state.searchQuery.isNotEmpty) {
         final query = state.searchQuery.toLowerCase();
@@ -816,7 +825,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         return false;
       }
       if (state.selectedTags.isNotEmpty) {
-        final txTags = _extractTags(tx);
+        final txTags = transactionTags(tx);
         final matchesAny = state.selectedTags.any((t) => txTags.contains(t.toLowerCase()));
         if (!matchesAny) return false;
       }
@@ -849,7 +858,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       // One read transaction, so balances and rows come from the same moment.
       final csvString = await db.transaction((txn) => LedgerCsv.build(
             txn,
-            accountId: state.filterAccountId,
+            accountIds: state.filterAccountIds.isEmpty ? null : state.filterAccountIds.toSet(),
             from: dateRange?.start,
             to: dateRange?.end,
             rangeLabel: dateRangeStr,
@@ -870,9 +879,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         }
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Export failed: $e');
+      final message = _plain('Could not export the transactions', e);
+      state = state.copyWith(isLoading: false, errorMessage: message);
       if (context.mounted) {
-        ToastNotification.show(context, 'Export failed: $e', isError: true);
+        ToastNotification.show(context, message, isError: true);
       }
     }
   }
@@ -941,9 +951,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         }
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'JSON Export failed: $e');
+      final message = _plain('Could not export the transactions as JSON', e);
+      state = state.copyWith(isLoading: false, errorMessage: message);
       if (context.mounted) {
-        ToastNotification.show(context, 'JSON Export failed: $e', isError: true);
+        ToastNotification.show(context, message, isError: true);
       }
     }
   }
@@ -992,9 +1003,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         ToastNotification.show(context, 'Transactions exported to Excel successfully.');
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Excel export failed: $e');
+      final message = _plain('Could not export the transactions to Excel', e);
+      state = state.copyWith(isLoading: false, errorMessage: message);
       if (context.mounted) {
-        ToastNotification.show(context, 'Excel export failed: $e', isError: true);
+        ToastNotification.show(context, message, isError: true);
       }
     }
   }
@@ -1017,7 +1029,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       await _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Bulk add failed: $e');
+      state = state.copyWith(isLoading: false, errorMessage: _plain('Could not add the transactions', e));
       return false;
     }
   }
@@ -1031,7 +1043,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       await _ref.read(accountsProvider.notifier).loadAccounts();
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Bulk update failed: $e');
+      state = state.copyWith(isLoading: false, errorMessage: _plain('Could not update the transactions', e));
       return false;
     }
   }
@@ -1077,9 +1089,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         );
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Import failed: $e');
+      final message = _plain('Could not import the file', e);
+      state = state.copyWith(isLoading: false, errorMessage: message);
       if (context.mounted) {
-        ToastNotification.show(context, 'Import failed: $e', isError: true);
+        ToastNotification.show(context, message, isError: true);
       }
     }
   }

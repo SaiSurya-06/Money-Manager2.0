@@ -24,8 +24,8 @@ class AccountFormPreview extends StatelessWidget {
     );
     final limit = account.limitAmount ?? 0;
     final credit = account.type == 'Credit Card' && limit > 0;
-    final used = credit ? account.balance.abs() / limit : 0.0;
-    final amount = credit ? limit - account.balance.abs() : account.balance;
+    final used = credit ? account.pendingPayment / limit : 0.0;
+    final amount = credit ? limit - account.pendingPayment : account.balance;
     const icons = {
       'account_balance': Icons.account_balance,
       'payments': Icons.payments,

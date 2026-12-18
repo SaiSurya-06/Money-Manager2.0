@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../core/database/category_rules.dart';
+import '../../core/finance/input_rules.dart';
 import '../../core/finance/ledger_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +53,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final categories = ref.read(categoriesProvider).categories.where((c) =>
         !c.isArchived &&
         c.type != 'transfer' &&
+        !CategoryRules.isCardPayment(c) &&
         (c.type == 'both' || c.type == 'person' || selectedTypes.every((t) => t == c.type))).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -279,6 +281,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                     context,
                                     'Quick Logged: ${tmpl.title} (${CurrencyFormatter.format(tmpl.amount, currency)}) to $accountName',
                                   );
+                                } else if (!success && mounted && context.mounted) {
+                                  ToastNotification.show(
+                                    context,
+                                    ref.read(transactionsProvider).errorMessage ?? 'Quick Log could not save this entry.',
+                                    isError: true,
+                                  );
                                 }
                               },
                               child: Container(
@@ -401,8 +409,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               _buildRangeOption(context, 'Custom Date Range', () async {
                 final picked = await showDateRangePicker(
                   context: context,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2030),
+                  firstDate: InputRules.dateLimits(null).first,
+                  lastDate: InputRules.dateLimits(null).last,
                   initialDateRange: DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
                   builder: (context, child) {
                     return Theme(
@@ -571,12 +579,41 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
 
 
+  /// A filter on a category that was deleted or merged (or came from an old
+  /// preset) matches nothing; it is cleared once the categories have loaded.
+  void _clearStaleCategoryFilter(TransactionsState txState, CategoriesState categoriesState) {
+    if (categoriesState.isLoading || categoriesState.errorMessage != null ||
+        categoriesState.categories.isEmpty) {
+      return;
+    }
+    bool known(int? id) => categoriesState.categories.any((c) => c.id == id);
+    final categoryGone = txState.filterCategoryId != null && !known(txState.filterCategoryId);
+    final subcategoryGone = txState.filterSubcategoryId != null && !known(txState.filterSubcategoryId);
+    if (!categoryGone && !subcategoryGone) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(transactionsProvider.notifier);
+      if (categoryGone) {
+        notifier.setFilterCategory(null);
+      } else {
+        notifier.setFilterSubcategory(null);
+      }
+    });
+  }
+
+  static Color _categoryColor(String? hex, Color fallback) {
+    final value = int.tryParse('0xFF${(hex ?? '').replaceAll('#', '')}');
+    return value == null ? fallback : Color(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final txState = ref.watch(transactionsProvider);
     final authState = ref.watch(authProvider);
     final accounts = ref.watch(accountsProvider).accounts;
-    final categories = ref.watch(categoriesProvider).categories;
+    final categoriesState = ref.watch(categoriesProvider);
+    final categories = categoriesState.categories;
+    _clearStaleCategoryFilter(txState, categoriesState);
 
     final currency = authState.profile?.preferredCurrency ?? 'USD';
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1053,6 +1090,26 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             Expanded(
               child: txState.isLoading && txState.transactions.isEmpty
                   ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
+                  : txState.loadFailed && txState.transactions.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.error_outline, size: 56, color: AppColors.expense),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Could not load your transactions.',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () => ref.read(transactionsProvider.notifier).loadTransactions(postDue: true),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    )
                   : filteredTxs.isEmpty
                       ? Center(
                           child: Column(
@@ -1204,7 +1261,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                         label: 'Undo',
                                         textColor: AppColors.expense,
                                         onPressed: () async {
-                                          await notifier.restoreTransaction(tx);
+                                          final restored = await notifier.restoreTransaction(tx);
+                                          if (!restored) {
+                                            messenger.showSnackBar(SnackBar(
+                                              content: Text((mounted ? ref.read(transactionsProvider).errorMessage : null) ??
+                                                  'Undo failed. "${tx.title}" was not restored.'),
+                                              backgroundColor: Colors.redAccent,
+                                            ));
+                                          }
                                         },
                                       ),
                                     ),
@@ -1447,8 +1511,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final txState = ref.watch(transactionsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final hasParent = txState.filterCategoryId != null;
-    final hasSub = txState.filterSubcategoryId != null;
+    // A filter on a category that no longer exists is shown as no filter while it is cleared.
+    final selectedParent = categories.where((c) => c.id == txState.filterCategoryId).firstOrNull;
+    final hasParent = selectedParent != null;
+    final hasSub = hasParent && categories.any((c) => c.id == txState.filterSubcategoryId);
 
     String label = 'All Categories';
     Color chipColor = isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02);
@@ -1456,24 +1522,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     if (hasParent) {
       isSelected = true;
-      final parent = categories.firstWhere(
-        (c) => c.id == txState.filterCategoryId,
-        orElse: () => const Category(name: '', icon: '', color: '', isDefault: false, type: 'both'),
-      );
+      final parent = selectedParent;
       if (hasSub) {
-        final sub = categories.firstWhere(
-          (c) => c.id == txState.filterSubcategoryId,
-          orElse: () => const Category(name: '', icon: '', color: '', isDefault: false, type: 'both'),
-        );
+        final sub = categories.firstWhere((c) => c.id == txState.filterSubcategoryId);
         label = '${parent.name} > ${sub.name}';
       } else {
         label = parent.name;
       }
-      if (parent.color.isNotEmpty) {
-        chipColor = Color(int.parse('0xFF${parent.color}')).withValues(alpha: 0.15);
-      } else {
-        chipColor = AppColors.expense;
-      }
+      chipColor = _categoryColor(parent.color, AppColors.expense).withValues(alpha: 0.15);
     }
 
     return GestureDetector(
@@ -1485,18 +1541,16 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected
-                ? (hasParent && categories.any((c) => c.id == txState.filterCategoryId && c.color.isNotEmpty)
-                    ? Color(int.parse('0xFF${categories.firstWhere((c) => c.id == txState.filterCategoryId).color}')).withValues(alpha: 0.5)
-                    : AppColors.expense)
+                ? _categoryColor(selectedParent?.color, AppColors.expense).withValues(alpha: 0.5)
                 : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (hasParent) ...[
+            if (selectedParent != null) ...[
               Icon(
-                CategoryIconHelper.getIcon(categories.firstWhere((c) => c.id == txState.filterCategoryId).icon),
+                CategoryIconHelper.getIcon(selectedParent.icon),
                 size: 13,
                 color: isDark ? Colors.white : Colors.black87,
               ),
@@ -1592,12 +1646,12 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 width: 36,
                                 height: 36,
                                 decoration: BoxDecoration(
-                                  color: Color(int.parse('0xFF${parent.color}')).withValues(alpha: 0.1),
+                                  color: _categoryColor(parent.color, Colors.grey).withValues(alpha: 0.1),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
                                   CategoryIconHelper.getIcon(parent.icon),
-                                  color: Color(int.parse('0xFF${parent.color}')),
+                                  color: _categoryColor(parent.color, Colors.grey),
                                   size: 18,
                                 ),
                               ),
@@ -1741,8 +1795,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           } else if (val == 'custom') {
             final picked = await showDateRangePicker(
               context: context,
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2101),
+              firstDate: InputRules.dateLimits(txState.filterDateRange?.start).first,
+              lastDate: InputRules.dateLimits(txState.filterDateRange?.end).last,
               initialDateRange: txState.filterDateRange != null
                   ? DateTimeRange(
                       start: txState.filterDateRange!.start,
@@ -1951,19 +2005,6 @@ class AdvancedFiltersSheet extends ConsumerStatefulWidget {
 class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
   final TextEditingController _presetNameController = TextEditingController();
 
-  List<String> _extractTags(Transaction tx) {
-    final List<String> tags = [];
-    final RegExp regex = RegExp(r'#(\w+)');
-    final String text = '${tx.title} ${tx.note ?? ""}';
-    for (var match in regex.allMatches(text)) {
-      final tag = match.group(1)?.toLowerCase();
-      if (tag != null && !tags.contains(tag)) {
-        tags.add(tag);
-      }
-    }
-    return tags;
-  }
-
   @override
   void dispose() {
     _presetNameController.dispose();
@@ -1981,7 +2022,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
 
     final Set<String> allTags = {};
     for (var tx in txState.transactions) {
-      allTags.addAll(_extractTags(tx));
+      allTags.addAll(transactionTags(tx));
     }
 
     final double currentMin = txState.minAmount ?? 0.0;
@@ -2214,10 +2255,16 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                       ToastNotification.show(context, 'Please enter a name for the preset', isError: true);
                       return;
                     }
-                    await ref.read(transactionsProvider.notifier).savePreset(name);
-                    _presetNameController.clear();
-                    if (mounted && context.mounted) {
+                    final saved = await ref.read(transactionsProvider.notifier).savePreset(name);
+                    if (!mounted || !context.mounted) return;
+                    if (saved) {
+                      _presetNameController.clear();
                       ToastNotification.show(context, 'Preset "$name" saved.');
+                    } else {
+                      ToastNotification.show(
+                          context,
+                          ref.read(transactionsProvider).errorMessage ?? 'The filter could not be saved.',
+                          isError: true);
                     }
                   },
                   child: const Text('Save Preset'),

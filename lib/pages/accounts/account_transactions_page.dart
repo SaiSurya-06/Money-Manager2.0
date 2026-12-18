@@ -6,7 +6,9 @@ import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/categories_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../core/finance/input_rules.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/date_helpers.dart';
 import '../transactions/transaction_list_item.dart';
 import '../transactions/transaction_form.dart';
 import '../../providers/card_billing_provider.dart';
@@ -14,6 +16,24 @@ import 'account_billing_card.dart';
 import 'account_form.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_theme.dart';
+
+/// The rows an account's history lists: its own entries and payments or
+/// transfers into it, each split once (parts are not rows of their own), and
+/// every calendar day from [start] to [end] inclusive.
+@visibleForTesting
+List<Transaction> accountHistoryRows(
+  List<Transaction> all,
+  int? accountId,
+  DateTime? start,
+  DateTime? end,
+) =>
+    all.where((tx) {
+      if (tx.parentId != null) return false;
+      if (tx.accountId != accountId && tx.effectiveDestinationAccountId != accountId) {
+        return false;
+      }
+      return start == null || end == null || DateHelpers.isWithinDays(tx.date, start, end);
+    }).toList();
 
 class AccountTransactionsPage extends ConsumerStatefulWidget {
   final Account account;
@@ -66,24 +86,12 @@ class _AccountTransactionsPageState
     final isCreditCard = account.type == 'Credit Card';
 
     // Filter transactions that affect this account
-    final List<Transaction> allAccountTxs = txState.transactions.where((tx) {
-      bool matchesAccount = false;
-      if (tx.accountId == account.id) {
-        matchesAccount = true;
-      } else if (tx.effectiveDestinationAccountId == account.id) {
-        matchesAccount = true;
-      }
-
-      if (!matchesAccount) return false;
-
-      if (_selectedDateRange != null) {
-        return (tx.date.isAfter(_selectedDateRange!.start) ||
-                tx.date.isAtSameMomentAs(_selectedDateRange!.start)) &&
-            (tx.date.isBefore(_selectedDateRange!.end) ||
-                tx.date.isAtSameMomentAs(_selectedDateRange!.end));
-      }
-      return true;
-    }).toList();
+    final List<Transaction> allAccountTxs = accountHistoryRows(
+      txState.transactions,
+      account.id,
+      _selectedDateRange?.start,
+      _selectedDateRange?.end,
+    );
 
     // Specific payment transactions into this credit card
     final List<Transaction> paymentTxs = allAccountTxs.where((tx) {
@@ -122,8 +130,8 @@ class _AccountTransactionsPageState
               final now = DateTime.now();
               final picked = await showDateRangePicker(
                 context: context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2030),
+                firstDate: InputRules.dateLimits(_selectedDateRange?.start).first,
+                lastDate: InputRules.dateLimits(_selectedDateRange?.end).last,
                 initialDateRange: _selectedDateRange ??
                     DateTimeRange(
                       start: DateTime(now.year, now.month, 1),

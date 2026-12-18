@@ -17,6 +17,19 @@ class InputRules {
     return null;
   }
 
+  static final _balance = RegExp(r'^-?\d{1,12}(\.\d{1,2})?$');
+
+  /// Error text for an account balance: like an amount, but zero and a leading
+  /// minus (money owed) are allowed.
+  static String? balanceError(String? text) {
+    final value = (text ?? '').trim();
+    if (value.isEmpty) return 'Please enter a balance';
+    if (!_balance.hasMatch(value)) {
+      return 'Enter digits with up to 2 decimals, for example 250.50 (a minus sign means money owed)';
+    }
+    return null;
+  }
+
   /// Exact minor units of a text that passed [amountError]; no floating point.
   static int? minorUnits(String? text) {
     final value = (text ?? '').trim();

@@ -27,10 +27,12 @@ class LedgerCsv {
   }
 
   /// Opening balance plus the Balance change column equals the closing balance,
-  /// for one account or (with no [accountId]) for all accounts together.
+  /// for one account, for the [accountIds] together, or (with neither) for all
+  /// accounts together.
   static Future<String> build(
     DatabaseExecutor db, {
     int? accountId,
+    Set<int>? accountIds,
     DateTime? from,
     DateTime? to,
     String? rangeLabel,
@@ -40,8 +42,11 @@ class LedgerCsv {
     final categories = {
       for (final c in await db.query('category')) c['id'] as int: c['name'] as String
     };
+    final chosen = accountIds != null && accountIds.isNotEmpty
+        ? accountIds
+        : (accountId == null ? null : {accountId});
     bool inScope(int? id) =>
-        id != null && (accountId == null ? names.containsKey(id) : id == accountId);
+        id != null && (chosen == null ? names.containsKey(id) : chosen.contains(id));
 
     var stored = 0;
     for (final a in accounts) {
@@ -78,7 +83,7 @@ class LedgerCsv {
       if (start != null && tx.date.isBefore(start)) continue;
       during += change;
 
-      final incoming = accountId != null && destination == accountId;
+      final incoming = chosen != null && !out && into;
       final source = names[tx.accountId] ?? 'Account';
       final target = destination == null ? null : names[destination];
       lines.add([
