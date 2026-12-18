@@ -3,4 +3,9 @@
     <!-- app_flutter holds the ledger, reports, partner data and restore copies. -->
     <exclude domain="root" path="app_flutter/" />
     <exclude domain="sharedpref" path="HomeWidgetPreferences.xml" />
+    <!-- The error log lives in files/. Credentials and their keys must not travel without the device keystore. -->
+    <exclude domain="file" path="error_log.txt" />
+    <exclude domain="file" path="error_log.txt.1" />
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
 </full-backup-content>

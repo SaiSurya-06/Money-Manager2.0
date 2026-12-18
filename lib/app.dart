@@ -1,4 +1,3 @@
-import 'core/utils/currency_formatter.dart';
 import 'dart:async';
 import 'widgets/navigation/dashboard_exit_guard.dart';
 import 'widgets/common/route_not_found_page.dart';
@@ -12,6 +11,8 @@ import 'providers/auth_provider.dart';
 import 'providers/day_rollover.dart';
 
 import 'widgets/navigation/scaffold_with_bottom_nav_bar.dart';
+import 'widgets/common/privacy_cover.dart';
+import 'core/utils/once_per_profile.dart';
 
 // Pages
 import 'pages/more/budget_blueprint_page.dart';
@@ -54,7 +55,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
     with WidgetsBindingObserver {
   late final _RouterNotifier _routerNotifier;
   late final GoRouter _router;
-  bool _reportCatchUpStarted = false;
+  final _reportCatchUp = OncePerProfile();
   @override
   void initState() {
     super.initState();
@@ -236,8 +237,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
 
   @override
   Widget build(BuildContext context) {
-    CurrencyFormatter.displayCurrency = ref.watch(
-        authProvider.select((s) => s.profile?.preferredCurrency)) ?? 'USD';
+    ref.watch(ledgerCurrencyProvider); // keeps the display currency in step with the ledger
     final authState = ref.watch(authProvider);
 
     // Listen to changes to authProvider and notify the router notifier on status change
@@ -249,24 +249,25 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
         // The app may have locked on resume after a day change; reload once it is unlocked (#93).
         ref.read(dayRolloverProvider).onResumed();
       }
-      if (next.status == AuthStatus.authenticated && !_reportCatchUpStarted) {
-        _reportCatchUpStarted = true;
+      final catchUpProfile = next.profile?.id;
+      // Once per profile, not once per process: a second profile also gets its reports.
+      if (next.status == AuthStatus.authenticated &&
+          catchUpProfile != null &&
+          _reportCatchUp.begin(catchUpProfile)) {
         // Wait for the dashboard to load and settle before the reports are prepared (#70).
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           await Future<void>.delayed(const Duration(seconds: 6));
-          if (!mounted || ref.read(authProvider).status != AuthStatus.authenticated) {
-            _reportCatchUpStarted = false;
+          final current = ref.read(authProvider);
+          if (!mounted ||
+              current.status != AuthStatus.authenticated ||
+              current.profile?.id != catchUpProfile) {
+            _reportCatchUp.retry(catchUpProfile);
             return;
           }
-          final profileId = ref.read(authProvider).profile?.id;
-          if (profileId == null) {
-            _reportCatchUpStarted = false;
-            return;
-          }
-          unawaited(MonthlyPdfReportService.instance.checkAndGeneratePreviousMonthReports(profileId,
-              ref.read(authProvider).profile?.preferredCurrency ?? 'USD')
+          unawaited(MonthlyPdfReportService.instance.checkAndGeneratePreviousMonthReports(catchUpProfile,
+              current.profile?.preferredCurrency ?? 'USD')
               .catchError((Object error, StackTrace stack) {
-            _reportCatchUpStarted = false;
+            _reportCatchUp.retry(catchUpProfile);
             AppLogger.w('Monthly report catch-up failed', tag: 'Startup');
           }));
         });
@@ -310,6 +311,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: _router,
+      builder: (context, child) => PrivacyCover(child: child),
     );
   }
 }

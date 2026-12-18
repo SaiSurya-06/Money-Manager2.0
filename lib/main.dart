@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/utils/app_logger.dart';
-import 'widgets/common/premium_error_widget.dart';
+import 'widgets/common/inline_error_widget.dart';
 
 void main() async {
   runZonedGuarded(() async {
@@ -25,10 +25,8 @@ void main() async {
       AppLogger.e('Framework error', error: details.exception, stackTrace: details.stack, tag: 'FlutterError');
     };
 
-    // Override the default ErrorWidget builder to present our premium diagnostic error widget
-    ErrorWidget.builder = (FlutterErrorDetails details) {
-      return PremiumErrorWidget(details: details);
-    };
+    // A widget that fails shows a short inline notice, not a full page (audit v2 No. 118).
+    ErrorWidget.builder = InlineErrorWidget.builder;
 
     // Catch platform level asynchronous errors
     PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
