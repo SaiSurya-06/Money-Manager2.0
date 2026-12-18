@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Partner sync root cause analysis
 
 The owner reproduced the Build 83 errors during Android profile UAT. The host reported its upload ready, the guest showed “Connected but failed to sync initial data,” and the host subsequently reported corrupt or incomplete peer data.

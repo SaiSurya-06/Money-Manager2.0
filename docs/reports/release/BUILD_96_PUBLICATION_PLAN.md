@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Publish the exact accepted Build 96 APK
 
 ## Decision and current blocker

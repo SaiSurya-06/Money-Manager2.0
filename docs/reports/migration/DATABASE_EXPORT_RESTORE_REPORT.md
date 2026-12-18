@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Database export and restore
 
 The candidate creates a private temporary SQLite snapshot using `VACUUM INTO` with SQLite 3.27 or newer. On older engines it requires a rollback-journal mode and protects a single-file copy with an exclusive SQLite transaction, restoring the previous WAL mode if it was changed. Metadata is written to the isolated copy. Structural and foreign-key checks, essential-table and schema checks, row counts, file size and SHA-256 run before export handoff.

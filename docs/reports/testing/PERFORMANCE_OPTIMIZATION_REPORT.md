@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Performance optimization
 
 No representative Android device was attached. Cold launch, warm launch, PIN-to-dashboard median and P95, first-time migration, biometric interaction, frame times, memory growth, database latency and network throughput remain unmeasured. The production login report of 15–20 seconds is user-reported.

@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # PremiumErrorWidget golden investigation
 
 The expected screenshot was added in initial commit `9c5c745`. The golden test, image and widget are unchanged between Build 91 and accepted Build 92. The test constructs a standalone MaterialApp and compares a fixed error screen when run outside GitHub Actions. The established CI path still performs widget assertions.

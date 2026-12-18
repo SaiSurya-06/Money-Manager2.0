@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Database migration report
 
 Schema 16 → 17 adds nullable `account.billing_configuration TEXT`. The upgrade and fresh-create paths agree. Existing account rows retain all other columns byte-for-value at SQL row level in the migration fixture. The step uses the existing SQLite upgrade transaction and fails if the alter fails. Existing opening balances, archived flags, legacy card inputs, limits and posted movements are preserved.
