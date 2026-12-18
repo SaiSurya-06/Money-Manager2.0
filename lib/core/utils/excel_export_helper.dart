@@ -3,7 +3,6 @@ import 'package:excel/excel.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../models/transaction.dart';
-import '../finance/ledger_rules.dart';
 
 class ExcelExportHelper {
   static const transactionHeaders = [
@@ -34,7 +33,7 @@ class ExcelExportHelper {
             TextCellValue(tx.recurrence),
             TextCellValue(tx.tags),
             TextCellValue(tx.isPrivate ? 'Yes' : 'No'),
-            TextCellValue(LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note) ? 'No' : 'Yes'),
+            TextCellValue(tx.isInternal ? 'No' : 'Yes'),
           ],
     ];
   }

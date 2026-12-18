@@ -36,12 +36,14 @@ import 'package:money_manager/providers/transactions_provider.dart';
 /// report must show the same period totals to the paise. Disposable INR data.
 ///
 /// Current month (paise), worked out by hand from the rows in [seedCurrentMonth]:
-///   income    salary 10,000,000 + goal withdrawal as stored 50,000       = 10,050,000
+///   income    salary                                                     = 10,000,000
 ///   spending  123,456 + split parent 90,000 + card purchase 250,050
-///             + goal contribution as stored 150,000 + recurring 59,900
-///             + 3,333 + person 25,000 + excluded from budget 40,000     =    741,739
-///   Left out: the card payment and the transfer (internal), the split parts
-///   (the parent carries the total), and rows dated outside the month.
+///             + older goal row with no entry kind 12,000 + recurring 59,900
+///             + 3,333 + person 25,000 + excluded from budget 40,000     =    603,739
+///   Left out: the card payment and the transfer (internal), the goal contribution
+///   (1,500.00) and goal withdrawal (500.00) tagged with an entry kind,
+///   the split parts (the parent carries the total), and rows dated outside the month.
+///   The CSV is a balance ledger, so it still lists the two tagged goal moves.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Database db;
@@ -147,12 +149,13 @@ void main() {
           int? account,
           int? to,
           String? note,
+          String? kind,
           bool budget = true,
           String recurrence = 'none'}) =>
       Transaction(
         accountId: account ?? bank, categoryId: cat ?? food, title: 'UAT row', amount: amount,
         type: type, date: date, note: note, transferToAccountId: to, isBudgetIncluded: budget,
-        recurrence: recurrence, isPrivate: false, createdAt: now,
+        entryKind: kind, recurrence: recurrence, isPrivate: false, createdAt: now,
       );
 
   Future<void> seedCurrentMonth() async {
@@ -167,11 +170,14 @@ void main() {
     await dao.insertTransaction(tx(2500.50, d(3), account: card)); // card purchase
     await dao.insertTransaction(tx(2500.50, d(3), cat: cardPay, to: card)); // card payment
     await dao.insertTransaction(tx(3000, d(3), cat: other, type: 'transfer', to: savings));
-    // Goal moves exactly as they are stored today.
+    // Goal moves are internal only when tagged with an entry kind (as the app saves them now).
+    await dao.insertTransaction(tx(1500, d(4), cat: other, kind: 'goal_contribution',
+        note: 'Contribution to savings goal "Trip".'));
+    await dao.insertTransaction(tx(500, d(4), cat: other, type: 'income', kind: 'goal_withdrawal',
+        note: 'Withdrawal from savings goal "Trip".'));
+    // An older goal row with only the note and no entry kind stays counted as spending.
     await dao.insertTransaction(
-        tx(1500, d(4), cat: other, note: 'Contribution to savings goal "Trip".'));
-    await dao.insertTransaction(
-        tx(500, d(4), cat: other, type: 'income', note: 'Withdrawal from savings goal "Trip".'));
+        tx(120, d(4), cat: other, note: 'Contribution to savings goal "Old".'));
     await dao.insertTransaction(tx(599, d(4), cat: entertainment, recurrence: 'monthly'));
     await dao.insertTransaction(tx(33.33, d(1))); // first day of the month
     await dao.insertTransaction(tx(250, d(5), cat: person));
@@ -190,7 +196,11 @@ void main() {
   /// The surfaces that read the database or a list of rows directly. Every one
   /// must give the same income and spending for the month [first]..[last].
   Future<void> reconcile(DateTime first, DateTime last,
-      {required int income, required int expense, required int personMinor}) async {
+      {required int income,
+      required int expense,
+      required int personMinor,
+      int goalIn = 0,
+      int goalOut = 0}) async {
     final all = await allRows();
     final ym = '${first.year}-${first.month.toString().padLeft(2, '0')}';
     final inMonth = [
@@ -265,8 +275,8 @@ void main() {
       if (r[3] == 'income') csvIncome += paise(r[2]);
       if (r[3] == 'expense' && r[10].toString().isEmpty) csvExpense += paise(r[2]).abs();
     }
-    expect(csvIncome, income, reason: 'CSV income');
-    expect(csvExpense, expense, reason: 'CSV spending');
+    expect(csvIncome, income + goalIn, reason: 'CSV income (lists goal withdrawals)');
+    expect(csvExpense, expense + goalOut, reason: 'CSV spending (lists goal contributions)');
     expect(rows.length - head - 1, sheet.length, reason: 'CSV and Excel list the same entries');
   }
 
@@ -289,11 +299,12 @@ void main() {
     final first = DateTime(now.year, now.month, 1);
     final last = DateTime(now.year, now.month + 1, 0);
     final ym = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-    const income = 10050000, expense = 741739;
+    const income = 10000000, expense = 603739;
 
     test('database and export surfaces agree on income and spending', () async {
       await seedCurrentMonth();
-      await reconcile(first, last, income: income, expense: expense, personMinor: 25000);
+      await reconcile(first, last,
+          income: income, expense: expense, personMinor: 25000, goalIn: 50000, goalOut: 150000);
     });
 
     test('dashboard, trend analytics, Account Comparison, Money Map and budgets agree', () async {
@@ -315,7 +326,7 @@ void main() {
         for (final e in trend.currentCategorySpends.entries) e.key: (e.value * 100).round()
       };
       expect(byCategory[food], 456839);
-      expect(byCategory[other], 200000);
+      expect(byCategory[other], 62000, reason: 'split part 50,000 + the untagged older goal row');
       expect(byCategory[entertainment], 59900);
       expect(byCategory.containsKey(person), isFalse);
       expect(byCategory.values.fold<int>(0, (a, b) => a + b), expense - 25000);
@@ -323,7 +334,7 @@ void main() {
       // Account Comparison: per account, and the accounts add up to the dashboard.
       final rows = container.read(transactionsProvider).transactions;
       PeriodTotals forAccount(int id) => PeriodTotals.ofMonth(rows, now, accountIds: {id});
-      expect(forAccount(bank).expenseMinor, 491689);
+      expect(forAccount(bank).expenseMinor, 353689);
       expect(forAccount(card).expenseMinor, 250050);
       expect(forAccount(savings).expenseMinor, 0);
       expect(forAccount(bank).incomeMinor, income);
