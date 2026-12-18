@@ -12,6 +12,19 @@ class DiagnosticPdfService {
     DiagnosticReport report,
     String currencyCode,
   ) async {
+    final pdf = await buildDocument(profile, report, currencyCode);
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+      name: 'Money_Manager_Diagnostic_Report_${profile.you.name}.pdf',
+    );
+  }
+
+  /// The report document. Sections flow over as many pages as their content needs (Audit v2 #117).
+  static Future<pw.Document> buildDocument(
+    DiagnosticProfile profile,
+    DiagnosticReport report,
+    String currencyCode,
+  ) async {
     final pdf = pw.Document();
 
     final brandRed = PdfColor.fromHex('#E53935');
@@ -203,15 +216,12 @@ class DiagnosticPdfService {
 
     // --- Page 2: Executive Summary ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
           final topActions = report.checklist.take(3).toList();
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('EXECUTIVE SUMMARY', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -303,23 +313,18 @@ class DiagnosticPdfService {
                       );
                     }).toList(),
                   ),
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
     // --- Page 3: Cash Flow Analysis ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('CASH FLOW ANALYSIS', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -405,24 +410,19 @@ class DiagnosticPdfService {
                     ],
                   ),
                 ),
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
     // --- Page 4: Debt Payoff Simulation ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
           final lCount = profile.loans.loans.length;
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('DEBT ANALYSIS & PAYOFF', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -533,25 +533,20 @@ class DiagnosticPdfService {
                     ],
                   ),
                 ],
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
     // --- Page 5: Protection Analysis ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
           final termGap = report.termCoverGap;
           final healthGap = report.healthCoverGap;
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('PROTECTION GAPS & INSURANCE', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -643,24 +638,19 @@ class DiagnosticPdfService {
                     ),
                   ],
                 ),
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
     // --- Page 6: Goals & Projections ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
           final hasRetirement = profile.goals.targetRetirementAge != null;
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('GOALS & FUTURE PROJECTIONS', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -723,23 +713,18 @@ class DiagnosticPdfService {
                       }),
                     ],
                   ),
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
     // --- Page 7: Action Checklist ---
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
         build: (pw.Context context) {
-          return pw.Padding(
-            padding: const pw.EdgeInsets.all(32),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
+          return [
                 pw.Text('FULL PRIORITIZED ACTION CHECKLIST', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: brandRed)),
                 pw.Divider(color: brandRed, thickness: 1),
                 pw.SizedBox(height: 20),
@@ -788,17 +773,11 @@ class DiagnosticPdfService {
                       );
                     }).toList(),
                   ),
-              ],
-            ),
-          );
+          ];
         },
       ),
     );
 
-    // Print PDF
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => pdf.save(),
-      name: 'Money_Manager_Diagnostic_Report_${profile.you.name}.pdf',
-    );
+    return pdf;
   }
 }

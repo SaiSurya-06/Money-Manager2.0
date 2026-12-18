@@ -94,6 +94,72 @@ class MonthlyReportRecord {
   }
 }
 
+/// What the budget report compares, in paise. Spending counts like the app's budgets: split
+/// parts instead of their parent, no transfers or card payments, nothing marked "exclude from
+/// budget", and no person-to-person categories.
+class BudgetReportFigures {
+  const BudgetReportFigures({
+    required this.spentByCatMinor,
+    required this.plannedByCategory,
+    required this.plannedMinor,
+    required this.comparedSpentMinor,
+    required this.unbudgetedMinor,
+    required this.excludedCount,
+    required this.excludedMinor,
+  });
+
+  final Map<int, int> spentByCatMinor;
+  final Map<int, int> plannedByCategory;
+  final int plannedMinor;
+  /// Spending set against [plannedMinor]: budgeted categories only, or all of it when the
+  /// plan is a single spending figure with no category budgets.
+  final int comparedSpentMinor;
+  final int unbudgetedMinor;
+  final int excludedCount;
+  final int excludedMinor;
+
+  static BudgetReportFigures compute({
+    required List<Transaction> transactions,
+    required List<Budget> budgets,
+    required List<Category> categories,
+    required int year,
+    required int month,
+    int fallbackSpendingBudgetMinor = 0,
+  }) {
+    final personIds = {for (final c in categories) if (c.type == 'person' && c.id != null) c.id!};
+    bool inMonth(Transaction t) => t.date.year == year && t.date.month == month;
+    final byId = {for (final t in transactions) if (t.id != null) t.id!: t};
+    final eligible = LedgerRules.categoryTransactions(transactions).where((tx) {
+      final owner = byId[tx.parentId] ?? tx;
+      return owner.type == 'expense' && owner.isBudgetIncluded && inMonth(owner) &&
+          !personIds.contains(tx.categoryId);
+    });
+    final spent = <int, int>{};
+    for (final tx in eligible) {
+      spent[tx.categoryId] = (spent[tx.categoryId] ?? 0) + tx.amountMinorUnits;
+    }
+    final planned = {for (final b in budgets) b.categoryId: b.limitAmountMinor};
+    final totalSpent = spent.values.fold(0, (a, b) => a + b);
+    final compared = budgets.isEmpty
+        ? totalSpent
+        : spent.entries.where((e) => planned.containsKey(e.key)).fold(0, (a, e) => a + e.value);
+    final excluded = LedgerRules.totalTransactions(transactions)
+        .where((t) => t.type == 'expense' && !t.isBudgetIncluded && inMonth(t) && !personIds.contains(t.categoryId))
+        .toList();
+    return BudgetReportFigures(
+      spentByCatMinor: spent,
+      plannedByCategory: planned,
+      plannedMinor: budgets.isEmpty
+          ? fallbackSpendingBudgetMinor
+          : planned.values.fold(0, (a, b) => a + b),
+      comparedSpentMinor: compared,
+      unbudgetedMinor: totalSpent - compared,
+      excludedCount: excluded.length,
+      excludedMinor: excluded.fold(0, (a, t) => a + t.amountMinorUnits),
+    );
+  }
+}
+
 class MonthlyPdfReportService {
   static final MonthlyPdfReportService instance = MonthlyPdfReportService._();
   MonthlyPdfReportService._();
@@ -473,7 +539,6 @@ class MonthlyPdfReportService {
                 children: [
                   pw.Text('Currency: $currency', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                   pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600)),
-                  pw.Text('Status: Verified Production Report', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
                 ],
               ),
             ],
@@ -568,7 +633,7 @@ class MonthlyPdfReportService {
           pw.Text('5. Account Balances and Activity', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColors.red900)),
           pw.SizedBox(height: 6),
           pw.TableHelper.fromTextArray(
-            headers: ['Account Name', 'Type', 'Current Balance', 'Status'],
+            headers: ['Account Name', 'Type', 'Balance as of ${DateFormat('yyyy-MM-dd').format(DateTime.now())}', 'Status'],
             data: accounts.map((acc) {
               return [
                 acc.name,
@@ -639,23 +704,20 @@ class MonthlyPdfReportService {
 
     final catMap = {for (var c in categories) c.id: c.name};
 
-    // Filter ONLY budget-included expense transactions
-    final budgetParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
-    final budgetEligibleTxs = transactions.where((tx) => tx.type == 'expense' && tx.isBudgetIncluded &&
-        !LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note) &&
-        !budgetParents.contains(tx.id) &&
-        tx.date.year == year && tx.date.month == month).toList();
-
-    // Spendings by category (minor units)
-    final Map<int, int> spentByCatMinor = {};
-    for (var tx in budgetEligibleTxs) {
-      spentByCatMinor[tx.categoryId] = (spentByCatMinor[tx.categoryId] ?? 0) + tx.amountMinorUnits;
-    }
-
-    final plannedByCategory = {for (final budget in budgets) budget.categoryId: budget.limitAmountMinor};
-    final totalPlannedMinor = budgets.isEmpty ? fallbackSpendingBudgetMinor
-        : plannedByCategory.values.fold(0, (total, planned) => total + planned);
-    final totalSpentMinor = spentByCatMinor.values.fold(0, (total, spent) => total + spent);
+    // The comparison is like with like: planned categories against spending in those
+    // categories (Audit v2 #62). Everything else is reported on its own line.
+    final figures = BudgetReportFigures.compute(
+      transactions: transactions,
+      budgets: budgets,
+      categories: categories,
+      year: year,
+      month: month,
+      fallbackSpendingBudgetMinor: fallbackSpendingBudgetMinor,
+    );
+    final spentByCatMinor = figures.spentByCatMinor;
+    final plannedByCategory = figures.plannedByCategory;
+    final totalPlannedMinor = figures.plannedMinor;
+    final totalSpentMinor = figures.comparedSpentMinor;
     final categoryIds = {...plannedByCategory.keys, ...spentByCatMinor.keys};
 
     final double totalPlanned = totalPlannedMinor / 100.0;
@@ -754,10 +816,12 @@ class MonthlyPdfReportService {
               final catName = catMap[id] ?? 'Category';
               final spentMinor = spentByCatMinor[id] ?? 0;
               final plannedMinor = plannedByCategory[id] ?? 0;
-              final varMinor = plannedMinor - spentMinor;
+              final varMinor = plannedByCategory.containsKey(id) ? plannedMinor - spentMinor : 0;
 
               final String status;
-              if (spentMinor <= plannedMinor * 0.8) {
+              if (!plannedByCategory.containsKey(id)) {
+                status = 'No budget set';
+              } else if (spentMinor <= plannedMinor * 0.8) {
                 status = 'Within Budget';
               } else if (spentMinor <= plannedMinor) {
                 status = 'Near Limit';
@@ -835,10 +899,16 @@ class MonthlyPdfReportService {
             text: 'Daily Rollover Discipline: Under-spending across $underDays days preserved positive rollover capacity, smoothing out high-spend peak days.',
             style: const pw.TextStyle(fontSize: 10),
           ),
-          pw.Bullet(
-            text: 'Budget Exclusion Integrity: Reimbursable and non-budget items were successfully isolated from these metrics, protecting monthly envelope limits.',
-            style: const pw.TextStyle(fontSize: 10),
-          ),
+          if (figures.unbudgetedMinor > 0)
+            pw.Bullet(
+              text: 'Spending in categories without a budget: ${CurrencyFormatter.format(figures.unbudgetedMinor / 100, currency)}. It is not part of the comparison above.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+          if (figures.excludedCount > 0)
+            pw.Bullet(
+              text: '${figures.excludedCount} expense ${figures.excludedCount == 1 ? 'entry' : 'entries'} (${CurrencyFormatter.format(figures.excludedMinor / 100, currency)}) marked "exclude from budget" ${figures.excludedCount == 1 ? 'is' : 'are'} not counted above.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
         ],
       ),
     );

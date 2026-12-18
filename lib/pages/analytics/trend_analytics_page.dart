@@ -227,9 +227,11 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
       acceleration = velocity - prevVelocity;
     }
 
-    if (acceleration > 50) {
+    // A swing under 5% of this month's spending is steady; a fixed amount would suit one currency only (Audit v2 #97).
+    final accelerationLimit = currentMonthExpense * 0.05;
+    if (acceleration > accelerationLimit) {
       velocityTrendText = 'Your spending is accelerating. Be careful!';
-    } else if (acceleration < -50) {
+    } else if (acceleration < -accelerationLimit) {
       velocityTrendText = 'Your spending growth is slowing down. Excellent!';
     } else {
       velocityTrendText = 'Your spending momentum is steady.';

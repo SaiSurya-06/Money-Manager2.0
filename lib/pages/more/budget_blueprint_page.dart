@@ -2,14 +2,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:excel/excel.dart' hide Border;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import '../../core/database/database.dart';
 import '../../core/finance/ledger_rules.dart';
+import '../../core/services/blueprint_pdf_service.dart';
+import '../../core/utils/app_logger.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/budgets_provider.dart';
@@ -251,85 +251,34 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   }
 
   Future<void> _exportToPDF(String currencySymbol) async {
-    final pdf = pw.Document();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await BlueprintPdfService.build(
+        BlueprintFigures(
+          strategy: _selectedStrategy,
+          income: _income,
+          fixedExpenses: _fixedExpenses,
+          savingsGoal: _savingsGoal,
+          targetNeeds: _targetNeeds,
+          targetWants: _targetWants,
+          targetSavings: _targetSavings,
+          actualNeedsAvg: _actualNeedsAvg,
+          actualWantsAvg: _actualWantsAvg,
+        ),
+        currencySymbol,
+      );
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/Budgeting_Blueprint.pdf');
+      await file.writeAsBytes(bytes);
 
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
-        build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Text(
-                "MONEY MANAGER - BUDGETING BLUEPRINT REPORT",
-                style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
-              ),
-              pw.Divider(thickness: 1),
-              pw.SizedBox(height: 12),
-              pw.Text("Budget Strategy: $_selectedStrategy", style: const pw.TextStyle(fontSize: 12)),
-              pw.Text("Monthly Net Income: $currencySymbol${_income.toStringAsFixed(2)}", style: const pw.TextStyle(fontSize: 12)),
-              pw.Text("Monthly Fixed Expenses: $currencySymbol${_fixedExpenses.toStringAsFixed(2)}", style: const pw.TextStyle(fontSize: 12)),
-              pw.Text("Savings Goal Target: $currencySymbol${_savingsGoal.toStringAsFixed(2)}", style: const pw.TextStyle(fontSize: 12)),
-              pw.SizedBox(height: 24),
-              pw.Text("Recommended Blueprint Targets vs. actual averages:", style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Table(
-                border: pw.TableBorder.all(),
-                children: [
-                  pw.TableRow(
-                    children: [
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Group", style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Target Allocation", style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Actual Monthly Avg", style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
-                    ],
-                  ),
-                  pw.TableRow(
-                    children: [
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Needs")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("$currencySymbol${_targetNeeds.toStringAsFixed(0)}")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("$currencySymbol${_actualNeedsAvg.toStringAsFixed(0)}")),
-                    ],
-                  ),
-                  pw.TableRow(
-                    children: [
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Wants")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("$currencySymbol${_targetWants.toStringAsFixed(0)}")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("$currencySymbol${_actualWantsAvg.toStringAsFixed(0)}")),
-                    ],
-                  ),
-                  pw.TableRow(
-                    children: [
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Savings & Goals")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("$currencySymbol${_targetSavings.toStringAsFixed(0)}")),
-                      pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text("Direct Savings")),
-                    ],
-                  ),
-                ],
-              ),
-              pw.SizedBox(height: 24),
-              pw.Text("Actionable Recommendations:", style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              if (_actualNeedsAvg > _targetNeeds)
-                pw.Bullet(text: "Your Needs spending exceeds the target by $currencySymbol${(_actualNeedsAvg - _targetNeeds).toStringAsFixed(0)}. Try negotiating recurring contracts or downsizing utilities."),
-              if (_actualWantsAvg > _targetWants)
-                pw.Bullet(text: "Your variable Wants spending is over by $currencySymbol${(_actualWantsAvg - _targetWants).toStringAsFixed(0)}. We suggest reducing dining out or flexible entertainment options."),
-              if (_fixedExpenses + _savingsGoal > _income)
-                pw.Bullet(text: "Warning: Fixed expenses and savings goals exceed your total monthly income. Consider decreasing your savings target slightly to maintain liquidity."),
-            ],
-          );
-        },
-      ),
-    );
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/Budgeting_Blueprint.pdf');
-    await file.writeAsBytes(await pdf.save());
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: 'My Personal Budgeting Blueprint',
-    );
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/pdf')],
+        subject: 'My Personal Budgeting Blueprint',
+      );
+    } catch (e, st) {
+      AppLogger.log('Blueprint PDF export failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Blueprint');
+      messenger.showSnackBar(const SnackBar(content: Text('Could not export the PDF. Please try again.')));
+    }
   }
 
   Future<void> _exportToExcel(String currencySymbol) async {
@@ -363,15 +312,20 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     sheet.appendRow([TextCellValue('Wants'), DoubleCellValue(_targetWants), DoubleCellValue(_actualWantsAvg)]);
     sheet.appendRow([TextCellValue('Savings & Goals'), DoubleCellValue(_targetSavings), TextCellValue('')]);
 
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/Budgeting_Blueprint.xlsx');
-    final fileBytes = excel.save();
-    if (fileBytes != null) {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/Budgeting_Blueprint.xlsx');
+      final fileBytes = excel.save();
+      if (fileBytes == null) throw StateError('The spreadsheet could not be built.');
       await file.writeAsBytes(fileBytes);
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
         subject: 'My Personal Budgeting Blueprint',
       );
+    } catch (e, st) {
+      AppLogger.log('Blueprint Excel export failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Blueprint');
+      messenger.showSnackBar(const SnackBar(content: Text('Could not export the spreadsheet. Please try again.')));
     }
   }
 

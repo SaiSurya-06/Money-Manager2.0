@@ -44,10 +44,10 @@ class IncomePredictor implements Capability<ExplainableValue<double>> {
         reason = 'Income received matches stable historical salary baseline.';
       }
     } else {
-      // Freelance / Seasonal
-      predicted = soFar + (historicalAverage * 0.2); // Project slight additional freelance earnings
+      // Freelance / Seasonal: no extra earnings are assumed beyond a typical month's average.
+      predicted = soFar > historicalAverage ? soFar : historicalAverage;
       confidence = 0.70;
-      reason = 'Freelance/Seasonal income is variable. Expected baseline total of ${CurrencyFormatter.symbol}${predicted.toStringAsFixed(0)}.';
+      reason = 'Income varies from month to month. Expected total is the larger of what has arrived so far and your average of ${CurrencyFormatter.symbol}${historicalAverage.toStringAsFixed(0)} over past months.';
     }
 
     return ExplainableValue<double>(

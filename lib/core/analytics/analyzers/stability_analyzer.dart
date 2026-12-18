@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import '../capability.dart';
+import '../ai_analyst.dart';
+import '../../finance/ledger_rules.dart';
 
 class StabilityAnalysis {
   final String incomeType; // Stable, Freelance, Seasonal
@@ -48,24 +50,27 @@ class StabilityAnalyzer implements Capability<StabilityAnalysis> {
     final snapshot = context.snapshot;
     final Map<String, double> incomeByMonth = {};
 
-    // Group all income transactions by month
-    for (var tx in snapshot.transactions) {
-      if (tx.type == 'income' && tx.parentId == null) {
+    // Group income by month. The running month is unfinished, so only completed months
+    // count, and a completed month with no income counts as zero (Audit v2 #94).
+    for (var tx in LedgerRules.totalTransactions(snapshot.transactions)) {
+      if (tx.type == 'income') {
         final monthStr = tx.date.toIso8601String().substring(0, 7);
         incomeByMonth[monthStr] = (incomeByMonth[monthStr] ?? 0.0) + tx.amount;
       }
     }
+    final completed = AiAnalyst.completedMonths(incomeByMonth.keys, snapshot.selectedMonth);
+    final incomeByCompletedMonth = {for (final m in completed) m: incomeByMonth[m] ?? 0.0};
 
-    if (incomeByMonth.isEmpty) {
+    if (incomeByCompletedMonth.isEmpty) {
       return const StabilityAnalysis(
         incomeType: 'Freelance',
         stabilityScore: 0.0,
         baseExpectedMonthlyIncome: 0.0,
-        description: 'No historical income transactions detected to calculate stability.',
+        description: 'No completed month of income yet, so stability cannot be calculated.',
       );
     }
 
-    final incomeValues = incomeByMonth.values.toList();
+    final incomeValues = incomeByCompletedMonth.values.toList();
     final double mean = incomeValues.reduce((a, b) => a + b) / incomeValues.length;
 
     double variance = 0.0;

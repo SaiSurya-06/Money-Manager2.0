@@ -66,7 +66,7 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
       spots.add(FlSpot(i.toDouble(), last6MonthsSpend[i].value));
     }
 
-    final maxSpend = last6MonthsSpend.fold(1.0, (m, entry) => entry.value > m ? entry.value : m);
+    final maxSpend = last6MonthsSpend.fold(0.0, (m, entry) => entry.value > m ? entry.value : m);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -119,7 +119,8 @@ class FinancialEngine {
     final expectedCumulativeSavings = meanSavings * monthsRemaining;
     final cumulativeStdDev = stdDev * math.sqrt(monthsRemaining);
 
-    if (cumulativeStdDev <= 1.0) {
+    // No spread to speak of, relative to what is still needed (a fixed amount would suit one currency only).
+    if (cumulativeStdDev <= remainingAmount * 1e-4) {
       // Avoid division by zero, perform deterministic check
       return expectedCumulativeSavings >= remainingAmount ? 100.0 : 0.0;
     }
@@ -160,7 +161,7 @@ class FinancialEngine {
 
     // If current savings rate is 0 or negative, we cannot calculate current months.
     double baseSavingsRate = currentSavingsRate;
-    if (currentSavingsRate <= 10.0) {
+    if (currentSavingsRate <= 0.0) {
       baseSavingsRate = 0.0;
     }
 
@@ -197,7 +198,7 @@ class FinancialEngine {
     final Map<int, double> flexibilityWeights = {};
     for (var cat in categories) {
       final name = cat.name.toLowerCase();
-      if (name.contains('rent') || name.contains('utilit') || name.contains('health') || name.contains('credit card') || cat.type == 'income') {
+      if (name.contains('rent') || name.contains('utilit') || name.contains('health') || cat.isSystem || cat.type == 'income') {
         flexibilityWeights[cat.id!] = 0.0; // Essential / fixed
       } else if (name.contains('food') || name.contains('grocer')) {
         flexibilityWeights[cat.id!] = 0.5; // Medium flexibility
@@ -213,6 +214,7 @@ class FinancialEngine {
     // Collect budgets that can be reduced
     final List<Map<String, dynamic>> reducables = [];
     double totalWeight = 0.0;
+    final totalBudgeted = budgets.fold(0.0, (sum, b) => sum + b.limitAmount);
 
     for (var b in budgets) {
       final cat = catMap[b.categoryId];
@@ -221,8 +223,8 @@ class FinancialEngine {
       final weight = flexibilityWeights[cat.id!] ?? 0.3;
       if (weight <= 0.0) continue;
 
-      // Ensure limit is positive
-      if (b.limitAmount <= 10.0) continue;
+      // Skip budgets too small to matter: under 1% of everything budgeted.
+      if (b.limitAmount <= 0 || b.limitAmount < totalBudgeted * 0.01) continue;
 
       reducables.add({
         'budget': b,
@@ -262,12 +264,11 @@ class FinancialEngine {
         reduction = maxReduction;
       }
 
-      // Round to readable values
-      if (reduction > 100) {
-        reduction = (reduction / 50.0).round() * 50.0;
-      } else {
-        reduction = (reduction / 5.0).round() * 5.0;
-      }
+      // Round to a readable step that fits the size of the budget, then re-apply the cap
+      // so rounding can never push a suggestion past 50% of the limit (Audit v2 #97).
+      final step = math.max(1.0, math.pow(10, (math.log(limit) / math.ln10).floor() - 2).toDouble());
+      reduction = (reduction / step).round() * step;
+      if (reduction > maxReduction) reduction = (maxReduction / step).floor() * step;
 
       if (reduction > 0) {
         suggestions.add(OptimizationSuggestion(
