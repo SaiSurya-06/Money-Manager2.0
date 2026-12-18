@@ -397,6 +397,7 @@ void main() {
       await dao.insertTransaction(entry(250, DateTime(2026, 3, 5)));
       final budgets = container.read(budgetsProvider.notifier);
       await budgets.loadBudgetsForCurrentMonth();
+      await eventually(() => !container.read(budgetsProvider).isLoading, 'the budget load settles');
       expect(container.read(budgetsProvider).showsSpinner, isFalse);
       expect(container.read(budgetsProvider).categorySpendings[food], 250.0);
 
@@ -470,6 +471,7 @@ void main() {
         await dao.insertTransaction(entry(amount, DateTime(2026, 3, day), cat: rent));
       }
       await container.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
+      await eventually(() => !container.read(budgetsProvider).isLoading, 'the budget load settles');
       final spent = container.read(budgetsProvider).categorySpendings;
       expect(spent[food], 900.0, reason: 'Monday 16th to Sunday 22nd');
       expect(spent[rent], 5000.0, reason: '5th to 18th, not tomorrow or later');
