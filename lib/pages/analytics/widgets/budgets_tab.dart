@@ -5,7 +5,9 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
-import '../../../providers/budgets_provider.dart';
+import '../../../core/analytics/analyzers/budget_analyzer.dart';
+import '../../../models/budget.dart';
+import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
@@ -16,13 +18,15 @@ class BudgetsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final derivedValues = ref.watch(derivedAnalyticsProvider);
-    final budgetsState = ref.watch(budgetsProvider);
+    // The burn-down compares this month's spending with this month's budgets, whichever
+    // month the Money Map is browsing, and leaves out entries excluded from budgets (Audit v2 #64).
+    final budgets = ref.watch(currentMonthBudgetsProvider).valueOrNull?.budgets ?? const <Budget>[];
+    final ledger = ref.watch(transactionsProvider.select((s) => s.transactions));
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
 
     final transactions = derivedValues.filteredTransactions;
-    final budgets = budgetsState.budgets;
     final categoryMap = derivedValues.categoryMap;
     final daysInMonth = derivedValues.daysInMonth;
 
@@ -90,9 +94,12 @@ class BudgetsTab extends ConsumerWidget {
 
     // Calculate category-specific daily burn rates
     final Map<int, double> catDailyBurn = {};
+    final monthKey = now.toIso8601String().substring(0, 7);
+    final Map<int, Map<int, int>> spentByDay = {
+      for (var b in categoriesWithBudgets) b.categoryId: budgetSpentByDay(ledger, b.categoryId, monthKey),
+    };
     for (var b in categoriesWithBudgets) {
-      final catTxs = thisMonthTxs.where((tx) => tx.categoryId == b.categoryId && tx.type == 'expense');
-      final totalSpent = catTxs.fold(0.0, (sum, tx) => sum + tx.amount);
+      final totalSpent = spentByDay[b.categoryId]!.values.fold(0, (a, c) => a + c) / 100;
       catDailyBurn[b.categoryId] = todayDay > 0 ? (totalSpent / todayDay) : 0.0;
     }
 
@@ -104,12 +111,9 @@ class BudgetsTab extends ConsumerWidget {
       if (day <= todayDay) {
         double totalPctSpent = 0.0;
         for (var b in categoriesWithBudgets) {
-          final catTxsToDay = thisMonthTxs.where((tx) => 
-              tx.categoryId == b.categoryId && 
-              tx.type == 'expense' && 
-              tx.date.day <= day
-          );
-          final spentToDay = catTxsToDay.fold(0.0, (sum, tx) => sum + tx.amount);
+          final spentToDay = spentByDay[b.categoryId]!.entries
+              .where((e) => e.key <= day)
+              .fold(0, (sum, e) => sum + e.value) / 100;
           totalPctSpent += (spentToDay / b.limitAmount) * 100.0;
         }
         final double avgPctSpent = numCats > 0 ? (totalPctSpent / numCats) : 0.0;

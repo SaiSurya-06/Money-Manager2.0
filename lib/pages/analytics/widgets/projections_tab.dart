@@ -1,7 +1,6 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../models/savings_goal.dart';
+import '../../../core/analytics/goal_odds.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/analytics_provider.dart';
@@ -21,10 +20,9 @@ class ProjectionsTab extends ConsumerStatefulWidget {
 class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
   final Map<int, double> _scenarioReductions = {};
   
-  // Cache for Monte Carlo simulations calculated locally
+  // Goal odds are recomputed only when an input changes (Audit v2 #70).
   Map<int, double>? _localMonteCarloCache;
-  int _lastTxsLength = 0;
-  int _lastGoalsLength = 0;
+  int? _lastInputsKey;
 
   @override
   Widget build(BuildContext context) {
@@ -51,12 +49,11 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final mData = analyticsState.monthlyData;
     final thisMonthSavings = monthlyIncome - monthlyExpense;
 
-    if (_localMonteCarloCache == null || 
-        transactions.length != _lastTxsLength || 
-        goals.length != _lastGoalsLength) {
-      _localMonteCarloCache = _runMonteCarloSimulation(goals, mData, thisMonthSavings);
-      _lastTxsLength = transactions.length;
-      _lastGoalsLength = goals.length;
+    final monthlySavings = mData.map((d) => d.income - d.expense).toList();
+    final inputsKey = GoalOdds.inputsKey(goals, monthlySavings, thisMonthSavings);
+    if (_localMonteCarloCache == null || inputsKey != _lastInputsKey) {
+      _localMonteCarloCache = GoalOdds.simulate(goals, monthlySavings, thisMonthSavings, now: DateTime.now());
+      _lastInputsKey = inputsKey;
     }
     final monteCarloChances = _localMonteCarloCache!;
 
@@ -482,51 +479,5 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
         ),
       ],
     );
-  }
-
-  // Local helper to calculate Monte Carlo simulations
-  Map<int, double> _runMonteCarloSimulation(List<SavingsGoal> goals, List<MonthlyComparison> mData, double thisMonthSavings) {
-    final Map<int, double> results = {};
-    final random = math.Random();
-    
-    List<double> savingsDist = mData.map((d) => d.income - d.expense).toList();
-    if (savingsDist.isEmpty) {
-      savingsDist.add(thisMonthSavings);
-    }
-    if (savingsDist.every((s) => s <= 0)) {
-      savingsDist = [thisMonthSavings, thisMonthSavings * 0.8, thisMonthSavings * 1.2];
-    }
-
-    final now = DateTime.now();
-
-    for (var goal in goals) {
-      if (goal.id == null) continue;
-      final remaining = goal.targetAmount - goal.currentAmount;
-      if (remaining <= 0) {
-        results[goal.id!] = 1.0;
-        continue;
-      }
-
-      int targetMonths = 12;
-      if (goal.targetDate != null) {
-        targetMonths = ((goal.targetDate!.year - now.year) * 12) + (goal.targetDate!.month - now.month);
-        if (targetMonths <= 0) targetMonths = 1;
-      }
-
-      int successes = 0;
-      for (int trial = 0; trial < 1000; trial++) {
-        double current = goal.currentAmount;
-        for (int m = 0; m < targetMonths; m++) {
-          double sample = savingsDist[random.nextInt(savingsDist.length)];
-          sample *= (0.9 + random.nextDouble() * 0.2);
-          current += sample;
-        }
-        if (current >= goal.targetAmount) {
-          successes++;
-        }
-      }
-      results[goal.id!] = successes / 1000.0;
-    }
-    return results;
   }
 }

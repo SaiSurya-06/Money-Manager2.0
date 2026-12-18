@@ -146,10 +146,14 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
 
 /// Budget-eligible spending of one category in one 'YYYY-MM' month, in paise.
 /// Split parts count instead of their parent, under the parent's date and flag.
-int budgetSpentMinor(List<Transaction> transactions, int categoryId, String month) {
+int budgetSpentMinor(List<Transaction> transactions, int categoryId, String month) =>
+    budgetSpentByDay(transactions, categoryId, month).values.fold(0, (a, b) => a + b);
+
+/// The same figure by day of the month (day number -> paise), for the burn-down chart.
+Map<int, int> budgetSpentByDay(List<Transaction> transactions, int categoryId, String month) {
   final byId = {for (final tx in transactions) if (tx.id != null) tx.id!: tx};
   final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
-  var total = 0;
+  final days = <int, int>{};
   for (final tx in transactions) {
     if (splitParents.contains(tx.id) || tx.categoryId != categoryId) continue;
     final owner = byId[tx.parentId] ?? tx;
@@ -158,7 +162,7 @@ int budgetSpentMinor(List<Transaction> transactions, int categoryId, String mont
         !owner.date.toIso8601String().startsWith(month)) {
       continue;
     }
-    total += tx.amountMinorUnits;
+    days[owner.date.day] = (days[owner.date.day] ?? 0) + tx.amountMinorUnits;
   }
-  return total;
+  return days;
 }

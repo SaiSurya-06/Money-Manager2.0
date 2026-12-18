@@ -30,12 +30,16 @@ class FinancialSnapshot {
 
   String get snapshotId {
     // Generate a unique fingerprint based on content to detect database changes
-    final double txSum = transactions.fold(0.0, (sum, tx) => sum + tx.amount + (tx.id ?? 0));
+    // Every field the insights read goes into the key, so an edit to a category, type, date,
+    // budget flag, destination or parent refreshes them (Audit v2 #52).
+    final txFingerprint = Object.hashAll(transactions.map((tx) => Object.hash(
+        tx.id, tx.amountMinorUnits, tx.categoryId, tx.subcategoryId, tx.type, tx.date,
+        tx.isBudgetIncluded, tx.accountId, tx.parentId, tx.transferToAccountId, tx.note, tx.recurrence)));
     final double budgetSum = budgets.fold(0.0, (sum, b) => sum + b.limitAmount + (b.id ?? 0));
     final double goalSum = goals.fold(0.0, (sum, g) => sum + g.currentAmount + (g.id ?? 0));
     final double debtSum = debts.fold(0.0, (sum, d) => sum + d.balance + (d.id ?? 0));
     final double accSum = accounts.fold(0.0, (sum, a) => sum + a.balance + (a.id ?? 0));
-    return '${selectedMonth}_${transactions.length}_${txSum.toStringAsFixed(2)}_${budgetSum.toStringAsFixed(2)}_${goalSum.toStringAsFixed(2)}_${debtSum.toStringAsFixed(2)}_${accSum.toStringAsFixed(2)}';
+    return '${selectedMonth}_${transactions.length}_${txFingerprint}_${budgetSum.toStringAsFixed(2)}_${goalSum.toStringAsFixed(2)}_${debtSum.toStringAsFixed(2)}_${accSum.toStringAsFixed(2)}';
   }
 
   Map<String, dynamic> toJson() => {

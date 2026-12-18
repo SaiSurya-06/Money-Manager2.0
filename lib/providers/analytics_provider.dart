@@ -645,7 +645,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       );
 
       final anomalyCount = aiAnomalies.length;
-      final transactionCount = transactions.length;
+      // Entries, not split parts, and no card payments or transfers (Audit v2 #58).
+      final transactionCount = LedgerRules.totalTransactions(transactions).length;
       final last6MonthsIncome = monthlyData.map((e) => e.income).toList();
       
       final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan");

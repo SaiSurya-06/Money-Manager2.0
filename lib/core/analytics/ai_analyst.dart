@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import '../../models/transaction.dart';
+import '../finance/ledger_rules.dart';
 import '../../models/savings_goal.dart';
 import '../../providers/analytics_provider.dart';
 import '../../models/diagnostic_profile.dart';
@@ -114,15 +115,22 @@ class AiAnalyst {
     final n = totalHistory.length;
     if (n >= 2) {
       predicted = FinancialEngine.forecastDoubleExponentialSmoothing(totalHistory);
-      final meanY = totalHistory.reduce((a, b) => a + b) / n;
-      double ssResiduals = 0.0;
-      double ssTotal = 0.0;
-      for (int i = 0; i < n; i++) {
-        ssResiduals += math.pow(totalHistory[i] - predicted, 2);
-        ssTotal += math.pow(totalHistory[i] - meanY, 2);
+      // Goodness of fit: how well the same model, run on the months before each month,
+      // predicted that month. At least two such months are needed, otherwise the
+      // confidence stays 'Low' (Audit v2 #95).
+      if (n >= 4) {
+        final actual = totalHistory.sublist(2);
+        final meanY = actual.reduce((a, b) => a + b) / actual.length;
+        double ssResiduals = 0.0;
+        double ssTotal = 0.0;
+        for (int i = 2; i < n; i++) {
+          final oneStep = FinancialEngine.forecastDoubleExponentialSmoothing(totalHistory.sublist(0, i));
+          ssResiduals += math.pow(totalHistory[i] - oneStep, 2);
+          ssTotal += math.pow(totalHistory[i] - meanY, 2);
+        }
+        rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : (ssResiduals == 0 ? 1.0 : 0.0);
+        confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
       }
-      rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : 1.0;
-      confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
 
       final previous = totalHistory.last;
       if (previous > 0) {
@@ -149,12 +157,15 @@ class AiAnalyst {
 
   /// 2. Contextual anomalies (z-score grouped by day of week)
   static List<AiAnomaly> detectAnomalies(
-    List<Transaction> allTransactions,
+    List<Transaction> ledgerRows,
     Map<int, String> categoryNames, [
     String currencyCode = 'USD',
     DateTime? from,
   ]) {
     final List<AiAnomaly> anomalies = [];
+    // Split parts stand in for their parent and card payments or transfers are not
+    // spending, so a card bill is never flagged as a spike (Audit v2 #58).
+    final allTransactions = LedgerRules.categoryTransactions(ledgerRows);
     final now = DateTime.now();
     // Live screens look at the last 30 days; a report passes its own month start (#64).
     final windowStart = from ?? now.subtract(const Duration(days: 30));
@@ -193,7 +204,8 @@ class AiAnalyst {
       final mean = contextMean[key];
       final stdDev = contextStdDev[key];
 
-      if (mean != null && stdDev != null && stdDev > 20) {
+      // A spread under a tenth of the usual amount is noise in any currency (#97).
+      if (mean != null && stdDev != null && stdDev > mean * 0.1) {
         final zScore = (tx.amount - mean) / stdDev;
         if (zScore > 2.0) {
           final catName = categoryNames[tx.categoryId] ?? 'Category';
@@ -260,19 +272,19 @@ class AiAnalyst {
       final days = (months * 30.43).round();
       final projectedDate = now.add(Duration(days: days));
 
-      String status = 'On Track';
+      // Without a target date there is nothing to be on track for (Audit v2 #95).
+      String status = goal.targetDate == null ? 'No target date' : 'On Track';
       if (goal.targetDate != null) {
         if (projectedDate.isAfter(goal.targetDate!)) {
           status = 'Lagging';
         }
       }
 
-      // Compute CDF Dynamic Probability
-      final targetDate = goal.targetDate ?? now.add(const Duration(days: 365));
-      final probability = FinancialEngine.calculateGoalProbability(
+      // Compute CDF Dynamic Probability; -1 means it cannot be worked out.
+      final probability = goal.targetDate == null ? -1.0 : FinancialEngine.calculateGoalProbability(
         targetAmount: goal.targetAmount,
         currentAmount: goal.currentAmount,
-        targetDate: targetDate,
+        targetDate: goal.targetDate!,
         monthlySavingsHistory: monthlySavingsHistory,
         currentMonthlySavingsRate: averageSavingsVelocity,
       );
@@ -294,13 +306,16 @@ class AiAnalyst {
 
   /// 4. Generate Personalized Recommendations from patterns
   static List<AiRecommendation> generateRecommendations(
-    List<Transaction> transactions,
+    List<Transaction> ledgerRows,
     Map<String, double> categoryForecasts,
     double? savingsRate,
     String currencyCode, {
     Map<String, double> lastMonthByCategory = const {},
   }) {
     final List<AiRecommendation> recs = [];
+    // Same rows as the category figures: split parts once, no card payments or transfers (Audit v2 #58).
+    final transactions = LedgerRules.categoryTransactions(ledgerRows);
+    final totalSpend = transactions.where((t) => t.type == 'expense').fold(0.0, (sum, t) => sum + t.amount);
 
     // Analyze high spending patterns on weekends
     double weekendFoodSpend = 0.0;
@@ -323,7 +338,8 @@ class AiAnalyst {
     final weekendAvg = weekendDays > 0 ? weekendFoodSpend / weekendDays : 0.0;
     final weekdayAvg = weekdayDays > 0 ? weekdayFoodSpend / weekdayDays : 0.0;
 
-    if (weekendAvg > weekdayAvg * 1.5 && weekendAvg > 30) {
+    // Food must be a real part of spending (5%+), not a fixed amount that only suits one currency (#97).
+    if (weekdayAvg > 0 && weekendAvg > weekdayAvg * 1.5 && weekendFoodSpend + weekdayFoodSpend >= totalSpend * 0.05) {
       final formattedWeekend = CurrencyFormatter.format(weekendAvg, currencyCode);
       final formattedWeekday = CurrencyFormatter.format(weekdayAvg, currencyCode);
       recs.add(AiRecommendation(

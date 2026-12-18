@@ -31,6 +31,19 @@ class HealthCalculator implements Capability<BudgetHealth> {
     final double monthlyIncome = incomeAnalysis?.totalIncome ?? 0.0;
     final double monthlyExpense = expenseAnalysis?.totalExpense ?? 0.0;
 
+    // Nothing recorded this month: there is nothing to score (Audit v2 #96).
+    if (monthlyIncome <= 0 && monthlyExpense <= 0) {
+      return const BudgetHealth(
+        score: 0.0,
+        rating: 'Not enough data',
+        positiveFactors: [],
+        warningFactors: [],
+        confidence: 0.0,
+        reason: 'No income or spending is recorded for this month, so there is no score yet.',
+        dataUsed: 'Transactions this month: 0',
+      );
+    }
+
     // 1. Savings Rate Score (30%)
     double savingsRateScore = 0.0;
     double savingsRate = 0.0;

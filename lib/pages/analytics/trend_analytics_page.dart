@@ -7,7 +7,6 @@ import '../../models/budget.dart';
 import '../../core/finance/ledger_rules.dart';
 import '../../widgets/common/analytics_load_guard.dart';
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -21,7 +20,6 @@ import '../../providers/budgets_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../models/category.dart';
 import '../../models/transaction.dart';
-import '../../models/savings_goal.dart';
 import '../../widgets/common/premium_background.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -292,12 +290,6 @@ class TrendAnalyticsPage extends ConsumerStatefulWidget {
 class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
   int _activeTab = 0; // 0: Overview, 1: Charts, 2: Budgets & Deltas, 3: Projections, 4: Merchants & Tags, 5: Monthly Reports, 6: Trends
   final GlobalKey _repaintKey = GlobalKey();
-  DateTimeRange? _selectedRange;
-
-  // Monte Carlo Cache
-  Map<int, double>? _cachedMonteCarlo;
-  int _lastTxsLength = 0;
-  int _lastGoalsLength = 0;
 
   Future<void> _shareTabAsImage() async {
     try {
@@ -328,7 +320,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime(2030),
-      initialDateRange: _selectedRange ?? DateTimeRange(
+      initialDateRange: ref.read(analyticsDateRangeProvider) ?? DateTimeRange(
         start: DateTime.now().subtract(const Duration(days: 30)),
         end: DateTime.now(),
       ),
@@ -346,9 +338,6 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
       },
     );
     if (picked != null) {
-      setState(() {
-        _selectedRange = picked;
-      });
       ref.read(analyticsDateRangeProvider.notifier).state = picked;
     }
   }
@@ -358,12 +347,16 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
     final analyticsState = ref.watch(analyticsProvider);
     final transactionsState = ref.watch(transactionsProvider);
     final goalsState = ref.watch(savingsGoalsProvider);
+    // The chip shows the filter that is applied: both read the same provider (Audit v2 #63).
+    final selectedRange = ref.watch(analyticsDateRangeProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final bool isLoading = analyticsState.isLoading || 
-                           transactionsState.isLoading || 
-                           goalsState.isLoading;
+    // The spinner is for the first load only; a reload after an edit keeps the screen,
+    // its scroll position and inputs, and the figures update in place (Audit v2 #34).
+    final bool isLoading = (analyticsState.isLoading && !analyticsState.hasData) ||
+                           (transactionsState.isLoading && transactionsState.transactions.isEmpty) ||
+                           (goalsState.isLoading && goalsState.goals.isEmpty);
 
     if (isLoading) {
       return Scaffold(
@@ -372,43 +365,6 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
           child: CircularProgressIndicator(color: AppColors.expense),
         ),
       );
-    }
-
-    final transactions = transactionsState.transactions;
-    final goals = goalsState.goals;
-
-    final now = DateTime.now();
-    final currentYear = now.year;
-    final currentMonth = now.month;
-
-    // Filter transactions for this month
-    final thisMonthTxs = transactions.where((tx) =>
-        tx.date.year == currentYear && tx.date.month == currentMonth).toList();
-
-    double monthlyIncome = 0.0;
-    double monthlyExpense = 0.0;
-    for (var tx in LedgerRules.totalTransactions(thisMonthTxs)) {
-      if (tx.type == 'income') {
-        monthlyIncome += tx.amount;
-      } else if (tx.type == 'expense') {
-        monthlyExpense += tx.amount;
-      }
-    }
-
-
-
-    final mData = analyticsState.monthlyData;
-
-
-
-    // 4. Cached Monte Carlo simulation to avoid lag on sliders/tab switches
-    final thisMonthSavings = monthlyIncome - monthlyExpense;
-    if (_cachedMonteCarlo == null || 
-        transactions.length != _lastTxsLength || 
-        goals.length != _lastGoalsLength) {
-      _cachedMonteCarlo = _calculateMonteCarlo(goals, mData, thisMonthSavings);
-      _lastTxsLength = transactions.length;
-      _lastGoalsLength = goals.length;
     }
 
     return Scaffold(
@@ -444,24 +400,21 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                    children: [
                      FilterChip(
-                       avatar: Icon(Icons.date_range, size: 16, color: _selectedRange != null ? Colors.white : Colors.grey),
+                       avatar: Icon(Icons.date_range, size: 16, color: selectedRange != null ? Colors.white : Colors.grey),
                        label: Text(
-                         _selectedRange == null 
+                         selectedRange == null 
                              ? "Filter by Date Range" 
-                             : "${DateFormat('MMM dd, yyyy').format(_selectedRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedRange!.end)}",
+                             : "${DateFormat('MMM dd, yyyy').format(selectedRange.start)} - ${DateFormat('MMM dd, yyyy').format(selectedRange.end)}",
                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                        ),
                        onSelected: (_) => _selectCustomDateRange(),
-                       selected: _selectedRange != null,
+                       selected: selectedRange != null,
                        selectedColor: AppColors.expense,
                      ),
-                     if (_selectedRange != null)
+                     if (selectedRange != null)
                        IconButton(
                          icon: const Icon(Icons.clear, size: 18),
                          onPressed: () {
-                           setState(() {
-                             _selectedRange = null;
-                           });
                            ref.read(analyticsDateRangeProvider.notifier).state = null;
                          },
                          tooltip: 'Reset Filter',
@@ -564,50 +517,5 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
         ),
       ),
     );
-  }
-
-  Map<int, double> _calculateMonteCarlo(List<SavingsGoal> goals, List<MonthlyComparison> mData, double thisMonthSavings) {
-    final Map<int, double> results = {};
-    final random = math.Random();
-    
-    List<double> savingsDist = mData.map((d) => d.income - d.expense).toList();
-    if (savingsDist.isEmpty) {
-      savingsDist.add(thisMonthSavings);
-    }
-    if (savingsDist.every((s) => s <= 0)) {
-      savingsDist = [thisMonthSavings, thisMonthSavings * 0.8, thisMonthSavings * 1.2];
-    }
-
-    final now = DateTime.now();
-
-    for (var goal in goals) {
-      if (goal.id == null) continue;
-      final remaining = goal.targetAmount - goal.currentAmount;
-      if (remaining <= 0) {
-        results[goal.id!] = 1.0;
-        continue;
-      }
-
-      int targetMonths = 12;
-      if (goal.targetDate != null) {
-        targetMonths = ((goal.targetDate!.year - now.year) * 12) + (goal.targetDate!.month - now.month);
-        if (targetMonths <= 0) targetMonths = 1;
-      }
-
-      int successes = 0;
-      for (int trial = 0; trial < 1000; trial++) {
-        double current = goal.currentAmount;
-        for (int m = 0; m < targetMonths; m++) {
-          double sample = savingsDist[random.nextInt(savingsDist.length)];
-          sample *= (0.9 + random.nextDouble() * 0.2);
-          current += sample;
-        }
-        if (current >= goal.targetAmount) {
-          successes++;
-        }
-      }
-      results[goal.id!] = successes / 1000.0;
-    }
-    return results;
   }
 }

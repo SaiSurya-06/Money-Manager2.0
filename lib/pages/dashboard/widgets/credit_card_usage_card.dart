@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/finance/period_totals.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../widgets/common/animated_counter.dart';
@@ -41,14 +42,9 @@ class CreditCardUsageCard extends ConsumerWidget {
     final creditCardIds = creditCardAccounts.map((a) => a.id).whereType<int>().toSet();
     final now = DateTime.now();
 
-    // One pass over the ledger: this month's card spend and all spend, for the ratio.
-    var ccSpendThisMonth = 0.0;
-    var totalMonthlyExpenses = 0.0;
-    for (final tx in transactions) {
-      if (tx.type != 'expense' || tx.date.year != now.year || tx.date.month != now.month) continue;
-      totalMonthlyExpenses += tx.amount;
-      if (creditCardIds.contains(tx.accountId)) ccSpendThisMonth += tx.amount;
-    }
+    // Same rows as the dashboard: splits once, card payments and transfers left out (Audit v2 #36).
+    final ccSpendThisMonth = PeriodTotals.ofMonth(transactions, now, accountIds: creditCardIds).expenseMinor / 100;
+    final totalMonthlyExpenses = PeriodTotals.ofMonth(transactions, now).expenseMinor / 100;
 
     final pctOfExpenses = totalMonthlyExpenses > 0 ? (ccSpendThisMonth / totalMonthlyExpenses) * 100.0 : 0.0;
 

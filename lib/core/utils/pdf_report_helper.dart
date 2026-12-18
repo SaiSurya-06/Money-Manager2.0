@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:csv/csv.dart';
 import '../../models/transaction.dart';
+import '../finance/ledger_rules.dart';
 import '../../models/budget.dart';
 import '../../models/category.dart';
 import 'currency_formatter.dart';
@@ -44,22 +45,15 @@ class PdfReportHelper {
         break;
     }
 
-    // Calculate totals
-    double totalIncome = 0.0;
-    double totalExpense = 0.0;
-    final Map<String, double> categorySpends = {};
-
-    for (var tx in transactions) {
-      if (tx.type == 'income') {
-        totalIncome += tx.amount;
-      } else if (tx.type == 'expense') {
-        totalExpense += tx.amount;
-        final catName = categoryNames[tx.categoryId] ?? 'Other';
-        categorySpends[catName] = (categorySpends[catName] ?? 0.0) + tx.amount;
-      }
-    }
-
-    final double savings = totalIncome - totalExpense;
+    // Totals and categories follow the shared ledger rules here, so every caller
+    // gets the figures the screen shows (Audit v2 #7).
+    final figures = summarize(transactions, categoryNames);
+    final double totalIncome = figures.incomeMinor / 100;
+    final double totalExpense = figures.expenseMinor / 100;
+    final Map<String, double> categorySpends = {
+      for (final e in figures.categoryMinor.entries) e.key: e.value / 100,
+    };
+    final double savings = (figures.incomeMinor - figures.expenseMinor) / 100;
 
     pdf.addPage(
       pw.MultiPage(
@@ -210,11 +204,15 @@ class PdfReportHelper {
                   ],
                 ),
                 // Data Rows
-                ...transactions.map((tx) {
+                ...figures.rows.map((tx) {
                   final catName = categoryNames[tx.categoryId] ?? 'Other';
                   final accName = accountNames[tx.accountId] ?? 'Account';
-                  final sign = tx.type == 'income' ? '+' : '-';
-                  final color = tx.type == 'income' ? PdfColors.green900 : PdfColors.red900;
+                  // Transfers and card payments move money between accounts; they are not income or spending.
+                  final internal = LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note);
+                  final sign = internal ? '' : (tx.type == 'income' ? '+' : '-');
+                  final color = internal
+                      ? PdfColors.grey700
+                      : (tx.type == 'income' ? PdfColors.green900 : PdfColors.red900);
 
                   return pw.TableRow(
                     children: [
@@ -262,6 +260,35 @@ class PdfReportHelper {
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/pdf')],
       subject: 'Financial Summary Report ($dateRangeStr)',
+    );
+  }
+
+  /// Figures the Financial Summary prints, in paise. Rows may include split
+  /// parts and internal moves; income and spending count top-level, non-internal
+  /// rows once, and categories use split parts in place of their parent.
+  static ({int incomeMinor, int expenseMinor, Map<String, int> categoryMinor, List<Transaction> rows}) summarize(
+    List<Transaction> transactions,
+    Map<int, String> categoryNames,
+  ) {
+    var income = 0, expense = 0;
+    for (final tx in LedgerRules.totalTransactions(transactions)) {
+      if (tx.type == 'income') {
+        income += tx.amountMinorUnits;
+      } else if (tx.type == 'expense') {
+        expense += tx.amountMinorUnits;
+      }
+    }
+    final categories = <String, int>{};
+    for (final tx in LedgerRules.categoryTransactions(transactions)) {
+      if (tx.type != 'expense') continue;
+      final name = categoryNames[tx.categoryId] ?? 'Other';
+      categories[name] = (categories[name] ?? 0) + tx.amountMinorUnits;
+    }
+    return (
+      incomeMinor: income,
+      expenseMinor: expense,
+      categoryMinor: categories,
+      rows: [for (final tx in transactions) if (tx.parentId == null) tx],
     );
   }
 

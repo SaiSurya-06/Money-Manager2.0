@@ -85,32 +85,29 @@ class ExpenseAnalyzer implements Capability<ExpenseAnalysis> {
     final snapshot = context.snapshot;
     final currentMonth = snapshot.selectedMonth;
 
-    final expenseTx = snapshot.transactions.where((tx) {
-      final txMonth = tx.date.toIso8601String().substring(0, 7);
-      // Filter out split parents to avoid double-counting, and select non-income txs
-      return tx.type != 'income' && txMonth == currentMonth && tx.parentId == null;
-    }).toList();
+    bool inMonth(Transaction tx) => tx.date.toIso8601String().substring(0, 7) == currentMonth;
+    // Shared ledger rules (Audit v2 #54): the total counts each entry once and leaves out
+    // transfers and card payments; flow groups and categories use split parts, not the parent.
+    final expenseTx = LedgerRules.totalTransactions(snapshot.transactions)
+        .where((tx) => tx.type == 'expense' && inMonth(tx))
+        .toList();
+    final categoryTx = LedgerRules.categoryTransactions(snapshot.transactions)
+        .where((tx) => tx.type == 'expense' && inMonth(tx));
 
-    double totalExpense = 0.0;
-    final Map<String, double> spendByFlowGroup = {
-      'Essentials': 0.0,
-      'Lifestyle': 0.0,
-      'Savings': 0.0,
-      'Investments': 0.0,
-      'Debt': 0.0,
-      'Taxes': 0.0,
-      'Transfers': 0.0,
-      'Others': 0.0,
+    final Map<String, int> flowMinor = {
+      'Essentials': 0,
+      'Lifestyle': 0,
+      'Savings': 0,
+      'Investments': 0,
+      'Debt': 0,
+      'Taxes': 0,
+      'Transfers': 0,
+      'Others': 0,
     };
-    final Map<String, double> spendByCategory = {};
+    final Map<String, int> categoryMinor = {};
+    final totalMinor = expenseTx.fold<int>(0, (sum, tx) => sum + tx.amountMinorUnits);
 
-    for (var tx in expenseTx) {
-      final amount = tx.amount;
-      // Transfers and card payments move money between accounts; they are not spending.
-      if (!LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note)) {
-        totalExpense += amount;
-      }
-
+    for (var tx in categoryTx) {
       final cat = snapshot.categories.firstWhere(
         (c) => c.id == tx.categoryId,
         orElse: () => Category(
@@ -124,15 +121,15 @@ class ExpenseAnalyzer implements Capability<ExpenseAnalysis> {
       );
 
       final flowGroup = classifyCategoryToFlowGroup(cat.name, tx.type);
-      spendByFlowGroup[flowGroup] = (spendByFlowGroup[flowGroup] ?? 0.0) + amount;
-      spendByCategory[cat.name] = (spendByCategory[cat.name] ?? 0.0) + amount;
+      flowMinor[flowGroup] = (flowMinor[flowGroup] ?? 0) + tx.amountMinorUnits;
+      categoryMinor[cat.name] = (categoryMinor[cat.name] ?? 0) + tx.amountMinorUnits;
     }
 
     return ExpenseAnalysis(
-      totalExpense: totalExpense,
+      totalExpense: totalMinor / 100,
       expenseTransactions: expenseTx,
-      spendByFlowGroup: spendByFlowGroup,
-      spendByCategory: spendByCategory,
+      spendByFlowGroup: {for (final e in flowMinor.entries) e.key: e.value / 100},
+      spendByCategory: {for (final e in categoryMinor.entries) e.key: e.value / 100},
     );
   }
 }

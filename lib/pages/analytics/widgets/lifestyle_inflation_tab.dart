@@ -9,8 +9,25 @@ import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../models/category.dart';
+import '../../../models/transaction.dart';
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
+
+/// Spending of one category in [year]'s [month] (or in all of [year] with [wholeYear]), counting
+/// only dates up to [now]'s day of the month (or year to date), so a part period is compared with
+/// the same stretch of an earlier one (Audit v2 #69).
+@visibleForTesting
+double lifestyleSpendIn(Iterable<Transaction> transactions, int? categoryId, DateTime now, int year, int month,
+    {required bool wholeYear}) {
+  return transactions.where((tx) =>
+      tx.type == 'expense' &&
+      tx.categoryId == categoryId &&
+      tx.date.year == year &&
+      (wholeYear
+          ? (tx.date.month < now.month || (tx.date.month == now.month && tx.date.day <= now.day))
+          : tx.date.month == month && tx.date.day <= now.day)
+  ).fold(0.0, (sum, tx) => sum + tx.amount);
+}
 
 class LifestyleInflationTab extends ConsumerStatefulWidget {
   const LifestyleInflationTab({super.key});
@@ -70,56 +87,31 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
       double currentSpend = 0.0;
       double baselineSpend = 0.0;
 
+      // Both sides cover the same stretch of the period: the days elapsed so far, so
+      // a part-month is never set against a full month (Audit v2 #69).
+      double spendIn(int year, int month, {required bool wholeYear}) =>
+          lifestyleSpendIn(transactions, cat.id, now, year, month, wholeYear: wholeYear);
+
       if (_timeframe == InflationTimeframe.monthly) {
-        // Current Month: this month's expense
-        currentSpend = transactions.where((tx) =>
-            tx.type == 'expense' &&
-            tx.categoryId == cat.id &&
-            tx.date.year == now.year &&
-            tx.date.month == now.month
-        ).fold(0.0, (sum, tx) => sum + tx.amount);
+        currentSpend = spendIn(now.year, now.month, wholeYear: false);
 
         if (_monthlyBaseline == MonthlyBaseline.previousMonth) {
           final prevMonthDate = DateTime(now.year, now.month - 1, 1);
-          baselineSpend = transactions.where((tx) =>
-              tx.type == 'expense' &&
-              tx.categoryId == cat.id &&
-              tx.date.year == prevMonthDate.year &&
-              tx.date.month == prevMonthDate.month
-          ).fold(0.0, (sum, tx) => sum + tx.amount);
+          baselineSpend = spendIn(prevMonthDate.year, prevMonthDate.month, wholeYear: false);
         } else if (_monthlyBaseline == MonthlyBaseline.sameMonthLastYear) {
-          baselineSpend = transactions.where((tx) =>
-              tx.type == 'expense' &&
-              tx.categoryId == cat.id &&
-              tx.date.year == now.year - 1 &&
-              tx.date.month == now.month
-          ).fold(0.0, (sum, tx) => sum + tx.amount);
+          baselineSpend = spendIn(now.year - 1, now.month, wholeYear: false);
         } else if (_monthlyBaseline == MonthlyBaseline.threeMonthAverage) {
           double sum3m = 0.0;
           for (int i = 1; i <= 3; i++) {
             final pastDate = DateTime(now.year, now.month - i, 1);
-            sum3m += transactions.where((tx) =>
-                tx.type == 'expense' &&
-                tx.categoryId == cat.id &&
-                tx.date.year == pastDate.year &&
-                tx.date.month == pastDate.month
-            ).fold(0.0, (sum, tx) => sum + tx.amount);
+            sum3m += spendIn(pastDate.year, pastDate.month, wholeYear: false);
           }
           baselineSpend = sum3m / 3.0;
         }
       } else {
-        // Yearly View: Current Year vs Previous Year
-        currentSpend = transactions.where((tx) =>
-            tx.type == 'expense' &&
-            tx.categoryId == cat.id &&
-            tx.date.year == now.year
-        ).fold(0.0, (sum, tx) => sum + tx.amount);
-
-        baselineSpend = transactions.where((tx) =>
-            tx.type == 'expense' &&
-            tx.categoryId == cat.id &&
-            tx.date.year == now.year - 1
-        ).fold(0.0, (sum, tx) => sum + tx.amount);
+        // Yearly view: year to date against the same dates of the previous year.
+        currentSpend = spendIn(now.year, 0, wholeYear: true);
+        baselineSpend = spendIn(now.year - 1, 0, wholeYear: true);
       }
 
       final dollarChange = currentSpend - baselineSpend;
@@ -377,7 +369,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        overallInflationRate > 0 ? 'Creep detected' : 'Spending reduced',
+                        overallInflationRate > 0 ? 'Creep detected' : 'Spending lower so far',
                         style: const TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                     ],
@@ -808,7 +800,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
             ),
           const SizedBox(height: 24),
 
-          // AI Lifestyle Creep Recommendations Card
+          // Lifestyle creep notes (fixed wording chosen by the percentage)
           GlassmorphismCard(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -819,7 +811,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                     Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
                     SizedBox(width: 8),
                     Text(
-                      'AI Lifestyle Creep Insights',
+                      'Lifestyle Creep Notes',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                   ],
