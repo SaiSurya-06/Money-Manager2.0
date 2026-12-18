@@ -2,11 +2,11 @@
 
 ## Build 96 native upgrade acceptance
 
-Build 96 CI passed 164 Flutter tests and three Apps Script tests. Separately, the owner reported 8/8 native Android upgrade checks passed from Build 63 to Build 96. These checks verified restart and data persistence. Final production-signed regression UAT awaits owner acceptance. [Build 96 sign-off](BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
+Build 96 CI passed 164 Flutter tests and three Apps Script tests. Separately, the owner reported 8/8 native Android upgrade checks passed from Build 63 to Build 96. These checks verified restart and data persistence. Final production-signed regression UAT awaits owner acceptance. [Build 96 sign-off](../uat/BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
 
 ## Build 92 final acceptance
 
-The owner reported 15/15 application regression checks passed in manual Build 92 Android UAT, including sharing in both directions and privacy, backup/export/restore, and removal of App Updates. Build 92 CI passed 164 Flutter tests and three Apps Script tests. The standalone error-screen golden mismatch is a separate, reproducible baseline discrepancy. [Final sign-off](BUILD_92_UAT_SIGN_OFF.md) · [Golden investigation](GOLDEN_TEST_INVESTIGATION.md)
+The owner reported 15/15 application regression checks passed in manual Build 92 Android UAT, including sharing in both directions and privacy, backup/export/restore, and removal of App Updates. Build 92 CI passed 164 Flutter tests and three Apps Script tests. The standalone error-screen golden mismatch is a separate, reproducible baseline discrepancy. [Final sign-off](../uat/BUILD_92_UAT_SIGN_OFF.md) · [Golden investigation](GOLDEN_TEST_INVESTIGATION.md)
 
 Host checks ran with Flutter 3.27.4 and Linux SQLite through sqflite FFI. The baseline was main at `032b424`. The candidate application revision was `065bc42`. See the automation summary below for suite outcomes. The Android cases require an isolated installation and synthetic data. For blocked cases, no device or Android build was tested and the actual result is unobserved.
 
@@ -86,7 +86,7 @@ Host checks use Flutter 3.27.4 and SQLite FFI on Linux. Android device and API f
 | UX-02 | Open the available-spending explanation in dark mode and light mode at 320 px / 2× text. | Minimum 48 px target and text readable without layout errors. | Pass on host. Android accessibility and TalkBack are blocked. |
 | PERF-01 | Profile APK with a representative Android device and 0–10,000 rows. | Compare frame timing, CPU, RAM and navigation to Build 80. | Blocked. No attached test device. |
 
-The repository workflow runs the full suite, including the authentication, ledger, partner sharing and budgeting regression tests. The debug and isolated profile artifacts use synthetic or isolated installations for UAT. [Follow-up commits](../../compare/927ac7f...fix/production-stabilization)
+The repository workflow runs the full suite, including the authentication, ledger, partner sharing and budgeting regression tests. The debug and isolated profile artifacts use synthetic or isolated installations for UAT. Follow-up commits
 
 ## Build 83 follow-up
 

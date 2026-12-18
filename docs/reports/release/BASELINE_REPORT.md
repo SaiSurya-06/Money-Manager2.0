@@ -103,7 +103,7 @@ The database schema currently operates at **Version 12** (`AppDatabase._initDB` 
 
 ## 5. Google Sheets Development Audit
 - **Spreadsheet Created**: `Money Manager — Development & Release Audit Log`
-- **Spreadsheet ID**: `1wWmdowakQXlznb3O-vODKsY8wMoNjEX-wWLYAu2bhlw`
+- **Spreadsheet ID**: `removed`
 - **Worksheets Verified**:
   1. `MASTER CHANGE LOG`
   2. `PROMPT HISTORY`

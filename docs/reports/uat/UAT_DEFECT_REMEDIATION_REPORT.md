@@ -17,7 +17,7 @@ The screenshots contain no package version, signing fingerprint, Git SHA, device
 - **BUG-004-B — Fixed — Awaiting Verification.** The previous card displayed an analytics estimate based on money left, essentials and remaining days. The replacement reads today's remaining allowance from the same calculation as the calendar. For the UAT December 1 fixture, an ₹11,000 budget and zero spending gives ₹354.84 available that day.
 - **Signing — Blocked.** Existing production signing incompatibility remains a separate issue.
 
-See the [verification matrix](REGRESSION_TEST_REPORT.md), [export report](DATABASE_EXPORT_RESTORE_REPORT.md) and [month rules](MONTHLY_BUDGET_BUSINESS_RULES.md).
+See the [verification matrix](../testing/REGRESSION_TEST_REPORT.md), [export report](../migration/DATABASE_EXPORT_RESTORE_REPORT.md) and [month rules](../../business-rules/MONTHLY_BUDGET_BUSINESS_RULES.md).
 
 ## Build 80 release-owner feedback
 
@@ -30,7 +30,7 @@ The release owner reported that the prior functional fixes worked on MoneyManage
 
 ## Production stabilization follow-up
 
-The owner manually verified profile build 83, commit `295dd70`, and reported all other tested workflows working. BUG-003 was reopened after a guest failed initial sync and the host reported corrupt or incomplete data. BUG-005 remains blocked on real compatible signing and update UAT. See [partner investigation](PARTNER_SYNC_ROOT_CAUSE_ANALYSIS.md) and [release readiness](RELEASE_READINESS_REPORT.md).
+The owner manually verified profile build 83, commit `295dd70`, and reported all other tested workflows working. BUG-003 was reopened after a guest failed initial sync and the host reported corrupt or incomplete data. BUG-005 remains blocked on real compatible signing and update UAT. See [partner investigation](../incident/PARTNER_SYNC_ROOT_CAUSE_ANALYSIS.md) and release readiness.
 
 ## Build 86 follow-up
 

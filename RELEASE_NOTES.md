@@ -21,7 +21,7 @@
 
 Build 96 was verified by the owner as an Android in-place upgrade from published Build 63. Login, balances, transaction history and net worth were preserved after upgrade and restart. Install the official APK using Android’s installer. Keep an independent backup of your financial records before updating.
 
-Installations using the retired signing certificate need a separately verified backup-and-restore migration. Keep the original installation and its data while verifying that migration. [Compatibility and legacy migration guide](ANDROID_UPGRADE_COMPATIBILITY_REPORT.md)
+Installations using the retired signing certificate need a separately verified backup-and-restore migration. Keep the original installation and its data while verifying that migration. [Compatibility and legacy migration guide](docs/reports/release/ANDROID_UPGRADE_COMPATIBILITY_REPORT.md)
 
 ---
 

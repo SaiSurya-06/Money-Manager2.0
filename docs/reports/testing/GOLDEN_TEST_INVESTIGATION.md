@@ -15,4 +15,4 @@ Both PNGs are 540 × 960. The differing pixels stay within x=70–469 and y=474�
 
 No widget, tolerance, reference or CI condition changed. Keep the investigation open for a separate owner-reviewed visual baseline decision. Review both captures and agree on a reference environment before regenerating any expected image. This issue does not change functional acceptance.
 
-[Expected reference](docs/release-audit/error-screen-reference.png) · [Repeated host render](docs/release-audit/error-screen-host.png) · [Isolated differences](docs/release-audit/error-screen-diff.png) · [Tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/13)
+[Expected reference](../../release-audit/error-screen-reference.png) · [Repeated host render](../../release-audit/error-screen-host.png) · [Isolated differences](../../release-audit/error-screen-diff.png) · [Tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/13)

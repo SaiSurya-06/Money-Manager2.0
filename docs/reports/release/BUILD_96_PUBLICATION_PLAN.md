@@ -31,7 +31,7 @@ actual=$(awk -F ': ' '/certificate SHA-256 digest:/ {print tolower($2)}' <<< "$r
 [[ "$actual" == 'be036266d1f5fec18450e0bf3d45ae31bdb87c9ef9581e4b742933718788feea' ]]
 ```
 
-The independent pinned hash is required in addition to the sidecar check. Verify that code 96 is above the last released compatible code. At audit time that is 63. Also confirm no newer production APK has been distributed through another channel. [Accepted identity](BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
+The independent pinned hash is required in addition to the sidecar check. Verify that code 96 is above the last released compatible code. At audit time that is 63. Also confirm no newer production APK has been distributed through another channel. [Accepted identity](../uat/BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
 
 ## Security review and owner approval points
 

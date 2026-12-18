@@ -56,4 +56,4 @@ Every row is owner-executed Android UAT.
 
 The sign-off closes functional UAT. Integration, production signer verification, native in-place upgrade testing, production-signed APK UAT and publication are separate approval gates. The reported scrolling result is a qualitative Android observation.
 
-[Build 92 CI](https://github.com/SaiSurya-06/MoneyManager-App/actions/runs/46724077943) · [Acceptance tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/14) · [Release checklist](RELEASE_READINESS_REPORT.md)
+[Build 92 CI](https://github.com/SaiSurya-06/MoneyManager-App/actions/runs/46724077943) · [Acceptance tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/14) · Release checklist

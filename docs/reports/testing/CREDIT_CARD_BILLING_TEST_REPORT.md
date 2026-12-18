@@ -2,7 +2,7 @@
 
 ## Build 92 final acceptance
 
-Owner-executed Android UAT accepted Build 92 and passed all 11 consolidated credit-card scenarios. Build 92 CI passed 164 Flutter and three Apps Script tests. The production-signed and in-place upgrade acceptance remain separate. [Final UAT sign-off](BUILD_92_UAT_SIGN_OFF.md)
+Owner-executed Android UAT accepted Build 92 and passed all 11 consolidated credit-card scenarios. Build 92 CI passed 164 Flutter and three Apps Script tests. The production-signed and in-place upgrade acceptance remain separate. [Final UAT sign-off](../uat/BUILD_92_UAT_SIGN_OFF.md)
 
 The accepted Build 88 baseline at `5b70bddbfd151b3fc35567ea59d385c48fbf7edc` passed locked dependency validation, fatal-info analysis and all 127 Flutter tests.
 
@@ -29,7 +29,7 @@ Amounts are in INR. Recorded purchases and transfers use the existing transactio
 
 All assertions use exact minor units. At close, the fixture compares all original ledger account columns and confirms no transaction was added.
 
-[Dark host screenshot](docs/credit-card/detail-dark.png) · [Light host screenshot at 2× text](docs/credit-card/detail-light-large-text.png)
+[Dark host screenshot](../../credit-card/detail-dark.png) · [Light host screenshot at 2× text](../../credit-card/detail-light-large-text.png)
 
 Production publication, device billing UAT, TalkBack, launch and frame profiling, live Google Drive, live two-device partner regression and native upgrade acceptance remain pending.
 

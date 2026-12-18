@@ -2,7 +2,7 @@
 
 ## Build 96 native upgrade acceptance
 
-The owner completed Build 63 → production-signed Build 96 Android upgrade UAT, with eight passes, no uninstall or data clearing, and zero-paise net worth difference. Both APKs use the same independently verified production signer and valid v2 signatures. BUG-005 is closed for this tested pair and signer. Retired-signer migration and broader historical device compatibility remain separate. The sections below record the prior investigation. [Build 96 sign-off](BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
+The owner completed Build 63 → production-signed Build 96 Android upgrade UAT, with eight passes, no uninstall or data clearing, and zero-paise net worth difference. Both APKs use the same independently verified production signer and valid v2 signatures. BUG-005 is closed for this tested pair and signer. Retired-signer migration and broader historical device compatibility remain separate. The sections below record the prior investigation. [Build 96 sign-off](../uat/BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
 
 The published artifacts were inspected with Android build-tools 34.0.0 using `aapt dump badging` and `apksigner verify --verbose --print-certs`. Build 63 also matched the published APK checksum.
 
@@ -47,7 +47,7 @@ Use both successive Profile APKs of the same approved signer, then authorized pr
 
 ## Build 92 release audit
 
-Verified all 30 currently attached production APK assets across 28 GitHub releases. All use `com.example.money_manager` and verify with APK v2. The checked artifacts have no verified v3 or v3.1 signing lineage. The latest public release remains Build 63. [Per-APK inventory and SHA-256 checksums](docs/release-audit/production-apk-inventory.tsv)
+Verified all 30 currently attached production APK assets across 28 GitHub releases. All use `com.example.money_manager` and verify with APK v2. The checked artifacts have no verified v3 or v3.1 signing lineage. The latest public release remains Build 63. [Per-APK inventory and SHA-256 checksums](../../release-audit/production-apk-inventory.tsv)
 
 | Published installs | Verified Android code | Certificate |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 ## Current SQLite export
 
-In Settings, select **SQLite Database (.db)**, then **Save File**, **Share File** or **Google Drive**. The app validates a consistent snapshot before it is handed to your selected destination. Save File uses the Android system picker. The exported database is unencrypted. Keep it in private storage and confirm it can be restored before an Android signing migration. See the [export and restore report](DATABASE_EXPORT_RESTORE_REPORT.md).
+In Settings, select **SQLite Database (.db)**, then **Save File**, **Share File** or **Google Drive**. The app validates a consistent snapshot before it is handed to your selected destination. Save File uses the Android system picker. The exported database is unencrypted. Keep it in private storage and confirm it can be restored before an Android signing migration. See the [export and restore report](../reports/migration/DATABASE_EXPORT_RESTORE_REPORT.md).
 
 
 ## 1. Executive Summary & Root Cause Analysis

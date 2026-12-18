@@ -1,6 +1,6 @@
-# Money Manager - Offline Financial Android App
+# Money Manager - Offline-First Financial Android App
 
-A fully featured, offline-first personal finance management application built using Flutter. All database transactions, local biometrics, daily reminders, and real-time budget alerts run locally on the device — no backend or internet connection required.
+A fully featured, offline-first personal finance management application built using Flutter. Your data is stored in a local SQLite database on the device, and the app works without an internet connection. Google Drive backup and partner sync are optional features that use the network only when you turn them on. There is no analytics or advertising. See [PRIVACY.md](PRIVACY.md). Android is the only supported platform.
 
 ---
 
@@ -20,7 +20,7 @@ A fully featured, offline-first personal finance management application built us
 ## Core Feature Overview
 
 ### 1. Authentication & Security
-- **PIN Setup & Login:** First launch prompts for name, currency, and a secure 4-digit PIN (hashed with SHA-256 and stored locally).
+- **PIN Setup & Login:** First launch prompts for name, currency, and a 4-digit PIN. The PIN is stored only as a salted PBKDF2-HMAC-SHA256 hash, with the salt kept in Android secure storage. Five wrong attempts lock the profile for 30 minutes.
 - **Biometrics:** Enable biometric unlocking from settings. Uses `local_auth` to authenticate biometrically when launching the application.
 - **Protected Routes:** Automatic checks redirect unauthenticated sessions to `/login` and unconfigured sessions to `/pin-setup`.
 
@@ -47,6 +47,7 @@ A fully featured, offline-first personal finance management application built us
 - **Calendar View:** Highlights dates with recorded transactions and pops up daily transaction summaries.
 
 ### 6. Portable Partner Sharing
+- **Partner sync (optional):** Encrypted snapshots are exchanged through a Google Apps Script web app that you deploy yourself (see `assets/gas_sync_template.js`). The partner's snapshot is read-only. Sync runs when you tap Sync.
 - **Offline Code Exporter:** Compiles public transactions from shared accounts, filters out private flags, compresses the JSON payload using Gzip, and encodes it into a copy-pasteable Base64Url string or visual QR code.
 - **Offline Code Importer:** Decodes the Gzip string, validates, and stores a read-only partner snapshot database record.
 
@@ -54,7 +55,7 @@ A fully featured, offline-first personal finance management application built us
 
 ## Database Schema (SQLite)
 
-The sqlite database schema (`money_manager.db`) contains the following tables:
+The SQLite database (`money_manager.db`, schema version 24) is shared by all profiles on the device. Core tables:
 - **`user_profile`**: Holds user settings, preferred currency, theme preference, PIN hashes, biometrics configs, and reminder configurations.
 - **`account`**: Holds financial accounts metadata, color tags, icons, balances, and public sharing permissions.
 - **`category`**: Custom and seeded default transaction categories (Food, Rent, Salary, Transport, etc.).
@@ -62,17 +63,21 @@ The sqlite database schema (`money_manager.db`) contains the following tables:
 - **`budget`**: Tracks monthly category spending limit amounts.
 - **`partner_snapshot`**: Holds imported partner snapshots labeled by custom name and theme color.
 
+Other tables include `savings_goal`, `debt_loan`, `filter_preset`, `transaction_template`, `health_score_history`, `sync_queue`, `diagnostic_profile`, `intelligence_report_history`, `weekly_checkins`, `planning_meta`, `monthly_report_catalog`, `report_history`, `backup_metadata`, `balance_audit_log` and `migration_audit`. See `lib/core/database/database.dart` for the authoritative schema.
+
 ---
 
 ## Build & Run Instructions
 
 Ensure your local Android development environment is configured. You need the Android SDK platform 34 and OpenJDK 17 installed.
 
+The Android application ID is `com.saisurya.moneymanager` (debug builds add `.debug`, internal builds add `.internal`). Earlier public builds used `com.example.money_manager` and cannot be upgraded in place: use Backup in the old app, install the new app, then use Restore and set your PIN again.
+
 ### Pre-requisites (Environment Setup)
 1. Add Flutter to your path:
    ```powershell
-   $env:PATH = "C:\Users\ADMIN\AppData\Local\Programs\flutter\bin;C:\Users\ADMIN\anaconda3\envs\dev\Library\bin;C:\Users\ADMIN\AppData\AndroidCLI;" + $env:PATH
-   $env:JAVA_HOME = "C:\Users\ADMIN\anaconda3\envs\dev\Library"
+   $env:PATH = "<flutter-sdk>\bin;" + $env:PATH
+   $env:JAVA_HOME = "<path-to-jdk-17>"
    ```
 
 2. Accept Android licenses:
@@ -103,3 +108,9 @@ flutter build apk --debug
 flutter build apk --release
 ```
 *Output file path: `build/app/outputs/flutter-apk/app-release.apk`*
+
+---
+
+## License
+
+MIT, see [LICENSE](LICENSE).

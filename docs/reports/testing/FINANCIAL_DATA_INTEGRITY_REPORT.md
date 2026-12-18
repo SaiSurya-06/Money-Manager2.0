@@ -2,11 +2,11 @@
 
 ## Build 96 native upgrade acceptance
 
-The owner reported exact net worth reconciliation with zero-paise difference after the native Build 63 → 96 upgrade, unchanged account and opening balances, and preserved transaction counts and records. Restart passed without data loss. This is owner-executed Android evidence, separate from the automated synthetic fixtures. [Build 96 sign-off](BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
+The owner reported exact net worth reconciliation with zero-paise difference after the native Build 63 → 96 upgrade, unchanged account and opening balances, and preserved transaction counts and records. Restart passed without data loss. This is owner-executed Android evidence, separate from the automated synthetic fixtures. [Build 96 sign-off](../uat/BUILD_96_UPGRADE_UAT_SIGN_OFF.md)
 
 ## Build 92 final acceptance
 
-The owner accepted Build 92 Android balances, net worth, transfers, credit-card reconciliation, and balance preservation through export. Zero-paise evidence remains the automated synthetic financial fixtures. No production-signed upgrade reconciliation has been executed. [Final UAT sign-off](BUILD_92_UAT_SIGN_OFF.md)
+The owner accepted Build 92 Android balances, net worth, transfers, credit-card reconciliation, and balance preservation through export. Zero-paise evidence remains the automated synthetic financial fixtures. No production-signed upgrade reconciliation has been executed. [Final UAT sign-off](../uat/BUILD_92_UAT_SIGN_OFF.md)
 
 | Fixture | Operation | Observed result |
 | --- | --- | --- |

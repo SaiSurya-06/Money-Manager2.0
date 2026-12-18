@@ -2,7 +2,7 @@
 
 ## Build 92 final acceptance
 
-The repository owner accepted Build 92. All 11 consolidated credit-card scenarios across Builds 91 and 92 passed on Android, including CC-UI-001-A, legacy cards, payment updates and the application regression. Device statuses in the historical matrix below describe the pre-acceptance state. [Owner UAT sign-off](BUILD_92_UAT_SIGN_OFF.md) · [Closed acceptance issue](https://github.com/SaiSurya-06/MoneyManager-App/issues/14)
+The repository owner accepted Build 92. All 11 consolidated credit-card scenarios across Builds 91 and 92 passed on Android, including CC-UI-001-A, legacy cards, payment updates and the application regression. Device statuses in the historical matrix below describe the pre-acceptance state. [Owner UAT sign-off](../uat/BUILD_92_UAT_SIGN_OFF.md) · [Closed acceptance issue](https://github.com/SaiSurya-06/MoneyManager-App/issues/14)
 
 ## Baselines
 
@@ -25,7 +25,7 @@ The follow-up changes account tile rendering, the overview layout, and the calen
 | Blocked | Production signing remains separate. GitHub returned HTTP 403 on the protected production fingerprint variable, and production publication remains on hold. The protected internal signing environment could not be accessed from this session, so the ordinary development-signed Profile candidate was selected. |
 | Not tested | Candidate Android launch and login timings, frame performance, TalkBack, on-device backup/restore and fresh two-device Partner Sharing including both directions. Build 88 device results are historical baseline evidence. |
 
-[Billing rules](CREDIT_CARD_BILLING_BUSINESS_RULES.md) · [Build 89 reconciliation](CREDIT_CARD_BILLING_TEST_REPORT.md)
+[Billing rules](../../business-rules/CREDIT_CARD_BILLING_BUSINESS_RULES.md) · [Build 89 reconciliation](CREDIT_CARD_BILLING_TEST_REPORT.md)
 
 ## Build 91 candidate
 
@@ -55,7 +55,7 @@ The HSBC bar occupies 288 logical pixels or 864 pixels at 3× resolution. Its in
 
 These captures are host-rendered Flutter images. The pixel test samples the raster centerline with a seven-pixel tolerance for edge trimming and antialiasing.
 
-[Before, dark](docs/credit-card/segments-before-dark.png) · [After, dark](docs/credit-card/segments-after-dark.png) · [Before, light](docs/credit-card/segments-before-light.png) · [After, light](docs/credit-card/segments-after-light.png)
+[Before, dark](../../credit-card/segments-before-dark.png) · [After, dark](../../credit-card/segments-after-dark.png) · [Before, light](../../credit-card/segments-before-light.png) · [After, light](../../credit-card/segments-after-light.png)
 
 ### Consolidated UAT matrix
 

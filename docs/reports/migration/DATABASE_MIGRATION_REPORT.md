@@ -4,4 +4,4 @@ Schema 16 → 17 adds nullable `account.billing_configuration TEXT`. The upgrade
 
 SQLite snapshot and restore preserve the new field. JSON keeps the account rows compatible with older readers and adds optional top-level metadata. Current restore validates metadata and joins it to existing backed-up account IDs before replacement. Legacy JSON with no metadata restores the amount and leaves billing unconfigured. CSV stays unchanged.
 
-[Billing and backup tests](CREDIT_CARD_BILLING_TEST_REPORT.md)
+[Billing and backup tests](../testing/CREDIT_CARD_BILLING_TEST_REPORT.md)

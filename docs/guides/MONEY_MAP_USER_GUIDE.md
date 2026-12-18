@@ -7,9 +7,9 @@ Select **Let's Plan Your Budget** to start the seven-step guide on first use. Ch
 - **Review** see utilization, historical savings or overspending and the selected month's check-ins.
 - **Adjust** move category allocations when your plan changes.
 
-Tap the outlined information button beside a metric for its calculation. Available spending today uses the base allowance plus signed same-month rollover minus eligible spending. Future days show projections. The next month opens with its own budget and zero carry. [Monthly rules](MONTHLY_BUDGET_BUSINESS_RULES.md)
+Tap the outlined information button beside a metric for its calculation. Available spending today uses the base allowance plus signed same-month rollover minus eligible spending. Future days show projections. The next month opens with its own budget and zero carry. [Monthly rules](../business-rules/MONTHLY_BUDGET_BUSINESS_RULES.md)
 
 The images below are Flutter widget-rendered captures with the app theme and illustrative amounts.
 
-- [Budget guide](docs/money-map/budget-guide.png)
-- [Financial metric explanation](docs/money-map/financial-info.png)
+- [Budget guide](../money-map/budget-guide.png)
+- [Financial metric explanation](../money-map/financial-info.png)

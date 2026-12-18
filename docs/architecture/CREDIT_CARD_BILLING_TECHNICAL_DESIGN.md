@@ -16,4 +16,4 @@ The details screen watches ledger and account providers. Billing runs in a worke
 
 Most implementation changes are under `lib/core/credit_cards`, `lib/providers/card_billing_provider.dart`, `lib/models/account.dart`, `lib/pages/accounts`, `lib/core/database` and `lib/core/backup/backup_service.dart`. The Money Map info widget supplies the shared accessibility pattern. The existing dashboard net-worth, budget recognition, transaction posting and Apps Script code were not changed.
 
-[Business rules and baseline audit](CREDIT_CARD_BILLING_BUSINESS_RULES.md) · [Test report](CREDIT_CARD_BILLING_TEST_REPORT.md)
+[Business rules and baseline audit](../business-rules/CREDIT_CARD_BILLING_BUSINESS_RULES.md) · [Test report](../reports/testing/CREDIT_CARD_BILLING_TEST_REPORT.md)

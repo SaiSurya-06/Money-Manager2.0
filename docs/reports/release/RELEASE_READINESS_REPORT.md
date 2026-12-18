@@ -2,11 +2,11 @@
 
 ## Build 96 native upgrade acceptance
 
-The owner accepted the native Build 63 → Build 96 upgrade. Production signer verification and BUG-005 for the tested pair passed. Production remains on hold for final regression UAT of the exact signed artifact, merge approval and environment verification for the proposed protected promotion-only route, and explicit publication authorization. Historical checklist entries below predate this acceptance. [Sign-off](BUILD_96_UPGRADE_UAT_SIGN_OFF.md) · [Publication plan](BUILD_96_PUBLICATION_PLAN.md)
+The owner accepted the native Build 63 → Build 96 upgrade. Production signer verification and BUG-005 for the tested pair passed. Production remains on hold for final regression UAT of the exact signed artifact, merge approval and environment verification for the proposed protected promotion-only route, and explicit publication authorization. Historical checklist entries below predate this acceptance. [Sign-off](../uat/BUILD_96_UPGRADE_UAT_SIGN_OFF.md) · [Publication plan](BUILD_96_PUBLICATION_PLAN.md)
 
 ## Build 92 final acceptance
 
-Build 92 is functionally accepted by the repository owner. Production remains on hold. The historical notes below predate sign-off. [Owner sign-off](BUILD_92_UAT_SIGN_OFF.md) · [Branch audit](BRANCH_INTEGRATION_AUDIT.md) · [Signing and upgrade](ANDROID_UPGRADE_COMPATIBILITY_REPORT.md)
+Build 92 is functionally accepted by the repository owner. Production remains on hold. The historical notes below predate sign-off. [Owner sign-off](../uat/BUILD_92_UAT_SIGN_OFF.md) · [Branch audit](BRANCH_INTEGRATION_AUDIT.md) · [Signing and upgrade](ANDROID_UPGRADE_COMPATIBILITY_REPORT.md)
 
 **Hold production publication.** The signer mismatch between the actual Build 28 and Build 63 APKs is confirmed. Continued in-place installation from the retired signer has no verified secure path. A controlled migration requires source-side export and independent destination restore trials, plus explicit release-owner approval.
 
@@ -19,13 +19,13 @@ Build 92 is functionally accepted by the repository owner. Production remains on
 | BUG-005 | Blocked | Secure migration approval and witnessed APK install and data-preservation test |
 | BUG-006 | Fixed — Awaiting Verification | Android storage, backup/restore of migrated data, legacy SQLite fallback, and Drive |
 
-The repository includes the [root cause analysis](ROOT_CAUSE_ANALYSIS.md), [performance report](PERFORMANCE_OPTIMIZATION_REPORT.md), [partner sync report](PARTNER_SYNC_REMEDIATION_REPORT.md), [Money Map captures](MONEY_MAP_UX_REDESIGN_REPORT.md), [APK inspection](ANDROID_UPGRADE_COMPATIBILITY_REPORT.md), [SQLite export evidence](DATABASE_EXPORT_RESTORE_REPORT.md), [regression matrix](REGRESSION_TEST_REPORT.md), and [financial reconciliation](FINANCIAL_DATA_INTEGRITY_REPORT.md).
+The repository includes the [root cause analysis](../incident/ROOT_CAUSE_ANALYSIS.md), [performance report](../testing/PERFORMANCE_OPTIMIZATION_REPORT.md), [partner sync report](../incident/PARTNER_SYNC_REMEDIATION_REPORT.md), [Money Map captures](../migration/MONEY_MAP_UX_REDESIGN_REPORT.md), [APK inspection](ANDROID_UPGRADE_COMPATIBILITY_REPORT.md), [SQLite export evidence](../migration/DATABASE_EXPORT_RESTORE_REPORT.md), [regression matrix](../testing/REGRESSION_TEST_REPORT.md), and financial reconciliation.
 
 The protected signing workflow is configured for an internal candidate without publication. No approval to publish or execute a migration was supplied.
 
 ## Failed Android UAT follow-up
 
-Keep production on hold. The backup failure remains **Reopened** until Android Save and Share can be verified on the tested installation and the restored ledger reconciles. The month and daily metric updates are **Fixed — Awaiting Verification** pending phone UAT. Signing compatibility remains **Blocked** independently. [UAT remediation report](UAT_DEFECT_REMEDIATION_REPORT.md)
+Keep production on hold. The backup failure remains **Reopened** until Android Save and Share can be verified on the tested installation and the restored ledger reconciles. The month and daily metric updates are **Fixed — Awaiting Verification** pending phone UAT. Signing compatibility remains **Blocked** independently. [UAT remediation report](../uat/UAT_DEFECT_REMEDIATION_REPORT.md)
 
 ## Build 80 follow-up decision
 
@@ -37,11 +37,11 @@ Keep production on hold. The backup failure remains **Reopened** until Android S
 
 ## Credit card billing candidate
 
-Production publication remains on hold. The isolated Profile candidate is for card creation, schedule edits, billing and settlement checks, larger text, and partner privacy UAT. The separate production signing and native Android upgrade blockers still require owner verification. [Credit card billing test report](CREDIT_CARD_BILLING_TEST_REPORT.md)
+Production publication remains on hold. The isolated Profile candidate is for card creation, schedule edits, billing and settlement checks, larger text, and partner privacy UAT. The separate production signing and native Android upgrade blockers still require owner verification. [Credit card billing test report](../testing/CREDIT_CARD_BILLING_TEST_REPORT.md)
 
 ## CC-UI-001-A
 
-Production remains on hold. Candidate Android bar rendering and the three remaining UAT scenarios require device acceptance. BUG-005 and production credential verification remain separate release blockers. [Candidate evidence and isolated UAT instructions](CC_UI_001_REGRESSION_REPORT.md)
+Production remains on hold. Candidate Android bar rendering and the three remaining UAT scenarios require device acceptance. BUG-005 and production credential verification remain separate release blockers. [Candidate evidence and isolated UAT instructions](../testing/CC_UI_001_REGRESSION_REPORT.md)
 
 ## Production release checklist after Build 92 sign-off
 
@@ -86,6 +86,6 @@ Production remains on hold. Candidate Android bar rendering and the three remain
 - [ ] Save and share SQLite, export JSON and CSV, verify no data changes during export, and restore a supported backup into an independent synthetic installation.
 - [ ] Record all outcomes separately from the completed 8/8 native-upgrade UAT and automated suite. Confirm production publication stays on hold until the owner approves the exact APK and protected promotion procedure.
 
-**Golden-test recommendation.** Keep issue [#13](https://github.com/SaiSurya-06/MoneyManager-App/issues/13) open. The pinned standalone host difference was already reproduced on Build 91 and Build 92. Preserve the assertion, reference and CI settings. Treat it as a documented historical exception for this release only if the owner accepts the scoped evidence and final signed UAT shows no related visual regression. Any new or enlarged difference needs review before sign-off. [Investigation](GOLDEN_TEST_INVESTIGATION.md)
+**Golden-test recommendation.** Keep issue [#13](https://github.com/SaiSurya-06/MoneyManager-App/issues/13) open. The pinned standalone host difference was already reproduced on Build 91 and Build 92. Preserve the assertion, reference and CI settings. Treat it as a documented historical exception for this release only if the owner accepts the scoped evidence and final signed UAT shows no related visual regression. Any new or enlarged difference needs review before sign-off. [Investigation](../testing/GOLDEN_TEST_INVESTIGATION.md)
 
-[Exact artifact verification and publication procedure](BUILD_96_PUBLICATION_PLAN.md) · [Production release notes](RELEASE_NOTES.md)
+[Exact artifact verification and publication procedure](BUILD_96_PUBLICATION_PLAN.md) · [Production release notes](../../../RELEASE_NOTES.md)

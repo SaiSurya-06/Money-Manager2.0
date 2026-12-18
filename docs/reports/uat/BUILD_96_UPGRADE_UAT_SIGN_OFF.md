@@ -28,4 +28,4 @@ The owner did not uninstall the app or clear its data. Acceptance covers this te
 
 Separate automated evidence includes 164 Flutter and three Apps Script tests passing in run #96. An independent Android build-tools comparison verified APK v2 signatures for Builds 63 and 96, the matching certificate, both sidecar checksums, and the increasing code. [Artifact 15539015197](https://github.com/SaiSurya-06/MoneyManager-App/actions/runs/46738458953/artifacts/15539015197) · [CI run](https://github.com/SaiSurya-06/MoneyManager-App/actions/runs/46738458953)
 
-BUG-005 is verified and closed for the tested scope. Production signing verification passed. Final production-signed regression UAT and explicit owner publication approval remain separate. [BUG-005](https://github.com/SaiSurya-06/MoneyManager-App/issues/12) · [Final release checklist](RELEASE_READINESS_REPORT.md)
+BUG-005 is verified and closed for the tested scope. Production signing verification passed. Final production-signed regression UAT and explicit owner publication approval remain separate. [BUG-005](https://github.com/SaiSurya-06/MoneyManager-App/issues/12) · Final release checklist

@@ -11,7 +11,7 @@ The automated mock covers failed upload gating, private and archived entry filte
 - V3 sessions bind the room, sender slot, upload ID, dimensions, checksum and creation time. Interrupted or corrupted staging cannot replace the last verified snapshot.
 - Successful legacy acknowledgments now require exact read-back. Guest failures keep the room for Retry Sync. Screen text follows real sync progression and the duplicate simulated transfer was removed.
 - The bundled backend and Flutter transport exchanged 97,004- and 65,004-byte snapshots in a host integration fixture with the real multi-cell helpers and rejected another room credential. The backend unit tests use a synthetic sheet. The Flutter legacy test injects a truncated “successful” server upload. Production-like Apps Script plus two Android devices are required before closure.
-- [Cause and limits](PARTNER_SYNC_ROOT_CAUSE_ANALYSIS.md) · [Deployment instructions](GOOGLE_APPS_SCRIPT_DEPLOYMENT_GUIDE.md)
+- [Cause and limits](PARTNER_SYNC_ROOT_CAUSE_ANALYSIS.md) · [Deployment instructions](../../guides/GOOGLE_APPS_SCRIPT_DEPLOYMENT_GUIDE.md)
 
 ## Build 86 follow-up
 
