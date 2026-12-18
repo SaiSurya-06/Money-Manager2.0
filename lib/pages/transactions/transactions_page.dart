@@ -1,7 +1,6 @@
 import 'dart:async';
 import '../../core/database/category_rules.dart';
 import '../../core/finance/input_rules.dart';
-import '../../core/finance/ledger_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
