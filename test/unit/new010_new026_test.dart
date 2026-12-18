@@ -158,7 +158,9 @@ void main() {
         {'categoryId': food, 'amount': 100.0},
         {'categoryId': cardCategory, 'amount': 200.0},
       ]);
-      expect((await dao.getParts(id)).length, 2);
+      final parts = await dao.getParts(id);
+      expect({for (final p in parts) p.categoryId: p.amountMinorUnits}, {food: 10000, cardCategory: 20000});
+      expect((await dao.getTransaction(id))!.amountMinorUnits, 30000);
     });
 
     test('the card payment flow still works: destination account, protected category', () async {

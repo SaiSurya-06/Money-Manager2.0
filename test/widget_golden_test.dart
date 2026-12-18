@@ -8,6 +8,11 @@ void main() {
     // Set a fixed screen size/viewport for deterministic screenshot comparison
     tester.view.physicalSize = const Size(1080, 1920);
     tester.view.devicePixelRatio = 2.0;
+    // Registered before anything can fail, so a failing check cannot leak the window size.
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
 
     final errorDetails = FlutterErrorDetails(
       exception: Exception('Database migration failed: SQLite error 1 (no such table: transaction_log)'),
@@ -36,11 +41,5 @@ void main() {
         matchesGoldenFile('goldens/premium_error_widget.png'),
       );
     }
-
-    // Reset window settings after the test runs
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
   });
 }

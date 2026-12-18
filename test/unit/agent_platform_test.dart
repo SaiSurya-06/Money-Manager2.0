@@ -10,7 +10,7 @@ import 'package:money_manager/core/agent/evaluation_engine.dart';
 
 void main() {
   group('Enterprise Agent Platform Orchestration Tests', () {
-    test('Orchestrator executes metrics, insights, score, decision, and evaluation engines', () async {
+    test('Orchestrator runs the five engines in order and passes the supplied health score through', () async {
       final plan = ExecutionPlan(
         intent: 'decision',
         responseType: 'affordability',
@@ -70,7 +70,7 @@ void main() {
       expect(finalContext.insights, isNotEmpty);
       expect(finalContext.metrics['savingsRate'], equals(80.0));
 
-      // Verify Score Engine output
+      // The health score is calculated elsewhere and handed to the engine; this only checks it is passed through.
       expect(finalContext.scores.overallScore, equals(72.5));
 
       // Verify Decision Engine output

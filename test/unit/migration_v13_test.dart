@@ -146,9 +146,14 @@ void main() {
 
       expect(postBudgets.first['limit_amount_minor'], equals(1000000));
 
-      // Reconciliation: opening + net transactions == stored balance, to the paisa
+      // Reconciliation from the migrated rows themselves: opening + net of the
+      // stored transactions must equal the stored balance, to the paisa. The
+      // legacy balance (15250.75) already included both entries, so the opening is 0.
       final opening = postAccounts.first['initial_balance_minor'] as int;
-      expect(opening + 2500050 - 974975, equals(1525075));
+      final net = postTxs.fold<int>(
+          0, (sum, t) => sum + (t['type'] == 'income' ? 1 : -1) * (t['amount_minor'] as int));
+      expect(opening, equals(0));
+      expect(opening + net, equals(postAccounts.first['balance_minor']));
 
       await db.close();
     });

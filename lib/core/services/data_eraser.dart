@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:path/path.dart' as p;
@@ -33,6 +34,10 @@ class DataEraser {
       name.startsWith('restore_') ||
       name.startsWith('simulated_money_manager');
 
+  /// Lets a test run the Android and iOS steps on the desktop test host.
+  @visibleForTesting
+  static bool? runMobileSteps;
+
   /// Attempts every step, then reports if any of them failed.
   static Future<void> eraseAll() async {
     final failed = <String>[];
@@ -55,7 +60,7 @@ class DataEraser {
     await step('credentials', () => const FlutterSecureStorage().deleteAll());
 
     // Cache and support folders are private to the app only on mobile.
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (runMobileSteps ?? (Platform.isAndroid || Platform.isIOS)) {
       for (final folder in [getTemporaryDirectory, getApplicationSupportDirectory]) {
         await step('cached files', () async {
           await for (final entry in (await folder()).list()) {
