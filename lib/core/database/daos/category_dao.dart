@@ -29,6 +29,9 @@ class CategoryDao {
               !category.isSystem)) {
         throw StateError('Protected categories cannot be renamed, retyped or archived.');
       }
+      if (saved.isNotEmpty && saved.single['type'] != category.type) {
+        await _refuseTypeThatBreaksEntries(db, category);
+      }
       return await db.update(
         'category',
         category.toMap(),
@@ -37,6 +40,27 @@ class CategoryDao {
       );
     } catch (e) {
       throw Exception('CategoryDao.updateCategory failed: $e');
+    }
+  }
+
+  /// An income category cannot take over expense entries or the reverse. 'both'
+  /// and person categories fit either direction.
+  Future<void> _refuseTypeThatBreaksEntries(DatabaseExecutor db, Category category) async {
+    if (category.type != 'income' && category.type != 'expense') return;
+    final clash = category.type == 'income' ? 'expense' : 'income';
+    final used = Sqflite.firstIntValue(await db.rawQuery(
+            'SELECT COUNT(*) FROM transaction_log '
+            'WHERE (category_id = ? OR subcategory_id = ?) AND type = ?',
+            [category.id, category.id, clash])) ??
+        0;
+    final budgets = category.type == 'income'
+        ? Sqflite.firstIntValue(await db.rawQuery(
+                'SELECT COUNT(*) FROM budget WHERE category_id = ?', [category.id])) ??
+            0
+        : 0;
+    if (used + budgets > 0) {
+      throw StateError('This category already holds $clash entries or budgets, so it cannot become '
+          '${category.type}. Create a new category instead.');
     }
   }
 

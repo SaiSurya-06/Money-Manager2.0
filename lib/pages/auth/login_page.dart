@@ -228,6 +228,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                   ),
                 ),
+                // The lockout belongs to this profile only; another profile has its own PIN.
+                if (authState.profiles.length > 1) ...[
+                  const SizedBox(height: 24),
+                  TextButton(
+                    onPressed: () => ref.read(authProvider.notifier).showSelector(),
+                    child: const Text('Switch Profile'),
+                  ),
+                ],
               ],
             ),
           ),

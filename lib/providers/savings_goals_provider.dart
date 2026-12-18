@@ -1,11 +1,18 @@
-import '../core/database/category_rules.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/database/database.dart';
 import '../core/utils/money.dart';
 import '../core/database/daos/savings_goal_dao.dart';
 import '../models/savings_goal.dart';
 import 'accounts_provider.dart';
 import 'transactions_provider.dart';
+
+/// A message the app wrote (a StateError) is shown as it is; anything else is
+/// logged and replaced by a plain sentence.
+String _plain(Object e, StackTrace stack, String fallback) {
+  if (e is StateError) return e.message;
+  debugPrint('[savings goals] $fallback: $e\n$stack');
+  return fallback;
+}
 
 class SavingsGoalsState {
   final List<SavingsGoal> goals;
@@ -44,8 +51,8 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
       state = state.copyWith(isLoading: true);
       final goals = await _savingsGoalDao.getAllSavingsGoals();
       state = SavingsGoalsState(goals: goals, isLoading: false);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Failed to load savings goals: $e');
+    } catch (e, s) {
+      state = state.copyWith(isLoading: false, errorMessage: _plain(e, s, 'The savings goals could not be loaded.'));
     }
   }
 
@@ -68,8 +75,8 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
       await _savingsGoalDao.insertSavingsGoal(sg);
       await loadGoals();
       return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add savings goal: $e');
+    } catch (e, s) {
+      state = state.copyWith(errorMessage: _plain(e, s, 'The savings goal could not be added.'));
       return false;
     }
   }
@@ -79,19 +86,22 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
       await _savingsGoalDao.updateSavingsGoal(goal);
       await loadGoals();
       return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to update savings goal: $e');
+    } catch (e, s) {
+      state = state.copyWith(errorMessage: _plain(e, s, 'The savings goal could not be saved.'));
       return false;
     }
   }
 
-  Future<bool> deleteGoal(int id) async {
+  /// A funded goal needs [returnToAccountId]; its money goes back to that
+  /// account in the same transaction.
+  Future<bool> deleteGoal(int id, {int? returnToAccountId}) async {
     try {
-      await _savingsGoalDao.deleteSavingsGoal(id);
+      await _savingsGoalDao.deleteSavingsGoal(id, returnToAccountId: returnToAccountId);
       await loadGoals();
+      _refreshLedger();
       return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete savings goal: $e');
+    } catch (e, s) {
+      state = state.copyWith(errorMessage: _plain(e, s, 'The savings goal could not be deleted.'));
       return false;
     }
   }
@@ -100,98 +110,43 @@ class SavingsGoalsNotifier extends StateNotifier<SavingsGoalsState> {
     required int goalId,
     required int fromAccountId,
     required double amount,
-  }) async {
-    try {
-      final db = await AppDatabase.instance.database;
-      final goal = state.goals.firstWhere((g) => g.id == goalId);
-
-      final amountMinor = Money.fromMajorUnits(amount).minorUnits;
-      await db.transaction((txn) async {
-        // 1. Subtract balance from account
-        final updated = await txn.rawUpdate(
-          'UPDATE account SET balance = (balance_minor - ?) / 100.0, balance_minor = balance_minor - ? WHERE id = ? AND is_archived = 0',
-          [amountMinor, amountMinor, fromAccountId],
-        );
-        if (updated != 1) throw StateError('Select an active account.');
-        // 2. Add current_amount to goal
-        await txn.rawUpdate(
-          'UPDATE savings_goal SET current_amount = (current_amount_minor + ?) / 100.0, current_amount_minor = current_amount_minor + ? WHERE id = ?',
-          [amountMinor, amountMinor, goalId],
-        );
-        // 3. Insert transaction log
-        await txn.insert('transaction_log', {
-          'account_id': fromAccountId,
-          'category_id': await CategoryRules.otherOrUncategorized(txn, 'expense'),
-          'title': 'Savings: ${goal.name}',
-          'amount': amountMinor / 100,
-          'amount_minor': amountMinor,
-          'type': 'expense',
-          'date': DateTime.now().toIso8601String().substring(0, 10),
-          'note': 'Contribution to savings goal "${goal.name}".',
-          'recurrence': 'none',
-          'is_private': 0,
-          'created_at': DateTime.now().toIso8601String(),
-        });
-      });
-
-      // Reload databases and refresh states
-      await loadGoals();
-      _ref.read(accountsProvider.notifier).loadAccounts();
-      _ref.read(transactionsProvider.notifier).loadTransactions();
-      return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to record contribution: $e');
-      return false;
-    }
-  }
+  }) => _move('The contribution could not be saved.', () => _savingsGoalDao.contribute(
+        goalId: goalId,
+        fromAccountId: fromAccountId,
+        amountMinor: Money.fromMajorUnits(amount).minorUnits,
+      ));
 
   Future<bool> withdrawFunds({
     required int goalId,
     required int toAccountId,
     required double amount,
-  }) async {
+  }) => _move('The withdrawal could not be saved.', () => _savingsGoalDao.withdraw(
+        goalId: goalId,
+        toAccountId: toAccountId,
+        amountMinor: Money.fromMajorUnits(amount).minorUnits,
+      ));
+
+  /// Undoes one contribution or withdrawal, restoring the account and the goal.
+  Future<bool> reverseEntry(int entryId) =>
+      _move('The entry could not be undone.', () => _savingsGoalDao.reverseEntry(entryId));
+
+  Future<List<Map<String, Object?>>> entriesFor(int goalId) => _savingsGoalDao.entriesFor(goalId);
+
+  Future<bool> _move(String fallback, Future<void> Function() action) async {
     try {
-      final db = await AppDatabase.instance.database;
-      final goal = state.goals.firstWhere((g) => g.id == goalId);
-
-      final amountMinor = Money.fromMajorUnits(amount).minorUnits;
-      await db.transaction((txn) async {
-        // 1. Add balance to account
-        final updated = await txn.rawUpdate(
-          'UPDATE account SET balance = (balance_minor + ?) / 100.0, balance_minor = balance_minor + ? WHERE id = ? AND is_archived = 0',
-          [amountMinor, amountMinor, toAccountId],
-        );
-        if (updated != 1) throw StateError('Select an active account.');
-        // 2. Subtract current_amount from goal
-        await txn.rawUpdate(
-          'UPDATE savings_goal SET current_amount = (current_amount_minor - ?) / 100.0, current_amount_minor = current_amount_minor - ? WHERE id = ?',
-          [amountMinor, amountMinor, goalId],
-        );
-        // 3. Insert transaction log
-        await txn.insert('transaction_log', {
-          'account_id': toAccountId,
-          'category_id': await CategoryRules.otherOrUncategorized(txn, 'income'),
-          'title': 'Withdrawal: ${goal.name}',
-          'amount': amountMinor / 100,
-          'amount_minor': amountMinor,
-          'type': 'income',
-          'date': DateTime.now().toIso8601String().substring(0, 10),
-          'note': 'Withdrawal from savings goal "${goal.name}".',
-          'recurrence': 'none',
-          'is_private': 0,
-          'created_at': DateTime.now().toIso8601String(),
-        });
-      });
-
-      // Reload databases and refresh states
+      await action();
       await loadGoals();
-      _ref.read(accountsProvider.notifier).loadAccounts();
-      _ref.read(transactionsProvider.notifier).loadTransactions();
+      _refreshLedger();
       return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to record withdrawal: $e');
+    } catch (e, s) {
+      state = state.copyWith(errorMessage: _plain(e, s, fallback));
       return false;
     }
+  }
+
+  void _refreshLedger() {
+    _ref.read(accountsProvider.notifier).loadAccounts();
+    _ref.read(transactionsProvider.notifier).loadTransactions();
   }
 }
 

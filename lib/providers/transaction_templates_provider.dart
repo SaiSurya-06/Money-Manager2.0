@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/database.dart';
 import '../models/transaction_template.dart';
@@ -47,8 +48,9 @@ class TransactionTemplatesNotifier extends StateNotifier<TransactionTemplatesSta
     required String title,
     required double amount,
     required String type,
-    required int categoryId,
+    int? categoryId,
     required int accountId,
+    int? destinationAccountId,
   }) async {
     try {
       final db = await AppDatabase.instance.database;
@@ -56,19 +58,32 @@ class TransactionTemplatesNotifier extends StateNotifier<TransactionTemplatesSta
         title: title,
         amount: amount,
         type: type,
-        categoryId: categoryId,
+        categoryId: type == 'transfer' ? null : categoryId,
         accountId: accountId,
+        destinationAccountId: type == 'transfer' ? destinationAccountId : null,
       );
       await db.transaction((txn) async {
         final accounts = await txn.query('account', columns: ['id'],
             where: 'id = ? AND is_archived = 0', whereArgs: [accountId]);
         if (accounts.isEmpty) throw StateError('Select an active account.');
+        if (type == 'transfer') {
+          final to = destinationAccountId == null
+              ? const []
+              : await txn.query('account', columns: ['id'],
+                  where: 'id = ? AND is_archived = 0 AND id != ?',
+                  whereArgs: [destinationAccountId, accountId]);
+          if (to.isEmpty) throw StateError('Select a different active account to receive the transfer.');
+        } else if (categoryId == null) {
+          throw StateError('Select a category for the template.');
+        }
         await txn.insert('transaction_template', template.toMap());
       });
       await loadTemplates();
       return true;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add template: $e');
+    } catch (e, s) {
+      if (e is! StateError) debugPrint('[templates] add failed: $e\n$s');
+      state = state.copyWith(
+          errorMessage: e is StateError ? e.message : 'The template could not be saved.');
       return false;
     }
   }

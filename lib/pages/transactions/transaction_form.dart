@@ -26,6 +26,7 @@ class TransactionForm extends ConsumerStatefulWidget {
   final double? initialAmount;
   final int? initialAccountId;
   final int? initialCategoryId;
+  final int? initialTargetAccountId;
   final bool? initialIsBudgetIncluded;
 
   const TransactionForm({
@@ -37,6 +38,7 @@ class TransactionForm extends ConsumerStatefulWidget {
     this.initialAmount,
     this.initialAccountId,
     this.initialCategoryId,
+    this.initialTargetAccountId,
     this.initialIsBudgetIncluded,
   });
 
@@ -123,7 +125,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     _selectedDate = tx?.date ?? widget.initialDate ?? DateTime.now();
 
     if (_selectedType == 'transfer') {
-      _selectedTargetAccountId = tx?.effectiveDestinationAccountId;
+      _selectedTargetAccountId = tx?.effectiveDestinationAccountId ?? widget.initialTargetAccountId;
     }
     
     _selectedCreditCardAccountId = tx?.effectiveDestinationAccountId;
@@ -512,13 +514,15 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     {
 
       // Save as Template if checked
+      var templateSaved = true;
       if (_saveAsTemplate && widget.transaction == null) {
-        await ref.read(transactionTemplatesProvider.notifier).addTemplate(
+        templateSaved = await ref.read(transactionTemplatesProvider.notifier).addTemplate(
               title: title,
               amount: amount,
               type: _selectedType,
-              categoryId: categoryId,
+              categoryId: _selectedType == 'transfer' ? null : categoryId,
               accountId: _selectedAccountId!,
+              destinationAccountId: _selectedType == 'transfer' ? _selectedTargetAccountId : null,
             );
       }
 
@@ -527,6 +531,13 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           context,
           widget.transaction == null ? 'Transaction logged successfully!' : 'Transaction updated successfully!',
         );
+        if (!templateSaved) {
+          ToastNotification.show(
+            context,
+            ref.read(transactionTemplatesProvider).errorMessage ?? 'The template could not be saved.',
+            isError: true,
+          );
+        }
         Navigator.pop(context);
       }
     }

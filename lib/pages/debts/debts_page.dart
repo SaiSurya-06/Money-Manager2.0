@@ -9,6 +9,8 @@ import '../../providers/accounts_provider.dart';
 import '../../models/debt_loan.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
+import '../../widgets/common/owned_entries_sheet.dart';
+import '../../models/account.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
 
@@ -37,95 +39,25 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
       ToastNotification.show(context, 'Please create a funding account first.', isError: true);
       return;
     }
-
-    int? selectedAccountId = accounts.first.id;
-    final TextEditingController amountController = TextEditingController();
-
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => Consumer(
-          builder: (context, ref, _) {
-          final eligible = ref.watch(accountsProvider).activeAccounts
-              .where((a) => a.id != debt.linkedAccountId)
-              .toList();
-          final selected = eligible.where((a) => a.id == selectedAccountId).firstOrNull;
-          return AlertDialog(
-          title: Text('Record Payment to ${debt.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Current Balance: ${CurrencyFormatter.format(debt.balance, currency)}',
-                style: const TextStyle(fontSize: 13, color: Colors.grey),
-              ),
-              const SizedBox(height: 16),
-              const Text('Source Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                key: ValueKey(selected?.id),
-                value: selected?.id,
-                decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                items: eligible.map((acc) => DropdownMenuItem(value: acc.id, child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'))).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setDialogState(() => selectedAccountId = val);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Payment Amount',
-                  prefixIcon: Icon(Icons.payment),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: selected == null ? null : () async {
-                final amt = double.tryParse(amountController.text) ?? 0.0;
-                if (amt <= 0) {
-                  ToastNotification.show(context, 'Please enter a valid amount', isError: true);
-                  return;
-                }
-                final acc = selected;
-                if (Money.fromMajorUnits(amt).minorUnits > Money.fromMajorUnits(debt.balance).minorUnits) {
-                  ToastNotification.show(context, 'You owe ${CurrencyFormatter.format(debt.balance, currency)}. Enter that amount or less.', isError: true);
-                  return;
-                }
-                if (acc.balance < amt) {
-                  ToastNotification.show(context, 'Insufficient balance in selected account.', isError: true);
-                  return;
-                }
+      builder: (context) => DebtPaymentDialog(debt: debt, currency: currency),
+    );
+  }
 
-                final success = await ref.read(debtsProvider.notifier).recordPayment(debt.id!, amt, selected.id!);
-                if (!mounted || !context.mounted) return;
-                if (success) {
-                  ToastNotification.show(context, 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.');
-                  Navigator.pop(context);
-                } else {
-                  ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The payment could not be saved.', isError: true);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-          );
-          },
-        ),
+  void _showHistory(DebtLoan debt, String currency) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => OwnedEntriesSheet(
+        title: 'Payments to ${debt.name}',
+        currency: currency,
+        undoQuestion: 'Undo this payment? The debt and the account go back to what they were.',
+        load: () => ref.read(debtsProvider.notifier).entriesFor(debt.id!),
+        undo: (id) async {
+          final ok = await ref.read(debtsProvider.notifier).reverseEntry(id);
+          return ok ? null : (ref.read(debtsProvider).errorMessage ?? 'The payment could not be undone.');
+        },
       ),
     );
   }
@@ -315,6 +247,11 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                           ),
                                         ],
                                       ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () => _showHistory(debt, currency),
+                                      icon: const Icon(Icons.history, size: 18),
+                                      tooltip: 'Payment history',
                                     ),
                                     IconButton(
                                       style: IconButton.styleFrom(
@@ -815,15 +752,17 @@ class StrategyComparisonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (debts.length < 2) return const SizedBox.shrink();
+    // A debt that is paid off has nothing left to order.
+    final owed = [for (final d in debts) if (d.balanceMinorUnits > 0) d];
+    if (owed.length < 2) return const SizedBox.shrink();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     // Sort for Snowball (smallest balance first)
-    final snowballList = List<DebtLoan>.from(debts)..sort((a, b) => a.balance.compareTo(b.balance));
+    final snowballList = List<DebtLoan>.from(owed)..sort((a, b) => a.balance.compareTo(b.balance));
     
     // Sort for Avalanche (highest interest rate first)
-    final avalancheList = List<DebtLoan>.from(debts)..sort((a, b) => b.interestRate.compareTo(a.interestRate));
+    final avalancheList = List<DebtLoan>.from(owed)..sort((a, b) => b.interestRate.compareTo(a.interestRate));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -919,6 +858,123 @@ class StrategyComparisonCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Records a payment towards a debt. It owns its amount field, and the button
+/// stays off while the payment is being saved so a second tap cannot repeat it.
+class DebtPaymentDialog extends ConsumerStatefulWidget {
+  final DebtLoan debt;
+  final String currency;
+  const DebtPaymentDialog({super.key, required this.debt, required this.currency});
+
+  @override
+  ConsumerState<DebtPaymentDialog> createState() => _DebtPaymentDialogState();
+}
+
+class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
+  final _amountController = TextEditingController();
+  int? _accountId;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(Account selected) async {
+    if (_saving) return;
+    final debt = widget.debt;
+    final currency = widget.currency;
+    final amt = double.tryParse(_amountController.text) ?? 0.0;
+    final minor = Money.fromMajorUnits(amt).minorUnits;
+    if (minor <= 0) {
+      ToastNotification.show(context, 'Please enter a valid amount', isError: true);
+      return;
+    }
+    if (minor > debt.balanceMinorUnits) {
+      ToastNotification.show(context, 'You owe ${CurrencyFormatter.format(debt.balance, currency)}. Enter that amount or less.', isError: true);
+      return;
+    }
+    // A credit card pays on credit up to its limit; any other account needs the money.
+    if (!selected.canCover(minor)) {
+      ToastNotification.show(
+          context,
+          selected.type == 'Credit Card'
+              ? 'Not enough available credit on the selected card.'
+              : 'Insufficient balance in selected account.',
+          isError: true);
+      return;
+    }
+    setState(() => _saving = true);
+    final success = await ref.read(debtsProvider.notifier).recordPayment(debt.id!, amt, selected.id!);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (success) {
+      ToastNotification.show(context, 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.');
+      Navigator.pop(context);
+    } else {
+      ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The payment could not be saved.', isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final debt = widget.debt;
+    final currency = widget.currency;
+    final eligible = ref.watch(accountsProvider).activeAccounts
+        .where((a) => a.id != debt.linkedAccountId)
+        .toList();
+    final selected = eligible.where((a) => a.id == (_accountId ?? eligible.firstOrNull?.id)).firstOrNull;
+    return AlertDialog(
+      title: Text('Record Payment to ${debt.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Current Balance: ${CurrencyFormatter.format(debt.balance, currency)}',
+            style: const TextStyle(fontSize: 13, color: Colors.grey),
+          ),
+          const SizedBox(height: 16),
+          const Text('Source Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<int>(
+            key: ValueKey(selected?.id),
+            value: selected?.id,
+            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+            items: eligible.map((acc) => DropdownMenuItem(value: acc.id, child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'))).toList(),
+            onChanged: _saving ? null : (val) {
+              if (val != null) setState(() => _accountId = val);
+            },
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Payment Amount',
+              prefixIcon: Icon(Icons.payment),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.expense,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: selected == null || _saving ? null : () => _submit(selected),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }
