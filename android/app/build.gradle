@@ -34,8 +34,8 @@ def releaseKeystore = System.getenv("RELEASE_KEYSTORE_PATH") ?: keyProperties["s
 
 
 android {
-    namespace = "com.example.money_manager"
-    compileSdk = 34
+    namespace = "com.saisurya.moneymanager"
+    compileSdk = 35
     ndkVersion = "27.0.12077973"
 
     compileOptions {
@@ -59,9 +59,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.money_manager"
+        applicationId = "com.saisurya.moneymanager"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled = true
@@ -81,14 +81,12 @@ android {
             applicationIdSuffix ".debug"
         }
         profile {
-            applicationIdSuffix ".profile"
+            applicationIdSuffix ".internal"
             signingConfig = signingConfigs.debug
         }
         release {
-            def releaseStore = signingConfigs.release.storeFile
-            if (releaseStore != null && releaseStore.exists()) {
-                signingConfig = signingConfigs.release
-            }
+            // An unsigned release must never be produced; see the task check below.
+            signingConfig = signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -96,6 +94,15 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Fail only when a release task actually runs, so debug and internal builds still work without a keystore.
+gradle.taskGraph.whenReady { graph ->
+    def releaseStore = android.signingConfigs.release.storeFile
+    if (graph.allTasks.any { it.name =~ /^(assemble|bundle|package)Release$/ } &&
+            (releaseStore == null || !releaseStore.exists())) {
+        throw new GradleException("Release builds need a signing keystore: set RELEASE_KEYSTORE_PATH or android/key.properties.")
+    }
 }
 
 dependencies {

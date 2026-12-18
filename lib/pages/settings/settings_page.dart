@@ -269,7 +269,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (erased) {
       await Future<void>.delayed(const Duration(milliseconds: 1000));
       // SystemNavigator.pop only backgrounds a root activity on Android 12+.
-      await const MethodChannel('com.example.money_manager/activity')
+      await const MethodChannel('com.saisurya.moneymanager/activity')
           .invokeMethod<void>('finishActivity');
     }
   }

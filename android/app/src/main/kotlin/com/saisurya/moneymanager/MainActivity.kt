@@ -1,4 +1,4 @@
-package com.example.money_manager
+package com.saisurya.moneymanager
 
 import android.content.Intent
 import android.os.Bundle
@@ -7,7 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterFragmentActivity() {
-    private val CHANNEL = "com.example.money_manager/widget_actions"
+    private val CHANNEL = "com.saisurya.moneymanager/widget_actions"
     private var initialAction: String? = null
     
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,7 +38,7 @@ class MainActivity: FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.example.money_manager/activity",
+            "com.saisurya.moneymanager/activity",
         ).setMethodCallHandler { call, result ->
             if (call.method == "finishActivity") {
                 result.success(null)

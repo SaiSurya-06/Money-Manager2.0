@@ -3,7 +3,7 @@ name: Flutter CI/CD
 on:
   push:
     # This accepted branch is validated by PR checks; skip duplicate push builds.
-    branches: [main, master, develop, 'feature/**', 'fix/**', '!feature/credit-card-billing-cycle', '!feature/post-release-enhancements']
+    branches: [main, master, develop, 'feature/**', 'fix/**']
   pull_request:
     branches: [main, master, develop]
   workflow_dispatch:
@@ -54,12 +54,18 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
         with:
-          packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;27.0.12077973
+          packages: platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.0.12077973
       - name: Install SQLite test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get --enforce-lockfile
+      - name: Check Android identity in sources
+        run: |
+          ! git grep -n 'com\.example' -- android lib test ':!android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java'
+          grep -q 'applicationId = "com.saisurya.moneymanager"' android/app/build.gradle
+          grep -q 'namespace = "com.saisurya.moneymanager"' android/app/build.gradle
+          test -f android/app/src/main/kotlin/com/saisurya/moneymanager/MainActivity.kt
       - run: flutter analyze --no-pub --fatal-infos
       - name: Run Flutter tests
         shell: bash
@@ -81,36 +87,31 @@ jobs:
           build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
           (( build_number > 117 ))
           echo "Android version code: $build_number"
+          # Approved identities: production com.saisurya.moneymanager, plus .debug and .internal.
           build_variant() {
             flutter build apk "--$1" --no-pub --android-skip-build-dependency-validation \
               --build-name="$version" --build-number="$build_number"
             bash scripts/verify-android-apk.sh "build/app/outputs/flutter-apk/app-$1.apk" \
-              "com.example.money_manager.$1" "$version" "$build_number"
+              "com.saisurya.moneymanager.$2" "$version" "$build_number"
+            permissions="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump permissions "build/app/outputs/flutter-apk/app-$1.apk")"
+            ! grep -E 'SCHEDULE_EXACT_ALARM|USE_FINGERPRINT' <<< "$permissions"
           }
-          if [[ "$GITHUB_REF_NAME" == 'feature/post-release-enhancements' ]]; then
-            [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
-            (( GITHUB_RUN_NUMBER > 99 ))
-            build_variant profile
-            exit 0
-          fi
-          build_variant debug
-          if [[ "$GITHUB_REF_NAME" == 'fix/production-stabilization' || "$GITHUB_REF_NAME" == 'feature/credit-card-billing-cycle' ]]; then
-            build_variant profile
-            for variant in debug profile; do
-              awk -F ': ' '/certificate SHA-256 digest:/ {print $2}' \
-                "build/app/outputs/flutter-apk/app-$variant.apk.metadata.txt" > "$RUNNER_TEMP/$variant-cert"
-            done
-            cmp "$RUNNER_TEMP/debug-cert" "$RUNNER_TEMP/profile-cert"
-          fi
+          build_variant debug debug
+          build_variant profile internal
+          for variant in debug profile; do
+            awk -F ': ' '/certificate SHA-256 digest:/ {print $2}' \
+              "build/app/outputs/flutter-apk/app-$variant.apk.metadata.txt" > "$RUNNER_TEMP/$variant-cert"
+          done
+          cmp "$RUNNER_TEMP/debug-cert" "$RUNNER_TEMP/profile-cert"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' && github.ref_name != 'main' && github.ref_name != 'feature/post-release-enhancements'
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
         with:
           name: MoneyManager-debug-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-debug.apk*
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' && github.ref_name != 'main' && (github.ref_name == 'fix/production-stabilization' || github.ref_name == 'feature/credit-card-billing-cycle' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feature/post-release-enhancements'))
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
         with:
           name: MoneyManager-profile-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-profile.apk*
@@ -133,7 +134,7 @@ jobs:
   internal-signing:
     name: Sign and verify internal Android APKs
     needs: ci
-    if: github.event_name == 'workflow_dispatch' && inputs.sign_internal_apks && (github.ref_name == 'fix/production-stabilization' || github.ref_name == 'feature/credit-card-billing-cycle')
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_internal_apks && github.ref_type == 'branch' && github.ref_name != 'main'
     runs-on: ubuntu-latest
     environment: android-internal
     steps:
@@ -156,7 +157,8 @@ jobs:
           INTERNAL_KEY_PASSWORD: ${{ secrets.INTERNAL_KEY_PASSWORD }}
           INTERNAL_KEY_ALIAS: ${{ secrets.INTERNAL_KEY_ALIAS }}
           INTERNAL_CERT_SHA256: ${{ vars.INTERNAL_CERT_SHA256 }}
-          RELEASE_CERT_SHA256: ${{ vars.PRODUCTION_CERT_SHA256 }}
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+          RETIRED_CERT_SHA256: ${{ vars.RETIRED_CERT_SHA256 }}
         run: |
           : "${INTERNAL_KEYSTORE_BASE64:?Set INTERNAL_KEYSTORE_BASE64}"
           : "${INTERNAL_STORE_PASSWORD:?Set INTERNAL_STORE_PASSWORD}"
@@ -169,8 +171,10 @@ jobs:
           production="$(printf '%s' "$RELEASE_CERT_SHA256" | normalize)"
           [[ "$expected" =~ ^[a-f0-9]{64}$ && "$production" =~ ^[a-f0-9]{64}$ ]]
           [[ "$expected" != "$production" ]]
-          [[ "$expected" != '91104c4a2ce8535d81f74cf8e5a6d3dcbe99a9ee181d32932fc7164000b78ada' ]]
-          [[ "$expected" != 'be036266d1f5fec18450e0bf3d45ae31bdb87c9ef9581e4b742933718788feea' ]]
+          # Retired fingerprints come from configuration, as a comma separated list.
+          for retired in $(printf '%s' "${RETIRED_CERT_SHA256:-}" | normalize | tr ',' ' '); do
+            [[ "$expected" != "$retired" ]]
+          done
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           umask 077
           key="$(mktemp "$RUNNER_TEMP/internal-key.XXXXXX")"
@@ -218,7 +222,7 @@ jobs:
           cache: true
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;27.0.12077973
+          packages: platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.0.12077973
       - run: flutter pub get --enforce-lockfile
       - name: 🐘 Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -239,6 +243,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+          RETIRED_CERT_SHA256: ${{ vars.RETIRED_CERT_SHA256 }}
           PREVIOUS_VERSION_CODE: ${{ vars.RELEASE_PREVIOUS_VERSION_CODE }}
         run: |
           : "${RELEASE_KEYSTORE_BASE64:?Configure RELEASE_KEYSTORE_BASE64 in android-release}"
@@ -249,11 +254,9 @@ jobs:
 
           expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Invalid release certificate fingerprint'; exit 1; }
-          retired='91104c4a2ce8535d81f74cf8e5a6d3dcbe99a9ee181d32932fc7164000b78ada'
-          [[ "$expected" != "$retired" ]] || { echo 'The previous exposed release certificate has been retired'; exit 1; }
-
-          distributed='be036266d1f5fec18450e0bf3d45ae31bdb87c9ef9581e4b742933718788feea'
-          [[ "$expected" == "$distributed" ]] || { echo 'Release certificate does not match Build 63'; exit 1; }
+          for retired in $(printf '%s' "${RETIRED_CERT_SHA256:-}" | tr -d ':' | tr '[:upper:]' '[:lower:]' | tr ',' ' '); do
+            [[ "$expected" != "$retired" ]] || { echo 'This release certificate has been retired'; exit 1; }
+          done
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/money-manager-release.keystore"
           trap 'rm -f "$RELEASE_KEYSTORE_PATH"' EXIT
@@ -283,13 +286,13 @@ jobs:
           actual="$(awk -F ': ' '/certificate SHA-256 digest:/ {print tolower($2)}' <<< "$report")"
           [[ "$actual" == "$expected" ]] || { echo 'APK signing certificate does not match the approved fingerprint'; exit 1; }
           badging="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$source")"
-          grep -F "package: name='com.example.money_manager' versionCode='$build_number' versionName='$version'" <<< "$badging"
+          grep -F "package: name='com.saisurya.moneymanager' versionCode='$build_number' versionName='$version'" <<< "$badging"
 
           grep -Fx "application-label:'Money Manager'" <<< "$badging"
 
           mkdir -p dist
           cp "$source" "dist/$apk"
-          bash scripts/verify-android-apk.sh "dist/$apk" com.example.money_manager "$version" "$build_number"
+          bash scripts/verify-android-apk.sh "dist/$apk" com.saisurya.moneymanager "$version" "$build_number"
           printf 'tag=%s\nfile=%s\nversion=%s\nbuild=%s\n' "$tag" "$apk" "$version" "$build_number" >> "$GITHUB_OUTPUT"
 
       - name: Upload internal signed candidate

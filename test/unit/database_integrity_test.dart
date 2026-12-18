@@ -187,7 +187,7 @@ void main() {
     addTearDown(tester.view.reset);
     FlutterSecureStorage.setMockInitialValues({});
     final calls = <String>[];
-    for (final channel in [const MethodChannel('com.example.money_manager/activity'), SystemChannels.platform]) {
+    for (final channel in [const MethodChannel('com.saisurya.moneymanager/activity'), SystemChannels.platform]) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call.method);
         return null;
