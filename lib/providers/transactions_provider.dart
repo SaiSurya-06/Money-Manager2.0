@@ -950,6 +950,16 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
   }
 
+  /// The rows an Excel export holds: the ledger filters as shown (accounts, tags, type, search,
+  /// amounts), then the chosen export range by calendar day. Split parts are never included, so a
+  /// split counts once through its parent (Audit v2 #60, #99).
+  List<Transaction> excelExportTransactions({DateTimeRange? dateRange}) {
+    final rows = getFilteredTransactions().where((tx) =>
+        dateRange == null || DateHelpers.isWithinDays(tx.date, dateRange.start, dateRange.end)).toList();
+    rows.sort((a, b) => b.date.compareTo(a.date));
+    return rows;
+  }
+
   Future<void> exportTransactionsToExcel(
     BuildContext context, {
     DateTimeRange? dateRange,
@@ -968,17 +978,7 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         for (var row in accountList) row['id'] as int: row['name'] as String
       };
 
-      List<Transaction> exportTxs = state.transactions;
-      if (dateRange != null) {
-        final startOfDay = DateTime(dateRange.start.year, dateRange.start.month, dateRange.start.day);
-        final endOfDay = DateTime(dateRange.end.year, dateRange.end.month, dateRange.end.day, 23, 59, 59, 999);
-        exportTxs = state.transactions.where((tx) {
-          return (tx.date.isAfter(startOfDay) || tx.date.isAtSameMomentAs(startOfDay)) &&
-                 (tx.date.isBefore(endOfDay) || tx.date.isAtSameMomentAs(endOfDay));
-        }).toList();
-      }
-
-      exportTxs.sort((a, b) => b.date.compareTo(a.date));
+      final exportTxs = excelExportTransactions(dateRange: dateRange);
 
       state = state.copyWith(isLoading: false);
 

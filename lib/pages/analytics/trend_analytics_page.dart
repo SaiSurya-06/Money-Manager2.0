@@ -319,15 +319,14 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
   }
 
   Future<void> _selectCustomDateRange() async {
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-      initialDateRange: ref.read(analyticsDateRangeProvider) ?? DateTimeRange(
+    final current = ref.read(analyticsDateRangeProvider);
+    final picked = await pickDateRange(
+      context,
+      current: current,
+      initial: current ?? DateTimeRange(
         start: DateTime.now().subtract(const Duration(days: 30)),
         end: DateTime.now(),
       ),
-      builder: pickerTheme,
     );
     if (picked != null) {
       ref.read(analyticsDateRangeProvider.notifier).state = picked;
