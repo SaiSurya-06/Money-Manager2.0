@@ -24,8 +24,7 @@ import '../../models/category.dart';
 /// input (#60); a new month hides the old month's figures until its own arrive.
 bool moneyMapShowsSpinner(PlanningState planning, MoneyIntelligenceState intel) {
   final planningReady = !planning.isLoading || planning.isCompleted;
-  final reportReady = intel.report != null && intel.reportMonth == intel.selectedMonth;
-  return !planningReady || (intel.isLoading && !reportReady);
+  return !planningReady || (intel.isLoading && intel.currentReport == null);
 }
 
 class BudgetsPage extends ConsumerStatefulWidget {
@@ -630,13 +629,13 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
           const SizedBox(height: 24),
 
           // Top Recommendation card
-          if (intelState.report != null && intelState.report!.insights.isNotEmpty) ...[
+          if (intelState.currentReport != null && intelState.currentReport!.insights.isNotEmpty) ...[
             Text(
               'Advisor Recommendation',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor, fontFamily: 'Inter'),
             ),
             const SizedBox(height: 12),
-            _buildTopRecommendation(intelState.report!.insights.first, textColor),
+            _buildTopRecommendation(intelState.currentReport!.insights.first, textColor),
             const SizedBox(height: 24),
           ],
         ],

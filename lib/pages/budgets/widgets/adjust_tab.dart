@@ -167,21 +167,21 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                     child: const Text('Evaluate Purchase'),
                   ),
                   
-                  if (intelState.report != null && intelState.simulatedPurchaseAmount > 0) ...[
+                  if (intelState.currentReport != null && intelState.simulatedPurchaseAmount > 0) ...[
                     const SizedBox(height: 16),
                     const Divider(),
                     const SizedBox(height: 12),
                     Text(
-                      intelState.report!.purchase.isApproved ? '✔ PURCHASE APPROVED' : '⚠ PURCHASE NOT RECOMMENDED',
+                      intelState.currentReport!.purchase.isApproved ? '✔ PURCHASE APPROVED' : '⚠ PURCHASE NOT RECOMMENDED',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
-                        color: intelState.report!.purchase.isApproved ? Colors.greenAccent : Colors.redAccent,
+                        color: intelState.currentReport!.purchase.isApproved ? Colors.greenAccent : Colors.redAccent,
                       ),
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      intelState.report!.purchase.explanation,
+                      intelState.currentReport!.purchase.explanation,
                       style: TextStyle(color: textColor.withValues(alpha: 0.8), fontSize: 13),
                     ),
                     const SizedBox(height: 12),
@@ -189,7 +189,7 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Remaining Runway Fund:', style: TextStyle(color: textColor.withValues(alpha: 0.6), fontSize: 12)),
-                        Text('${CurrencyFormatter.symbol}${intelState.report!.purchase.postPurchaseEmergencyFund.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('${CurrencyFormatter.symbol}${intelState.currentReport!.purchase.postPurchaseEmergencyFund.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                       ],
                     ),
                   ],
@@ -200,16 +200,16 @@ class _AdjustTabState extends ConsumerState<AdjustTab> {
           const SizedBox(height: 24),
 
           // 3. AI Suggestions / Recommendations
-          if (intelState.report != null && intelState.report!.insights.isNotEmpty) ...[
+          if (intelState.currentReport != null && intelState.currentReport!.insights.isNotEmpty) ...[
             Text('AI Insights & Suggestions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
             const SizedBox(height: 12),
             
             ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: intelState.report!.insights.length,
+              itemCount: intelState.currentReport!.insights.length,
               itemBuilder: (context, index) {
-                final insight = intelState.report!.insights[index];
+                final insight = intelState.currentReport!.insights[index];
                 return Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: GlassmorphismCard(

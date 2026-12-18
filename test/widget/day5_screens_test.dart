@@ -72,6 +72,11 @@ void main() {
         isTrue,
         reason: 'the previous month figures stay hidden');
     expect(moneyMapShowsSpinner(done, intel(report: report, reportMonth: month)), isFalse);
+    // A failed recalculation leaves last month's report behind: no spinner, but no old figures either.
+    final stale = intel(report: report, reportMonth: '2020-01', selected: month);
+    expect(moneyMapShowsSpinner(done, stale), isFalse);
+    expect(stale.currentReport, isNull);
+    expect(intel(report: report, reportMonth: month).currentReport, same(report));
   });
 
   group('dashboard', () {
@@ -92,7 +97,8 @@ void main() {
         ],
         child: MaterialApp(theme: ThemeData.dark(), home: const DashboardPage()),
       ));
-      await tester.pumpAndSettle();
+      // Placeholders and chart animations never settle, so advance by fixed time.
+      await tester.pump(const Duration(seconds: 2));
     }
 
     testWidgets('#63 a refresh updates figures in place; only the first load shows placeholders', (tester) async {
@@ -100,7 +106,7 @@ void main() {
       expect(find.byType(TodaySummaryCard), findsNothing, reason: 'first load: placeholders');
 
       analytics.publish(_figures());
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
       expect(find.byType(TodaySummaryCard), findsOneWidget);
 
       analytics.publish(_figures(isLoading: true));
@@ -122,10 +128,10 @@ void main() {
       double opacity() => tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity;
       expect(opacity(), 1.0);
       await tester.drag(scroll, const Offset(0, -150));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(opacity(), 0.0, reason: 'the button hides while scrolling down');
       await tester.drag(scroll, const Offset(0, 150));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(opacity(), 1.0, reason: 'and returns when scrolling back');
       expect(calendarBuilds, 0, reason: 'the calendar is not rebuilt by the direction change');
     });

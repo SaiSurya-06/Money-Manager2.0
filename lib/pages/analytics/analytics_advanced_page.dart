@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/date_helpers.dart';
 
 class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
   const AnalyticsAdvancedPage({super.key});
@@ -33,10 +34,10 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
       SELECT c.id, c.name, c.color, strftime('%Y-%m', t.date) as month, SUM(t.amount) as total
       FROM transaction_log t
       INNER JOIN category c ON t.category_id = c.id
-      WHERE t.type = 'expense' AND strftime('%Y-%m', t.date) >= ? AND strftime('%Y-%m', t.date) <= ? AND c.type != 'person'
+      WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
       GROUP BY c.id, month
       ORDER BY month ASC
-    ''', [startStr, endStr]);
+    ''', [DateHelpers.monthRange(startStr).first, DateHelpers.monthRange(endStr).last]);
 
     return results;
   }
@@ -49,10 +50,10 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         SELECT c.name, c.color, SUM(t.amount) as total
         FROM transaction_log t
         INNER JOIN category c ON t.category_id = c.id
-        WHERE t.type = 'expense' AND strftime('%Y-%m', t.date) = ? AND c.type != 'person'
+        WHERE t.type = 'expense' AND t.date >= ? AND t.date < ? AND c.type != 'person'
         GROUP BY t.category_id
         ORDER BY total DESC
-      ''', [month]);
+      ''', DateHelpers.monthRange(month));
     }
 
     return {

@@ -83,8 +83,8 @@ class MoneyMapViewModel extends StateNotifier<MoneyMapState> {
         )) {
     // Listen to changes in the intelligence report and update state
     _ref.listen<MoneyIntelligenceState>(moneyIntelligenceProvider, (previous, next) {
-      if (next.report != null) {
-        _updateFromReport(next.report!);
+      if (next.currentReport != null) {
+        _updateFromReport(next.currentReport!);
       } else if (next.errorMessage != null) {
         state = state.copyWith(isLoading: false, errorMessage: next.errorMessage);
       }
@@ -92,8 +92,8 @@ class MoneyMapViewModel extends StateNotifier<MoneyMapState> {
     
     // Initial fetch if report exists
     final currentIntel = _ref.read(moneyIntelligenceProvider);
-    if (currentIntel.report != null) {
-      _updateFromReport(currentIntel.report!);
+    if (currentIntel.currentReport != null) {
+      _updateFromReport(currentIntel.currentReport!);
     }
   }
 

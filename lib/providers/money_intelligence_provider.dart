@@ -30,6 +30,10 @@ class MoneyIntelligenceState {
     this.errorMessage,
   });
 
+  /// The report for [selectedMonth], or null while only another month's report is held.
+  /// Screens read this, so a failed or slow recalculation never shows last month's figures under this month.
+  MoneyIntelligenceReport? get currentReport => reportMonth == selectedMonth ? report : null;
+
   MoneyIntelligenceState copyWith({
     MoneyIntelligenceReport? report,
     String? reportMonth,

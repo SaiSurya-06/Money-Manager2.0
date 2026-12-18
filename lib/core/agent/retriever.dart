@@ -2,6 +2,7 @@ import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
 import 'execution_plan.dart';
+import '../utils/date_helpers.dart';
 
 class RetrievedData {
   final List<Map<String, dynamic>> transactions;
@@ -80,11 +81,17 @@ class DatabaseRetriever {
 
       if (targetMonth != null) {
         final monthStr = "$targetYear-${targetMonth.toString().padLeft(2, '0')}";
-        conditions.add("strftime('%Y-%m', t.date) = ?");
-        args.add(monthStr);
+        if (targetYear != null) {
+          // A date range lets SQLite use the date index (#83).
+          conditions.add('t.date >= ? AND t.date < ?');
+          args.addAll(DateHelpers.monthRange(monthStr));
+        } else {
+          conditions.add("strftime('%Y-%m', t.date) = ?");
+          args.add(monthStr);
+        }
       } else if (targetYear != null) {
-        conditions.add("strftime('%Y', t.date) = ?");
-        args.add(targetYear.toString());
+        conditions.add('t.date >= ? AND t.date < ?');
+        args.addAll(['$targetYear-01-01', '${targetYear + 1}-01-01']);
       }
 
       if (plan.minAmount != null) {

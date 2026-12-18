@@ -209,7 +209,7 @@ void main() {
       // Saving a recurring entry posts what it makes due.
       expect(await ledger.addTransaction(accountId: bank, categoryId: food, title: 'UAT_Plan',
           amount: 99.99, type: 'expense', date: start, recurrence: 'monthly', isPrivate: false), isTrue);
-      final plan = (await dao.getAllTransactions()).firstWhere((t) => t.title == 'UAT_Plan');
+      final plan = (await dao.getAllTransactions()).firstWhere((t) => t.title == 'UAT_Plan' && t.recurrence == 'monthly');
       expect(await postedFor(plan.id!), greaterThanOrEqualTo(2));
     });
 
@@ -288,6 +288,7 @@ void main() {
       addTearDown(container.dispose);
       final ledger = container.read(transactionsProvider.notifier);
       await eventually(() => container.read(transactionsProvider).transactions.length == 3, 'loaded');
+      await eventually(() => !container.read(accountsProvider).isLoading, 'accounts loaded');
 
       final first = ledger.getFilteredTransactions();
       expect(first.map((t) => t.title), ['UAT_B', 'UAT_C', 'UAT_A']);

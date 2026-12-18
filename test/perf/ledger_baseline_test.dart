@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/core/finance/ledger_rules.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -46,7 +47,8 @@ void main() {
           'amount': 1.25,
           'amount_minor': 125,
           'type': i.isEven ? 'income' : 'expense',
-          'date': '2026-${(i % 12 + 1).toString().padLeft(2, '0')}-15',
+          // Seven years, so one month holds about 1% of the ledger (Day 5 comparison).
+          'date': '${2020 + (i * 5) % 7}-${(i * 7 % 12 + 1).toString().padLeft(2, '0')}-${(i * 3 % 28 + 1).toString().padLeft(2, '0')}',
           'created_at': '2026-01-01',
         });
       }
@@ -64,11 +66,30 @@ void main() {
 
       final dao = TransactionDao();
       final all = await median(() async => expect(await dao.getAllTransactions(), hasLength(rows)));
-      final month = await median(() async => dao.getTransactionsForMonth('2026-03'));
+      final month = await median(() async => dao.getTransactionsForMonth('2023-06'));
       final byAccount = await median(() async => dao.getTransactionsForAccount(account));
       final search = await median(() async =>
           db.query('transaction_log', where: 'title LIKE ?', whereArgs: ['%99%']));
       final recalc = await median(() => db.transaction(AppDatabase.instance.recalculateAllBalances));
+      // Day 5 (#83): the same data with the ledger indexes dropped and the old
+      // strftime filters, on this runner, so the two are directly comparable.
+      Future<int> budgetMonth(String where, List<Object?> args) => median(() async => db.rawQuery('''
+          SELECT r.category_id, SUM(r.amount_minor) FROM ${LedgerRules.categoryRows} r
+          WHERE ${LedgerRules.budgetSpending('r')} AND $where GROUP BY r.category_id''', args));
+      final spendNew = await budgetMonth('r.date >= ? AND r.date < ?', ['2023-06-01', '2023-07-01']);
+      for (final index in ['date', 'account', 'category', 'parent']) {
+        await db.execute('DROP INDEX transaction_log_$index');
+      }
+      final monthOld = await median(() async => db.query('transaction_log',
+          where: "strftime('%Y-%m', date) = ?", whereArgs: ['2023-06']));
+      final accountOld = await median(() async => dao.getTransactionsForAccount(account));
+      // Without the parent index this query is quadratic, so it is timed once and only on small ledgers.
+      final spendOld = rows <= 10000
+          ? await budgetMonth("strftime('%Y-%m', r.date) = ?", ['2023-06'])
+          : -1;
+      // ignore: avoid_print
+      print('PERF5 rows=$rows month_new=$month month_old=$monthOld account_new=$byAccount '
+          'account_old=$accountOld budget_month_new=$spendNew budget_month_old=$spendOld');
       // ignore: avoid_print
       print('PERF rows=$rows median_ms all=$all month=$month account=$byAccount search=$search recalc=$recalc');
     }, timeout: const Timeout(Duration(minutes: 5)));

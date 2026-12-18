@@ -240,6 +240,10 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
       if (previous?.status != next.status || previous?.profile?.id != next.profile?.id) {
         _routerNotifier.update();
       }
+      if (previous?.status != AuthStatus.authenticated && next.status == AuthStatus.authenticated) {
+        // The app may have locked on resume after a day change; reload once it is unlocked (#93).
+        ref.read(dayRolloverProvider).onResumed();
+      }
       if (next.status == AuthStatus.authenticated && !_reportCatchUpStarted) {
         _reportCatchUpStarted = true;
         // Wait for the dashboard to load and settle before the reports are prepared (#70).

@@ -68,6 +68,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       if (!_loadedOnce) state = state.copyWith(isLoading: true);
       final accounts = await _accountDao.getAllAccounts(includeArchived: true);
       final activeAccountOrder = await _accountDao.getActiveAccountOrder();
+      if (!mounted) return;
       state = state.copyWith(
         accounts: accounts,
         activeAccountOrder: activeAccountOrder,
@@ -76,6 +77,7 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       );
       _loadedOnce = true;
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
           isLoading: false, errorMessage: 'Failed to load accounts: $e');
     }
