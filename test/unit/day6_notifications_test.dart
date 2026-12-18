@@ -45,10 +45,10 @@ void main() {
     test('a daily reminder keeps its wall time across a daylight saving change', () {
       final newYork = tz.getLocation('America/New_York');
       // The US clocks went forward on 8 March 2026.
-      final before = NotificationService.nextDaily(tz.TZDateTime(newYork, 2026, 3, 7, 12, 0), 8, 0);
+      final before = NotificationService.nextDaily(tz.TZDateTime(newYork, 2026, 3, 6, 12, 0), 8, 0);
       final after = NotificationService.nextDaily(tz.TZDateTime(newYork, 2026, 3, 8, 12, 0), 8, 0);
-      expect((before.hour, before.timeZoneOffset), (8, const Duration(hours: -5)));
-      expect((after.hour, after.timeZoneOffset), (8, const Duration(hours: -4)));
+      expect((before.day, before.hour, before.timeZoneOffset), (7, 8, const Duration(hours: -5)));
+      expect((after.day, after.hour, after.timeZoneOffset), (9, 8, const Duration(hours: -4)));
     });
 
     test('the same wall time is a different instant in a different zone', () {

@@ -37,7 +37,7 @@ class NotificationService {
     }
   }
 
-  /// Notification ids that stay the same between runs, unlike String.hashCode (#113).
+  /// Notification ids that stay the same between runs, unlike the built-in string hash (#113).
   @visibleForTesting
   static int stableId(int base, String text) {
     var hash = 0x811c9dc5;

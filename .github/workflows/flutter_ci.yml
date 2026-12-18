@@ -87,6 +87,8 @@ jobs:
           build_number=$(( GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET ))
           (( build_number > 117 ))
           echo "Android version code: $build_number"
+          set -E
+          trap 'echo "::error::Android build step failed near line $LINENO"' ERR
           # Approved identities: production com.saisurya.moneymanager, plus .debug and .internal.
           build_variant() {
             flutter build apk "--$1" --no-pub --android-skip-build-dependency-validation \
@@ -94,7 +96,10 @@ jobs:
             bash scripts/verify-android-apk.sh "build/app/outputs/flutter-apk/app-$1.apk" \
               "com.saisurya.moneymanager.$2" "$version" "$build_number"
             permissions="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump permissions "build/app/outputs/flutter-apk/app-$1.apk")"
-            ! grep -E 'SCHEDULE_EXACT_ALARM|USE_FINGERPRINT' <<< "$permissions"
+            if grep -E 'SCHEDULE_EXACT_ALARM|USE_FINGERPRINT' <<< "$permissions"; then
+              echo '::error::An unused permission is in the merged manifest'
+              exit 1
+            fi
           }
           build_variant debug debug
           build_variant profile internal
