@@ -73,17 +73,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                     _selectedTxs.toList(),
                     cat.id!,
                   );
-                  if (success && mounted) {
+                  if (success && mounted && context.mounted) {
                     ToastNotification.show(context, 'Updated category for ${_selectedTxs.length} transactions.');
                     setState(() {
                       _isSelectionMode = false;
                       _selectedTxs.clear();
                     });
-                  } else if (!success && mounted) {
+                  } else if (!success && mounted && context.mounted) {
                     ToastNotification.show(context,
                         ref.read(transactionsProvider).errorMessage ?? 'Category change failed.',
                         isError: true);
                   }
+                  if (!context.mounted) return;
                   Navigator.pop(context);
                 },
               );
@@ -109,16 +110,17 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
             onPressed: () async {
               final success = await ref.read(transactionsProvider.notifier).bulkDeleteTransactions(_selectedTxs.toList());
-              if (!success && mounted) {
+              if (!success && mounted && context.mounted) {
                 ToastNotification.show(context, ref.read(transactionsProvider).errorMessage ?? 'The transactions could not be deleted.', isError: true);
               }
-              if (success && mounted) {
+              if (success && mounted && context.mounted) {
                 ToastNotification.show(context, 'Deleted ${_selectedTxs.length} transactions.');
                 setState(() {
                   _isSelectionMode = false;
                   _selectedTxs.clear();
                 });
               }
+              if (!context.mounted) return;
               Navigator.pop(context);
             },
             child: const Text('Delete'),
@@ -268,7 +270,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                   recurrence: 'none',
                                   isPrivate: false,
                                 );
-                                if (success && mounted) {
+                                if (success && mounted && context.mounted) {
                                   ToastNotification.show(
                                     context,
                                     'Quick Logged: ${tmpl.title} (${CurrencyFormatter.format(tmpl.amount, currency)}) to $accountName',
@@ -2181,6 +2183,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                             );
                             if (confirmed == true) {
                               await ref.read(transactionsProvider.notifier).deletePreset(preset['id'] as int);
+                              if (!context.mounted) return;
                               ToastNotification.show(context, 'Preset deleted.');
                             }
                           },
@@ -2213,7 +2216,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                     }
                     await ref.read(transactionsProvider.notifier).savePreset(name);
                     _presetNameController.clear();
-                    if (mounted) {
+                    if (mounted && context.mounted) {
                       ToastNotification.show(context, 'Preset "$name" saved.');
                     }
                   },

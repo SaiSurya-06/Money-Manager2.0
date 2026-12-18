@@ -77,126 +77,6 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
     );
   }
 
-  void _showConflictResolverDialog(BuildContext context, PartnerSyncState syncState, ConflictRecord conflict) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return StatefulBuilder(
-          builder: (context, setState) {
-            final localBal = conflict.localData['balance'] as double? ?? 0.0;
-            final partnerBal = conflict.partnerData['balance'] as double? ?? 0.0;
-            final localLimit = conflict.localData['limit_amount'] as double?;
-            final partnerLimit = conflict.partnerData['limit_amount'] as double?;
-            
-            return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-              title: Text(
-                'Resolve Conflict: ${conflict.name}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, fontFamily: 'Inter'),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'This account has different values on both devices. Choose which version to keep:',
-                    style: TextStyle(fontSize: 13, height: 1.4, fontFamily: 'Inter'),
-                  ),
-                  const SizedBox(height: 20),
-                  
-                  // Option 1: Keep Mine
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await ref.read(partnerSyncProvider.notifier).resolveConflict(conflict, true);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Resolved: Kept your local version.')),
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.5)),
-                        borderRadius: BorderRadius.circular(10),
-                        color: const Color(0xFFE53935).withValues(alpha: 0.04),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Keep My Version', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935), fontFamily: 'Inter')),
-                                const SizedBox(height: 4),
-                                Text('Balance: ${CurrencyFormatter.format(localBal, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                                if (localLimit != null)
-                                  Text('Limit: ${CurrencyFormatter.format(localLimit, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Color(0xFFE53935)),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  
-                  // Option 2: Keep Partner's
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await ref.read(partnerSyncProvider.notifier).resolveConflict(conflict, false);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Resolved: Kept partner\'s version.')),
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.green.withValues(alpha: 0.5)),
-                        borderRadius: BorderRadius.circular(10),
-                        color: Colors.green.withValues(alpha: 0.04),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Keep ${syncState.partnerName}\'s Version', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.green, fontFamily: 'Inter')),
-                                const SizedBox(height: 4),
-                                Text('Balance: ${CurrencyFormatter.format(partnerBal, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                                if (partnerLimit != null)
-                                  Text('Limit: ${CurrencyFormatter.format(partnerLimit, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Colors.green),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final syncState = ref.watch(partnerSyncProvider);
@@ -223,13 +103,6 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
     final hex = '0xFF${widget.account.color.replaceAll("#", "")}';
     final cardColor = Color(int.tryParse(hex) ?? 0xFFE53935);
 
-    // Check conflict for this account
-    final accountConflict = syncState.conflicts.firstWhere(
-      (c) => c.type == 'account' && c.name == widget.account.name,
-      orElse: () => ConflictRecord(type: '', name: '', localData: {}, partnerData: {}),
-    );
-    final hasConflict = accountConflict.name.isNotEmpty;
-
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
@@ -243,62 +116,6 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
       ),
       body: Column(
         children: [
-          // Conflict warning banner
-          if (hasConflict)
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFC107).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFFC107).withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.warning_amber_rounded, color: Color(0xFFFFB300), size: 28),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Sync Conflict Detected',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
-                            fontFamily: 'Inter',
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'This account has conflicting details on the server.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey,
-                            fontFamily: 'Inter',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFB300),
-                      foregroundColor: Colors.black,
-                      minimumSize: const Size(70, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    onPressed: () => _showConflictResolverDialog(context, syncState, accountConflict),
-                    child: const Text(
-                      'Resolve',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
 
           // Header Card showing Account Balance info
           Padding(

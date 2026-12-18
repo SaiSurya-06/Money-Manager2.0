@@ -146,21 +146,6 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
     }
   }
 
-  // Load archived report for the Time Machine capability
-  Future<MoneyIntelligenceReport?> getArchivedReport(String month) async {
-    try {
-      final db = await AppDatabase.instance.database;
-      final results = await db.query(
-        'intelligence_report_history',
-        where: 'month = ?',
-        whereArgs: [month],
-      );
-      if (results.isEmpty) return null;
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
 }
 
 final moneyIntelligenceProvider = StateNotifierProvider<MoneyIntelligenceNotifier, MoneyIntelligenceState>((ref) {

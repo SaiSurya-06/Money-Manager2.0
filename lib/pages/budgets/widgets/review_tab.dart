@@ -136,6 +136,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                               _notesController.text.isNotEmpty ? _notesController.text : null,
                             );
 
+                            if (!mounted || !context.mounted) return;
                             setState(() {
                               _selectedMood = null;
                               _selectedReasonTags.clear();

@@ -106,7 +106,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                       fromAccountId: selected.id!,
                       amount: amt,
                     );
-                if (!mounted) return;
+                if (!mounted || !context.mounted) return;
                 if (success) {
                   ToastNotification.show(context, 'Contributed ${CurrencyFormatter.format(amt, currency)} to ${goal.name}!');
                   Navigator.pop(context);
@@ -197,7 +197,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                       toAccountId: selected.id!,
                       amount: amt,
                     );
-                if (!mounted) return;
+                if (!mounted || !context.mounted) return;
                 if (success) {
                   ToastNotification.show(context, 'Withdrew ${CurrencyFormatter.format(amt, currency)} from ${goal.name}!');
                   Navigator.pop(context);
@@ -871,7 +871,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                               );
                               if (confirmed != true) return;
                               final saved = await ref.read(budgetsProvider.notifier).applyOptimizations(changes);
-                              if (!mounted) return;
+                              if (!mounted || !context.mounted) return;
                               ToastNotification.show(context,
                                   saved ? '${changes.length} budget${changes.length == 1 ? '' : 's'} reduced.'
                                         : 'The budgets could not be saved. Nothing was changed.',

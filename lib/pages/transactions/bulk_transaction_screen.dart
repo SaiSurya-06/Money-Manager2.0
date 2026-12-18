@@ -389,7 +389,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                 children: [
                   Text(
                     'Transaction #${index + 1}',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textColor.withOpacity(0.6)),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textColor.withValues(alpha: 0.6)),
                   ),
                   if (widget.mode == BulkMode.add)
                     IconButton(
@@ -411,7 +411,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
               Container(
                 height: 40,
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.white12 : Colors.black.withOpacity(0.04),
+                  color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
@@ -432,7 +432,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                   TextButton(
                     onPressed: () => _selectDate(context, row),
                     style: TextButton.styleFrom(
-                      backgroundColor: isDark ? Colors.white10 : Colors.black.withOpacity(0.03),
+                      backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.03),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                     ),
@@ -458,7 +458,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 8),
                         focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: Colors.blueAccent.withOpacity(0.6)),
+                          borderSide: BorderSide(color: Colors.blueAccent.withValues(alpha: 0.6)),
                         ),
                       ),
                       style: TextStyle(color: textColor, fontSize: 14),
@@ -477,7 +477,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 8),
                         focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: Colors.blueAccent.withOpacity(0.6)),
+                          borderSide: BorderSide(color: Colors.blueAccent.withValues(alpha: 0.6)),
                         ),
                       ),
                       style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold),

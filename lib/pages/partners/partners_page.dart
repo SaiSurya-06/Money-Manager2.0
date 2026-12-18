@@ -165,6 +165,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
       return;
     }
 
+    if (!mounted) return;
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -238,6 +239,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
 
     if (confirm == true) {
       await ref.read(partnerSyncProvider.notifier).disconnect();
+      if (!mounted) return;
       setState(() {
         _generatedInviteCode = null;
         _urlController.clear();
@@ -937,10 +939,6 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             ),
           ),
 
-        // Conflict warning banner
-        if (syncState.conflicts.isNotEmpty)
-          _buildConflictBanner(context, syncState, isDark, textColor, subTextColor),
-
         // Sticky Note: Manual Sync Reminder
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -1208,186 +1206,6 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
     );
   }
 
-  Widget _buildConflictBanner(
-    BuildContext context,
-    PartnerSyncState syncState,
-    bool isDark,
-    Color textColor,
-    Color subTextColor,
-  ) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFC107).withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFFC107).withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFFFB300), size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Sync Conflict Detected',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                    fontFamily: 'Inter',
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${syncState.conflicts.length} account(s) have conflicting details.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: subTextColor,
-                    fontFamily: 'Inter',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFFB300),
-              foregroundColor: Colors.black,
-              minimumSize: const Size(70, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => _showConflictResolverDialog(context, syncState),
-            child: const Text(
-              'Resolve',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showConflictResolverDialog(BuildContext context, PartnerSyncState syncState) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return StatefulBuilder(
-          builder: (context, setState) {
-            if (syncState.conflicts.isEmpty) {
-              Navigator.pop(context);
-              return const SizedBox.shrink();
-            }
-            final conflict = syncState.conflicts.first;
-            
-            final localBal = conflict.localData['balance'] as double? ?? 0.0;
-            final partnerBal = conflict.partnerData['balance'] as double? ?? 0.0;
-            final localLimit = conflict.localData['limit_amount'] as double?;
-            final partnerLimit = conflict.partnerData['limit_amount'] as double?;
-            
-            return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-              title: Text(
-                'Resolve Conflict: ${conflict.name}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, fontFamily: 'Inter'),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'This account has different values on both devices. Choose which version to keep:',
-                    style: TextStyle(fontSize: 13, height: 1.4, fontFamily: 'Inter'),
-                  ),
-                  const SizedBox(height: 20),
-                  
-                  // Option 1: Keep Mine
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await ref.read(partnerSyncProvider.notifier).resolveConflict(conflict, true);
-                      ToastNotification.show(context, 'Resolved: Kept your local version.');
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.5)),
-                        borderRadius: BorderRadius.circular(10),
-                        color: const Color(0xFFE53935).withValues(alpha: 0.04),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Keep My Version', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935), fontFamily: 'Inter')),
-                                const SizedBox(height: 4),
-                                Text('Balance: ${CurrencyFormatter.format(localBal, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                                if (localLimit != null)
-                                  Text('Limit: ${CurrencyFormatter.format(localLimit, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Color(0xFFE53935)),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  
-                  // Option 2: Keep Partner's
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await ref.read(partnerSyncProvider.notifier).resolveConflict(conflict, false);
-                      ToastNotification.show(context, 'Resolved: Kept partner\'s version.');
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.green.withValues(alpha: 0.5)),
-                        borderRadius: BorderRadius.circular(10),
-                        color: Colors.green.withValues(alpha: 0.04),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Keep ${syncState.partnerName}\'s Version', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.green, fontFamily: 'Inter')),
-                                const SizedBox(height: 4),
-                                Text('Balance: ${CurrencyFormatter.format(partnerBal, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                                if (partnerLimit != null)
-                                  Text('Limit: ${CurrencyFormatter.format(partnerLimit, syncState.partnerCurrency)}', style: const TextStyle(fontSize: 12, fontFamily: 'Inter')),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Colors.green),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
   Widget _buildSecurityDiagram(bool isDark, Color textColor, Color subTextColor) {
     return GlassmorphismCard(
       padding: const EdgeInsets.all(16),

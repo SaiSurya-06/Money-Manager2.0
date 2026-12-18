@@ -111,7 +111,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                 }
 
                 final success = await ref.read(debtsProvider.notifier).recordPayment(debt.id!, amt, selected.id!);
-                if (!mounted) return;
+                if (!mounted || !context.mounted) return;
                 if (success) {
                   ToastNotification.show(context, 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.');
                   Navigator.pop(context);

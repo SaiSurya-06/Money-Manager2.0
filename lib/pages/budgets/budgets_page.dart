@@ -657,7 +657,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
       borderRadius: BorderRadius.circular(8),
       child: Container(
         height: 14,
-        color: Colors.grey.withOpacity(0.15),
+        color: Colors.grey.withValues(alpha: 0.15),
         child: Row(
           children: [
             if (needs > 0)
@@ -766,7 +766,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
                     child: LinearProgressIndicator(
                       value: percent,
                       minHeight: 6,
-                      backgroundColor: Colors.grey.withOpacity(0.15),
+                      backgroundColor: Colors.grey.withValues(alpha: 0.15),
                       valueColor: AlwaysStoppedAnimation<Color>(isOver ? Colors.redAccent : Colors.blueAccent),
                     ),
                   ),

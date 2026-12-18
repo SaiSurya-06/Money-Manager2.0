@@ -231,6 +231,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ...blueprintLimitsMinor(wantsCatIds, _targetWants, _categorySpendAverages),
     };
 
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     if (limits.isEmpty) {
       messenger.showSnackBar(const SnackBar(

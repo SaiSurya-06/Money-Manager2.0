@@ -519,6 +519,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
           await HomeWidget.saveWidgetData<String>('net_worth', '••••••');
           await HomeWidget.saveWidgetData<String>('today_spend', todaySpendStr);
+          await HomeWidget.saveWidgetData<String>('today_spend_date', now.toIso8601String().substring(0, 10));
           await HomeWidget.saveWidgetData<String>('today_income', todayIncomeStr);
           await HomeWidget.updateWidget(
             name: 'MoneyWidgetProvider',

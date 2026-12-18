@@ -43,6 +43,8 @@ class MainActivity: FlutterFragmentActivity() {
             if (call.method == "finishActivity") {
                 result.success(null)
                 finish()
+            } else if (call.method == "timeZone") {
+                result.success(java.util.TimeZone.getDefault().id)
             } else {
                 result.notImplemented()
             }

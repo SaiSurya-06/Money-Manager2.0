@@ -6,8 +6,8 @@ import 'package:money_manager/widgets/common/premium_error_widget.dart';
 void main() {
   testWidgets('PremiumErrorWidget Golden UI Test', (WidgetTester tester) async {
     // Set a fixed screen size/viewport for deterministic screenshot comparison
-    tester.binding.window.physicalSizeTestValue = const Size(1080, 1920);
-    tester.binding.window.devicePixelRatioTestValue = 2.0;
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 2.0;
 
     final errorDetails = FlutterErrorDetails(
       exception: Exception('Database migration failed: SQLite error 1 (no such table: transaction_log)'),
@@ -39,8 +39,8 @@ void main() {
 
     // Reset window settings after the test runs
     addTearDown(() {
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
   });
 }

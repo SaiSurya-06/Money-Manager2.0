@@ -30,9 +30,5 @@ linter:
 analyzer:
   errors:
     invalid_annotation_target: ignore
-    use_build_context_synchronously: ignore
-    deprecated_member_use: ignore
-    depend_on_referenced_packages: ignore
-    avoid_print: ignore
     curly_braces_in_flow_control_structures: ignore
 

@@ -6,7 +6,6 @@ import 'package:quick_actions/quick_actions.dart';
 import '../common/premium_background.dart';
 import '../../pages/transactions/transaction_form.dart';
 import '../../providers/budgets_provider.dart';
-import '../../providers/partner_sync_provider.dart';
 
 class ScaffoldWithBottomNavBar extends ConsumerStatefulWidget {
   final Widget child;
@@ -113,7 +112,6 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final budgetsState = ref.watch(budgetsProvider);
-    final partnerSyncState = ref.watch(partnerSyncProvider);
 
     // Check if any budget is overspent
     bool isAnyBudgetOverspent = false;
@@ -126,9 +124,6 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
       }
     }
 
-    // Check if any sync conflicts exist
-    bool isAnySyncConflict = partnerSyncState.conflicts.isNotEmpty;
-    
     return Scaffold(
       body: GestureDetector(
         onHorizontalDragEnd: (details) {
@@ -201,19 +196,8 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
                       : const Icon(Icons.map),
                   label: 'Money Map',
                 ),
-                BottomNavigationBarItem(
-                  icon: isAnySyncConflict
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.grid_view_rounded),
-                        )
-                      : const Icon(Icons.grid_view_rounded),
-                  activeIcon: isAnySyncConflict
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.grid_view_rounded),
-                        )
-                      : const Icon(Icons.grid_view_rounded),
+                const BottomNavigationBarItem(
+                  icon: Icon(Icons.grid_view_rounded),
                   label: 'More',
                 ),
               ],

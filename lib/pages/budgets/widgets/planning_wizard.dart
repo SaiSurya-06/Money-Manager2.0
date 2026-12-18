@@ -463,7 +463,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                       style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
                       decoration: InputDecoration(
                         prefixText: '${CurrencyFormatter.symbol} ',
-                        prefixStyle: TextStyle(color: color.withOpacity(0.7), fontWeight: FontWeight.bold),
+                        prefixStyle: TextStyle(color: color.withValues(alpha: 0.7), fontWeight: FontWeight.bold),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
                         focusedBorder: OutlineInputBorder(
@@ -471,7 +471,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: Colors.grey.withOpacity(0.4)),
+                          borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.4)),
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
@@ -569,8 +569,9 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     PlanningStateNotifier notifier,
   ) {
     return DragTarget<String>(
-      onWillAccept: (data) => data != null && !items.contains(data),
-      onAccept: (data) {
+      onWillAcceptWithDetails: (details) => !items.contains(details.data),
+      onAcceptWithDetails: (details) {
+        final data = details.data;
         String? sourceGroup;
         for (var entry in _groupCategories.entries) {
           if (entry.value.contains(data)) {
@@ -636,11 +637,11 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                 decoration: BoxDecoration(
-                                  color: Colors.blueAccent.withOpacity(0.9),
+                                  color: Colors.blueAccent.withValues(alpha: 0.9),
                                   borderRadius: BorderRadius.circular(12),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withOpacity(0.3),
+                                      color: Colors.black.withValues(alpha: 0.3),
                                       blurRadius: 8,
                                       offset: const Offset(0, 4),
                                     ),
@@ -721,7 +722,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   ),
                 ),
                 IconButton(
-                  icon: Icon(Icons.edit, size: 16, color: Colors.blueAccent.withOpacity(0.8)),
+                  icon: Icon(Icons.edit, size: 16, color: Colors.blueAccent.withValues(alpha: 0.8)),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   tooltip: 'Rename',
@@ -729,7 +730,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                 ),
                 const SizedBox(width: 10),
                 IconButton(
-                  icon: Icon(Icons.delete_outline, size: 16, color: Colors.redAccent.withOpacity(0.8)),
+                  icon: Icon(Icons.delete_outline, size: 16, color: Colors.redAccent.withValues(alpha: 0.8)),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   tooltip: 'Delete',
@@ -801,11 +802,12 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   final updatedCat = existingCat.copyWith(name: newName);
                   final success = await ref.read(categoriesProvider.notifier).updateCategory(updatedCat);
                   if (!success) {
-                    if (mounted) {
+                    if (mounted && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Failed to rename category in database.'), backgroundColor: Colors.redAccent),
                       );
                     }
+                    if (!context.mounted) return;
                     Navigator.pop(context);
                     return;
                   }
@@ -829,7 +831,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   _categoryControllers[newName] = controller;
                 }
 
-                if (mounted) {
+                if (mounted && context.mounted) {
                   Navigator.pop(context);
                 }
               },

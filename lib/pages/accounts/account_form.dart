@@ -434,6 +434,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
       return;
     }
 
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

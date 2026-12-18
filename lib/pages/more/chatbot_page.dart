@@ -680,7 +680,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 13,
-                              color: isDark ? Colors.white.withOpacity(0.9) : Colors.black87,
+                              color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
                               height: 1.4,
                             ),
                           ),
@@ -706,7 +706,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           child: GlassmorphismCard(
             borderRadius: 16,
             blur: 20,
-            color: isDark ? Colors.white.withOpacity(0.03) : Colors.black.withOpacity(0.015),
+            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -781,7 +781,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           child: GlassmorphismCard(
             borderRadius: 16,
             blur: 20,
-            color: isDark ? Colors.white.withOpacity(0.03) : Colors.black.withOpacity(0.015),
+            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -812,7 +812,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           CircleAvatar(
                             radius: 14,
-                            backgroundColor: type == 'income' ? Colors.teal.withOpacity(0.2) : Colors.orange.withOpacity(0.2),
+                            backgroundColor: type == 'income' ? Colors.teal.withValues(alpha: 0.2) : Colors.orange.withValues(alpha: 0.2),
                             child: Icon(
                               type == 'income' ? Icons.arrow_downward : Icons.arrow_upward,
                               size: 14,
@@ -870,7 +870,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           child: GlassmorphismCard(
             borderRadius: 16,
             blur: 20,
-            color: isDark ? Colors.white.withOpacity(0.03) : Colors.black.withOpacity(0.015),
+            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -958,7 +958,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: statusColor.withOpacity(0.1),
+                                  color: statusColor.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
@@ -1014,7 +1014,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             child: GlassmorphismCard(
               borderRadius: 12,
               blur: 15,
-              color: isDark ? Colors.white.withOpacity(0.02) : Colors.black.withOpacity(0.01),
+              color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1444,7 +1444,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           i,
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? Colors.white.withOpacity(0.9) : Colors.black87,
+                            color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
                           ),
                         ),
                       ),

@@ -68,6 +68,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
 
     // 2. Fallback to PIN dialog if not authenticated
     if (!authenticated) {
+      if (!mounted) return;
       final pinVerified = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -742,6 +743,7 @@ class _PinVerificationDialogState extends State<PinVerificationDialog> {
 
   Future<void> _verify() async {
     final success = await widget.onVerify(_pin);
+    if (!mounted) return;
     if (success) {
       Navigator.of(context).pop(true);
     } else {

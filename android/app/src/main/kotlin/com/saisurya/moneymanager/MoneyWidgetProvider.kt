@@ -16,7 +16,13 @@ class MoneyWidgetProvider : HomeWidgetProvider() {
         for (appWidgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.money_widget_layout).apply {
                 val netWorth = widgetData.getString("net_worth", "$0.00")
-                val todaySpend = widgetData.getString("today_spend", "$0.00")
+                // The amount is only today's if it was stored today; otherwise show a dash.
+                val storedOn = widgetData.getString("today_spend_date", null)
+                val todaySpend = if (storedOn == java.time.LocalDate.now().toString()) {
+                    widgetData.getString("today_spend", "$0.00")
+                } else {
+                    "—"
+                }
                 
                 // Set text views. If formatting isn't prefixing currency, we add it.
                 // We fallback to standard formatting

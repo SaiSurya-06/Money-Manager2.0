@@ -247,7 +247,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                             ),
                           ),
                           IconButton(
-                            icon: Icon(Icons.edit, size: 16, color: Colors.blueAccent.withOpacity(0.8)),
+                            icon: Icon(Icons.edit, size: 16, color: Colors.blueAccent.withValues(alpha: 0.8)),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
                             tooltip: 'Rename Category',
@@ -255,7 +255,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                           ),
                           const SizedBox(width: 10),
                           IconButton(
-                            icon: Icon(Icons.delete_outline, size: 16, color: Colors.redAccent.withOpacity(0.8)),
+                            icon: Icon(Icons.delete_outline, size: 16, color: Colors.redAccent.withValues(alpha: 0.8)),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
                             tooltip: 'Delete Category',
@@ -334,11 +334,12 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                   final updatedCat = item.category!.copyWith(name: newName);
                   final success = await ref.read(categoriesProvider.notifier).updateCategory(updatedCat);
                   if (!success) {
-                    if (mounted) {
+                    if (mounted && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Failed to rename category in database.'), backgroundColor: Colors.redAccent),
                       );
                     }
+                    if (!context.mounted) return;
                     Navigator.pop(context);
                     return;
                   }
@@ -351,7 +352,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                   _controllers[newName] = controller;
                 }
 
-                if (mounted) {
+                if (mounted && context.mounted) {
                   Navigator.pop(context);
                 }
               },
@@ -462,11 +463,12 @@ class _PlanTabState extends ConsumerState<PlanTab> {
 
                     final catId = await ref.read(categoriesProvider.notifier).addCategory(newCat);
                     if (catId == null) {
-                      if (mounted) {
+                      if (mounted && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Failed to add category to database.'), backgroundColor: Colors.redAccent),
                         );
                       }
+                      if (!context.mounted) return;
                       Navigator.pop(context);
                       return;
                     }
@@ -481,7 +483,7 @@ class _PlanTabState extends ConsumerState<PlanTab> {
                       _deletedDefaultCategories.remove(name.toLowerCase());
                     });
 
-                    if (mounted) {
+                    if (mounted && context.mounted) {
                       Navigator.pop(context);
                     }
                   },

@@ -800,7 +800,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
         );
-        if (discard == true && mounted) {
+        if (discard == true && mounted && context.mounted) {
           Navigator.pop(context);
         }
       },

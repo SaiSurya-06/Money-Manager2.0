@@ -20,7 +20,6 @@ import 'accounts_provider.dart';
 import 'transactions_provider.dart';
 import 'categories_provider.dart';
 import 'auth_provider.dart';
-import '../core/sync/sync_client.dart';
 import '../core/sync/snapshot_transport.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../core/utils/app_logger.dart';
@@ -115,38 +114,6 @@ class PartnerTransaction {
   }
 }
 
-class ConflictRecord {
-  final String type; // 'account' or 'transaction'
-  final String name;
-  final Map<String, dynamic> localData;
-  final Map<String, dynamic> partnerData;
-
-  ConflictRecord({
-    required this.type,
-    required this.name,
-    required this.localData,
-    required this.partnerData,
-  });
-
-  Map<String, dynamic> toMap() {
-    return {
-      'type': type,
-      'name': name,
-      'localData': localData,
-      'partnerData': partnerData,
-    };
-  }
-
-  factory ConflictRecord.fromMap(Map<String, dynamic> map) {
-    return ConflictRecord(
-      type: map['type'] as String,
-      name: map['name'] as String,
-      localData: Map<String, dynamic>.from(map['localData'] as Map),
-      partnerData: Map<String, dynamic>.from(map['partnerData'] as Map),
-    );
-  }
-}
-
 class PartnerSyncState {
   final bool isConnected;
   final String roomCode;
@@ -163,7 +130,6 @@ class PartnerSyncState {
   final String? syncPassword;
   final String? syncSalt;
   final bool partnerAuthenticated;
-  final List<ConflictRecord> conflicts;
   final int partnerVersion; // For incremental sync
   /// "room:milliseconds" of the newest dated snapshot accepted from the partner.
   final String? partnerSnapshotStamp;
@@ -186,7 +152,6 @@ class PartnerSyncState {
     this.syncPassword,
     this.syncSalt,
     this.partnerAuthenticated = false,
-    this.conflicts = const [],
     this.partnerVersion = 0,
     this.partnerSnapshotStamp,
     this.syncProgress = 0.0,
@@ -209,7 +174,6 @@ class PartnerSyncState {
     String? syncPassword,
     String? syncSalt,
     bool? partnerAuthenticated,
-    List<ConflictRecord>? conflicts,
     int? partnerVersion,
     String? partnerSnapshotStamp,
     double? syncProgress,
@@ -231,7 +195,6 @@ class PartnerSyncState {
       syncPassword: syncPassword ?? this.syncPassword,
       syncSalt: syncSalt ?? this.syncSalt,
       partnerAuthenticated: partnerAuthenticated ?? this.partnerAuthenticated,
-      conflicts: conflicts ?? this.conflicts,
       partnerVersion: partnerVersion ?? this.partnerVersion,
       partnerSnapshotStamp: partnerSnapshotStamp ?? this.partnerSnapshotStamp,
       syncProgress: syncProgress ?? this.syncProgress,
@@ -379,7 +342,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         'partnerTransactions': state.partnerTransactions.map((t) => t.toMap()).toList(),
         'lastSyncTime': state.lastSyncTime?.toIso8601String(),
         'partnerAuthenticated': state.partnerAuthenticated,
-        'conflicts': state.conflicts.map((c) => c.toMap()).toList(),
         'partnerVersion': state.partnerVersion,
         'partnerSnapshotStamp': state.partnerSnapshotStamp,
       });
@@ -764,14 +726,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
             .map((t) => PartnerTransaction.fromMap(t as Map<String, dynamic>))
             .toList();
 
-        final partnerBudgets = (decoded['budgets'] as List?)
-            ?.map((b) => Map<String, dynamic>.from(b as Map))
-            .toList();
-
-        final partnerPlanningMeta = (decoded['planning_meta'] as List?)
-            ?.map((pm) => Map<String, dynamic>.from(pm as Map))
-            .toList();
-
         state = state.copyWith(
           syncProgress: 0.85,
           syncStatusMessage: 'Applying verified partner data…',
@@ -784,15 +738,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         }
 
         // 3. Apply verified data to the isolated partner view
-        final oldPartnerTxs = state.partnerTransactions;
-        final syncClient = SyncClient(_ref);
-        await syncClient.reconcile(
-          newPartnerAccounts: accountsList,
-          newPartnerTransactions: txList,
-          oldPartnerTransactions: oldPartnerTxs,
-          partnerBudgets: partnerBudgets,
-          partnerPlanningMeta: partnerPlanningMeta,
-        );
 
         state = state.copyWith(
           partnerName: name,
@@ -802,7 +747,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           partnerTransactions: txList,
           isSyncing: false,
           lastSyncTime: DateTime.now(),
-          conflicts: const [],
           partnerVersion: state.partnerVersion + 1,
           partnerSnapshotStamp: snapshotStamp,
           partnerAuthenticated: signature != null,
@@ -830,13 +774,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
       );
       return false;
     }
-  }
-
-  Future<void> resolveConflict(ConflictRecord conflict, bool keepLocal) async {
-    // Legacy conflict records are display-only. Never copy a partner account
-    // into the personal ledger, even when two names happen to match.
-    state = state.copyWith(conflicts: const []);
-    await _saveStateLocally();
   }
 
   Future<String> _generateLocalPayload() async {

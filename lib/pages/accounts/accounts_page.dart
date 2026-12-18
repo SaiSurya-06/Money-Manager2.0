@@ -510,6 +510,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               if (account.isArchived) {
                                 // Restore account
                                 await ref.read(accountsProvider.notifier).restoreAccount(account.id!);
+                                if (!context.mounted) return false;
                                 ToastNotification.show(context, 'Account "${account.name}" restored.');
                                 return false;
                               }
@@ -517,6 +518,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               final txCount = await ref.read(accountsProvider.notifier).getTransactionCount(account.id!);
                               if (txCount > 0) {
                                 // Offer archive instead of deletion
+                                if (!context.mounted) return false;
                                 final shouldArchive = await showDialog<bool>(
                                   context: context,
                                   builder: (context) => AlertDialog(
@@ -550,6 +552,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               }
 
                               // 0 transactions: allow delete confirmation
+                              if (!context.mounted) return false;
                               return await showDialog<bool>(
                                 context: context,
                                 builder: (context) => AlertDialog(
