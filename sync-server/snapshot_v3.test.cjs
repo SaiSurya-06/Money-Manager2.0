@@ -273,3 +273,72 @@ test('Node server labels its replies text/plain, which the app requires', () => 
   assert.equal(refused.status, 401);
   assert.equal(refused.type, 'text/plain');
 });
+
+// Runs the unmodified template through doPost. Only Google's own services are
+// faked (spreadsheet, hashing, lock, output); the validation, sheet helpers,
+// digest and token check are the real code.
+function realAppsScript() {
+  let rows = [];
+  const sheet = {
+    appendRow: (row) => rows.push(row),
+    setFrozenRows() {},
+    getMaxRows: () => Math.max(rows.length, 1000),
+    insertRowsAfter() {},
+    getDataRange: () => ({ getValues: () => rows.map((row) => row.slice()) }),
+    getRange: () => {
+      const range = { setNumberFormat: () => range, setValues: (values) => { rows = values.map((row) => row.slice()); } };
+      return range;
+    },
+  };
+  const spreadsheet = { getSheetByName: () => sheet, insertSheet: () => sheet };
+  const scope = vm.createContext({
+    ContentService: {
+      MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+      createTextOutput: (text) => ({ setMimeType: () => ({ text }) }),
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, flush() {} },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      Charset: { UTF_8: 'utf8' },
+      computeDigest: (_, value) => [...crypto.createHash('sha256').update(value, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../assets/gas_sync_template.js'), 'utf8'), scope);
+  const room = 'q'.repeat(24);
+  const post = (body) => JSON.parse(scope.doPost({
+    parameter: { action: 'snapshot_v3' },
+    postData: { contents: JSON.stringify({ protocol: 3, room, ...body }) },
+  }).text);
+  return { post, rows: () => rows.map((row) => String(row[0])) };
+}
+
+test('Apps Script, through its real doPost, refuses writes and reads from anyone without the room token', () => {
+  const { post, rows } = realAppsScript();
+  const host = 'a'.repeat(64);
+  const stranger = 'b'.repeat(64);
+  const id = 'c'.repeat(32);
+  const begin = (slot, token, checksum = digest('SNAP')) =>
+    post({ slot, token, operation: 'begin', id, length: 4, count: 1, checksum, started: Date.now() });
+
+  // A guest slot cannot create a room, so a stranger cannot claim an unused one.
+  assert.equal(begin('B', stranger).status, 'denied');
+  assert.deepEqual(rows(), []);
+  // The host's first upload sets the room token.
+  assert.equal(begin('A', host).status, 'ok');
+  assert.equal(post({ slot: 'A', token: host, operation: 'chunk', id, index: 0, data: 'SNAP' }).status, 'ok');
+  assert.equal(post({ slot: 'A', token: host, operation: 'complete', id }).status, 'ready');
+  const before = rows().join('|');
+  // A stranger with the right room code and a wrong token cannot write or read.
+  const other = 'd'.repeat(32);
+  assert.equal(begin('A', stranger).status, 'denied');
+  assert.equal(post({ slot: 'A', token: stranger, operation: 'chunk', id, index: 0, data: 'EVIL' }).status, 'denied');
+  assert.equal(post({ slot: 'A', token: stranger, operation: 'complete', id }).status, 'denied');
+  assert.equal(post({ slot: 'B', token: stranger, operation: 'begin', id: other, length: 4, count: 1, checksum: digest('EVIL'), started: Date.now() + 1 }).status, 'denied');
+  assert.equal(post({ slot: 'A', token: stranger, operation: 'download' }).status, 'denied');
+  assert.equal(rows().join('|'), before);
+  // The host still gets its own snapshot back, and a malformed token is invalid.
+  assert.equal(post({ slot: 'A', token: host, operation: 'download' }).payload, 'SNAP');
+  assert.equal(post({ slot: 'A', token: 'short', operation: 'download' }).status, 'invalid');
+});
