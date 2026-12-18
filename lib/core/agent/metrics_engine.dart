@@ -18,7 +18,8 @@ class MetricsEngine implements FinancialEngine {
     // in rawData for listing and search.
     final splitParents = LedgerRules.splitParentIds(rows.map((r) => r['parent_id'] as int?));
     bool internal(Map<String, dynamic> r) => LedgerRules.isInternal(
-        r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?);
+        r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?,
+        r['entry_kind'] as String?);
     final totalRows = [
       for (final r in rows)
         if (r['parent_id'] == null && !internal(r) && (r['type'] == 'income' || r['type'] == 'expense')) r

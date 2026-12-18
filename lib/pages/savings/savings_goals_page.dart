@@ -9,10 +9,13 @@ import '../../providers/analytics_provider.dart';
 import '../../providers/budgets_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../models/savings_goal.dart';
+import '../../models/account.dart';
 import '../../core/analytics/financial_engine.dart';
 import '../../core/analytics/ai_analyst.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
+import '../../widgets/common/owned_entries_sheet.dart';
+import '../../core/utils/money.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
 
@@ -33,185 +36,40 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     );
   }
 
-  void _showContributeDialog(SavingsGoal goal, String currency) {
-    final accounts = ref.read(accountsProvider).activeAccounts;
-    if (accounts.isEmpty) {
-      ToastNotification.show(context, 'Please create a funding account first.', isError: true);
+  void _showContributeDialog(SavingsGoal goal, String currency) => _showMoveDialog(goal, currency, withdraw: false);
+
+  void _showWithdrawDialog(SavingsGoal goal, String currency) => _showMoveDialog(goal, currency, withdraw: true);
+
+  void _showMoveDialog(SavingsGoal goal, String currency, {required bool withdraw}) {
+    if (ref.read(accountsProvider).activeAccounts.isEmpty) {
+      ToastNotification.show(
+          context,
+          withdraw
+              ? 'Please create a destination account first.'
+              : 'Please create a funding account first.',
+          isError: true);
       return;
     }
-
-    int? selectedAccountId = accounts.first.id;
-    final TextEditingController amountController = TextEditingController();
-
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => Consumer(
-          builder: (context, ref, _) {
-          final eligible = ref.watch(accountsProvider).activeAccounts;
-          final selected = eligible.where((a) => a.id == selectedAccountId).firstOrNull;
-          return AlertDialog(
-          title: Text('Contribute to ${goal.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Source Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                key: ValueKey(selected?.id),
-                value: selected?.id,
-                decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                items: eligible.map((acc) => DropdownMenuItem(value: acc.id, child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'))).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setDialogState(() => selectedAccountId = val);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Contribution Amount',
-                  prefixIcon: Icon(Icons.savings_outlined),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: selected == null ? null : () async {
-                final amt = double.tryParse(amountController.text) ?? 0.0;
-                if (amt <= 0) {
-                  ToastNotification.show(context, 'Please enter a valid amount', isError: true);
-                  return;
-                }
-                final acc = selected;
-                if (acc.balance < amt) {
-                  ToastNotification.show(context, 'Insufficient balance in selected account.', isError: true);
-                  return;
-                }
-
-                final success = await ref.read(savingsGoalsProvider.notifier).addContribution(
-                      goalId: goal.id!,
-                      fromAccountId: selected.id!,
-                      amount: amt,
-                    );
-                if (!mounted || !context.mounted) return;
-                if (success) {
-                  ToastNotification.show(context, 'Contributed ${CurrencyFormatter.format(amt, currency)} to ${goal.name}!');
-                  Navigator.pop(context);
-                } else {
-                  ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The contribution could not be saved.', isError: true);
-                }
-              },
-              child: const Text('Contribute'),
-            ),
-          ],
-          );
-          },
-        ),
-      ),
+      builder: (context) => GoalMoveDialog(goal: goal, currency: currency, withdraw: withdraw),
     );
   }
 
-  void _showWithdrawDialog(SavingsGoal goal, String currency) {
-    final accounts = ref.read(accountsProvider).activeAccounts;
-    if (accounts.isEmpty) {
-      ToastNotification.show(context, 'Please create a destination account first.', isError: true);
-      return;
-    }
-
-    int? selectedAccountId = accounts.first.id;
-    final TextEditingController amountController = TextEditingController();
-
-    showDialog(
+  void _showHistory(SavingsGoal goal, String currency) {
+    showModalBottomSheet(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => Consumer(
-          builder: (context, ref, _) {
-          final eligible = ref.watch(accountsProvider).activeAccounts;
-          final selected = eligible.where((a) => a.id == selectedAccountId).firstOrNull;
-          return AlertDialog(
-          title: Text('Withdraw from ${goal.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Destination Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                key: ValueKey(selected?.id),
-                value: selected?.id,
-                decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                items: eligible.map((acc) => DropdownMenuItem(value: acc.id, child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'))).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setDialogState(() => selectedAccountId = val);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Withdrawal Amount',
-                  prefixIcon: Icon(Icons.outbox_outlined),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: selected == null ? null : () async {
-                final amt = double.tryParse(amountController.text) ?? 0.0;
-                if (amt <= 0) {
-                  ToastNotification.show(context, 'Please enter a valid amount', isError: true);
-                  return;
-                }
-                if (goal.currentAmount < amt) {
-                  ToastNotification.show(context, 'Cannot withdraw more than current savings.', isError: true);
-                  return;
-                }
-
-                final success = await ref.read(savingsGoalsProvider.notifier).withdrawFunds(
-                      goalId: goal.id!,
-                      toAccountId: selected.id!,
-                      amount: amt,
-                    );
-                if (!mounted || !context.mounted) return;
-                if (success) {
-                  ToastNotification.show(context, 'Withdrew ${CurrencyFormatter.format(amt, currency)} from ${goal.name}!');
-                  Navigator.pop(context);
-                } else {
-                  ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The withdrawal could not be saved.', isError: true);
-                }
-              },
-              child: const Text('Withdraw'),
-            ),
-          ],
-          );
-          },
-        ),
+      isScrollControlled: true,
+      builder: (context) => OwnedEntriesSheet(
+        title: 'Entries for ${goal.name}',
+        currency: currency,
+        undoQuestion: 'Undo this entry? The account and the goal go back to what they were.',
+        load: () => ref.read(savingsGoalsProvider.notifier).entriesFor(goal.id!),
+        undo: (id) async {
+          final notifier = ref.read(savingsGoalsProvider.notifier);
+          final ok = await notifier.reverseEntry(id);
+          return ok ? null : (ref.read(savingsGoalsProvider).errorMessage ?? 'The entry could not be undone.');
+        },
       ),
     );
   }
@@ -425,6 +283,13 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    IconButton(tooltip: 'History',
+                                      constraints: const BoxConstraints(),
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () => _showHistory(goal, currency),
+                                      icon: const Icon(Icons.history, size: 16),
+                                    ),
+                                    const SizedBox(width: 8),
                                     IconButton(tooltip: 'Remove', 
                                       constraints: const BoxConstraints(),
                                       padding: EdgeInsets.zero,
@@ -476,6 +341,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
   late String _selectedColor;
   DateTime? _selectedDate;
   int _monthsToReduce = 1;
+  bool _saving = false;
 
   final List<Map<String, String>> _icons = [
     {'name': 'Savings', 'key': 'savings'},
@@ -531,13 +397,14 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
         );
       },
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _selectedDate = picked);
     }
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_saving || !_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
 
     final name = _nameController.text.trim();
     final target = double.tryParse(_targetAmountController.text) ?? 0.0;
@@ -555,7 +422,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
       final updated = widget.goal!.copyWith(
         name: name,
         targetAmount: target,
-        targetDate: _selectedDate,
+        targetDate: _selectedDate, // null clears the date
         color: _selectedColor,
         icon: _selectedIcon,
       );
@@ -563,6 +430,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
     }
 
     if (!mounted) return;
+    setState(() => _saving = false);
     if (success) {
       ToastNotification.show(context, widget.goal == null ? 'Savings goal created.' : 'Savings goal saved.');
       Navigator.pop(context);
@@ -572,34 +440,74 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
   }
 
   Future<void> _delete() async {
+    if (_saving) return;
+    final goal = widget.goal!;
+    final held = goal.currentAmountMinorUnits;
+    final currency = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+    final accounts = ref.read(accountsProvider).activeAccounts;
+    if (held > 0 && accounts.isEmpty) {
+      ToastNotification.show(context, 'Create an account to receive the saved money first.', isError: true);
+      return;
+    }
+    int? refundTo = accounts.isEmpty ? null : accounts.first.id;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
-        title: const Text('Delete Savings Goal', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        content: const Text('Are you sure you want to delete this savings goal?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
+          title: const Text('Delete Savings Goal', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (held > 0) ...[
+                Text('This goal holds ${CurrencyFormatter.format(goal.currentAmount, currency)}. '
+                    'It will be returned to the account you choose, so your net worth does not change.'),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  value: refundTo,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Return the money to'),
+                  items: [
+                    for (final a in accounts)
+                      DropdownMenuItem(value: a.id, child: Text(a.name, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setDialogState(() => refundTo = v),
+                ),
+              ] else
+                const Text('Are you sure you want to delete this savings goal?'),
+            ],
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.expense,
-              foregroundColor: Colors.white,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
             ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.expense,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: held > 0 && refundTo == null ? null : () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
-    final success = await ref.read(savingsGoalsProvider.notifier).deleteGoal(widget.goal!.id!);
-    if (success && mounted) {
+    setState(() => _saving = true);
+    final success = await ref
+        .read(savingsGoalsProvider.notifier)
+        .deleteGoal(goal.id!, returnToAccountId: held > 0 ? refundTo : null);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (success) {
       ToastNotification.show(context, 'Savings goal deleted.');
       Navigator.pop(context);
+    } else {
+      ToastNotification.show(context, ref.read(savingsGoalsProvider).errorMessage ?? 'The goal could not be deleted.', isError: true);
     }
   }
 
@@ -678,7 +586,17 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
               InkWell(
                 onTap: _selectDate,
                 child: InputDecorator(
-                  decoration: const InputDecoration(labelText: 'Target Date (Optional)', prefixIcon: Icon(Icons.calendar_today)),
+                  decoration: InputDecoration(
+                    labelText: 'Target Date (Optional)',
+                    prefixIcon: const Icon(Icons.calendar_today),
+                    suffixIcon: _selectedDate == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear date',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () => setState(() => _selectedDate = null),
+                          ),
+                  ),
                   child: Text(
                     _selectedDate != null 
                         ? DateFormat('MMMM dd, yyyy').format(_selectedDate!) 
@@ -890,7 +808,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
               const SizedBox(height: 24),
 
               ElevatedButton(
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 child: Text(widget.goal == null ? 'Create Goal' : 'Save Changes'),
               ),
               if (widget.goal != null) ...[
@@ -902,7 +820,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: _delete,
+                  onPressed: _saving ? null : _delete,
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Delete Goal', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
@@ -911,6 +829,126 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Contribute to or withdraw from a goal. It owns its amount field, and the
+/// button stays off while the entry is being saved so a second tap cannot repeat it.
+class GoalMoveDialog extends ConsumerStatefulWidget {
+  final SavingsGoal goal;
+  final String currency;
+  final bool withdraw;
+  const GoalMoveDialog({super.key, required this.goal, required this.currency, required this.withdraw});
+
+  @override
+  ConsumerState<GoalMoveDialog> createState() => _GoalMoveDialogState();
+}
+
+class _GoalMoveDialogState extends ConsumerState<GoalMoveDialog> {
+  final _amountController = TextEditingController();
+  int? _accountId;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(Account selected) async {
+    if (_saving) return;
+    final goal = widget.goal;
+    final amt = double.tryParse(_amountController.text) ?? 0.0;
+    final minor = Money.fromMajorUnits(amt).minorUnits;
+    if (minor <= 0) {
+      ToastNotification.show(context, 'Please enter a valid amount', isError: true);
+      return;
+    }
+    if (widget.withdraw) {
+      if (minor > goal.currentAmountMinorUnits) {
+        ToastNotification.show(context, 'Cannot withdraw more than current savings.', isError: true);
+        return;
+      }
+    } else if (!selected.canCover(minor)) {
+      ToastNotification.show(context, 'Insufficient balance in selected account.', isError: true);
+      return;
+    }
+    setState(() => _saving = true);
+    final notifier = ref.read(savingsGoalsProvider.notifier);
+    final success = widget.withdraw
+        ? await notifier.withdrawFunds(goalId: goal.id!, toAccountId: selected.id!, amount: amt)
+        : await notifier.addContribution(goalId: goal.id!, fromAccountId: selected.id!, amount: amt);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (success) {
+      ToastNotification.show(
+          context,
+          widget.withdraw
+              ? 'Withdrew ${CurrencyFormatter.format(amt, widget.currency)} from ${goal.name}!'
+              : 'Contributed ${CurrencyFormatter.format(amt, widget.currency)} to ${goal.name}!');
+      Navigator.pop(context);
+    } else {
+      ToastNotification.show(
+          context,
+          ref.read(savingsGoalsProvider).errorMessage ??
+              (widget.withdraw ? 'The withdrawal could not be saved.' : 'The contribution could not be saved.'),
+          isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eligible = ref.watch(accountsProvider).activeAccounts;
+    final selected = eligible.where((a) => a.id == (_accountId ?? eligible.firstOrNull?.id)).firstOrNull;
+    final withdraw = widget.withdraw;
+    return AlertDialog(
+      title: Text(withdraw ? 'Withdraw from ${widget.goal.name}' : 'Contribute to ${widget.goal.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(withdraw ? 'Destination Account' : 'Source Account',
+              style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<int>(
+            key: ValueKey(selected?.id),
+            value: selected?.id,
+            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+            items: eligible
+                .map((acc) => DropdownMenuItem(
+                    value: acc.id,
+                    child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, widget.currency)})')))
+                .toList(),
+            onChanged: _saving ? null : (val) {
+              if (val != null) setState(() => _accountId = val);
+            },
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: withdraw ? 'Withdrawal Amount' : 'Contribution Amount',
+              prefixIcon: Icon(withdraw ? Icons.outbox_outlined : Icons.savings_outlined),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.expense,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: selected == null || _saving ? null : () => _submit(selected),
+          child: Text(withdraw ? 'Withdraw' : 'Contribute'),
+        ),
+      ],
     );
   }
 }

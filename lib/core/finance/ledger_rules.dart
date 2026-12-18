@@ -7,6 +7,10 @@ import '../../models/transaction.dart';
 /// * Internal movement: type 'transfer', or an 'expense' that has a
 ///   destination account (card payment). It moves balances and shows in
 ///   history but is never income or spending.
+/// * Goal move: money moved into, out of or back from a savings goal. It is
+///   stored as an expense or income in `entry_kind`/`entry_owner_id`, moves
+///   balances, and is internal like a transfer: never income, spending,
+///   savings or budget use (the goal itself is an asset in net worth).
 /// * Totals use top-level, non-internal rows. Category figures use split parts
 ///   in place of a parent that has parts. A part takes type, date, budget flag
 ///   and destination from its parent.
@@ -17,6 +21,46 @@ class LedgerRules {
   // that starts with one is generated metadata; the same text typed mid-note is not.
   static final _transferNote = RegExp(r'^Transfer to target account ID: (\d+)');
   static final _cardNote = RegExp(r'^Credit Card [Pp]ayment to (?:target )?account ID: (\d+)');
+
+  /// SQL (GLOB) forms of the same two legacy notes, for queries that cannot call
+  /// the parsers above. Keep the three in step.
+  static const transferNoteGlob = "'Transfer to target account ID: [0-9]*'";
+  static const cardNoteGlobs = [
+    "'Credit Card [Pp]ayment to account ID: [0-9]*'",
+    "'Credit Card [Pp]ayment to target account ID: [0-9]*'",
+  ];
+
+  static const goalContribution = 'goal_contribution';
+  static const goalWithdrawal = 'goal_withdrawal';
+  static const goalRefund = 'goal_refund';
+  static const debtPayment = 'debt_payment';
+
+  /// Goal moves are internal; a debt payment keeps its own treatment.
+  static bool isGoalKind(String? kind) =>
+      kind == goalContribution || kind == goalWithdrawal || kind == goalRefund;
+
+  static final _ownedNote = RegExp(
+      r'^(Contribution to savings goal|Withdrawal from savings goal|Payment towards debt/loan) "(.+)"\.$',
+      dotAll: true);
+  static const _ownedKinds = {
+    'Contribution to savings goal': (kind: goalContribution, title: 'Savings: ', types: ['expense']),
+    'Withdrawal from savings goal': (kind: goalWithdrawal, title: 'Withdrawal: ', types: ['income']),
+    'Payment towards debt/loan': (kind: debtPayment, title: 'Debt Payment: ', types: ['expense', 'transfer']),
+  };
+
+  /// Reads a goal or debt entry written before schema 25 (no stored owner) from
+  /// its note. When [title] and [type] are given they must also be the ones the
+  /// app wrote. Returns the kind and the owner's name, or null for anything else.
+  static ({String kind, String name})? parseOwnedEntry(String? note,
+      {String? title, String? type, bool hasDestination = false}) {
+    final match = note == null ? null : _ownedNote.firstMatch(note);
+    if (match == null) return null;
+    final owned = _ownedKinds[match.group(1)]!;
+    if (title != null && !title.startsWith(owned.title)) return null;
+    if (type != null && !owned.types.contains(type)) return null;
+    if (hasDestination && type != null && type != 'transfer') return null;
+    return (kind: owned.kind, name: match.group(2)!);
+  }
 
   static int? parseTransferNote(String? note) => _firstId(_transferNote, note);
   static int? parseCardNote(String? note) => _firstId(_cardNote, note);
@@ -32,15 +76,16 @@ class LedgerRules {
     return column ?? parseCardNote(note) ?? parseTransferNote(note);
   }
 
-  static bool isInternal(String type, int? column, String? note) =>
+  static bool isInternal(String type, int? column, String? note, [String? entryKind]) =>
       type == 'transfer' ||
+      isGoalKind(entryKind) ||
       (type == 'expense' && destinationOf(type, column, note) != null);
 
   /// Rows that count as income or spending: top-level rows that are not internal
   /// moves. Split parts are left out because their parent carries the total (#7, NEW-026).
   static List<Transaction> totalTransactions(Iterable<Transaction> transactions) => [
         for (final t in transactions)
-          if (t.parentId == null && !isInternal(t.type, t.transferToAccountId, t.note)) t,
+          if (t.parentId == null && !t.isInternal) t,
       ];
 
   /// Rows for category figures: split parts stand in for a parent that has parts,
@@ -52,8 +97,7 @@ class LedgerRules {
     return [
       for (final t in all)
         if (!parents.contains(t.id) &&
-            !isInternal((byId[t.parentId] ?? t).type, (byId[t.parentId] ?? t).transferToAccountId,
-                (byId[t.parentId] ?? t).note))
+            !(byId[t.parentId] ?? t).isInternal)
           t,
     ];
   }
@@ -65,10 +109,11 @@ class LedgerRules {
   static String amountMinorSql(String t) =>
       'COALESCE($t.amount_minor, CAST(ROUND($t.amount * 100) AS INTEGER))';
 
-  static const _internalNote =
-      "(COALESCE(p.note, t.note, '') GLOB 'Credit Card [Pp]ayment to account ID: [0-9]*' "
-      "OR COALESCE(p.note, t.note, '') GLOB 'Credit Card [Pp]ayment to target account ID: [0-9]*' "
-      "OR COALESCE(p.note, t.note, '') GLOB 'Transfer to target account ID: [0-9]*')";
+  static final _internalNote =
+      "(COALESCE(p.note, t.note, '') GLOB ${cardNoteGlobs[0]} "
+      "OR COALESCE(p.note, t.note, '') GLOB ${cardNoteGlobs[1]} "
+      "OR COALESCE(p.note, t.note, '') GLOB $transferNoteGlob)";
+  static const _goalKinds = "('$goalContribution', '$goalWithdrawal', '$goalRefund')";
 
   static String get _attrs => '''
         t.id AS id, t.parent_id AS parent_id, t.account_id AS account_id,
@@ -83,6 +128,7 @@ class LedgerRules {
              WHEN COALESCE(p.type, t.type) = 'expense' AND
                   (COALESCE(p.transfer_to_account_id, t.transfer_to_account_id) IS NOT NULL
                    OR $_internalNote) THEN 1
+             WHEN COALESCE(p.entry_kind, t.entry_kind) IN $_goalKinds THEN 1
              ELSE 0 END AS is_internal''';
 
   /// Rows for totals: top-level only.
@@ -99,7 +145,7 @@ class LedgerRules {
   static String spending(String r) =>
       "$r.type = 'expense' AND $r.is_internal = 0";
 
-  static String income(String r) => "$r.type = 'income'";
+  static String income(String r) => "$r.type = 'income' AND $r.is_internal = 0";
 
   /// Spending that counts against a budget. Every budget comparison uses this (#20).
   static String budgetSpending(String r) =>

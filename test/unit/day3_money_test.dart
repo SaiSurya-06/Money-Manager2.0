@@ -93,7 +93,7 @@ void main() {
         parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
         subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
         recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT)''',
+        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER)''',
       '''CREATE TABLE budget (
         id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER NOT NULL, month TEXT NOT NULL,
         limit_amount REAL NOT NULL, limit_amount_minor INTEGER NOT NULL DEFAULT 0,
@@ -381,9 +381,10 @@ void main() {
       final goals = SavingsGoalDao();
       final goalId = await goals.insertSavingsGoal(SavingsGoal(
           name: 'Trip', targetAmount: 50000, color: '0', icon: 'x', createdAt: now));
-      final id = await dao.insertTransaction(
-          entry(2500, note: 'Contribution to savings goal "Trip".'));
-      final row = entry(2500, id: id, note: 'Contribution to savings goal "Trip".');
+      await goals.contribute(goalId: goalId, fromAccountId: bank, amountMinor: 250000);
+      final stored = (await db.query('transaction_log')).single;
+      final id = stored['id'] as int;
+      final row = Transaction.fromMap(stored);
       int balance(List<Map<String, Object?>> rows) => rows.single['balance_minor'] as int;
       Future<int> bankMinor() async =>
           balance(await db.query('account', where: 'id = ?', whereArgs: [bank]));
@@ -400,9 +401,10 @@ void main() {
       await goals.updateSavingsGoal(goal.copyWith(name: 'Goa'));
       expect((await db.query('transaction_log')).single['note'],
           'Contribution to savings goal "Goa".');
+      expect((await db.query('transaction_log')).single['entry_owner_id'], goalId);
       await expectLater(dao.deleteCapturing(id), throwsA(isA<LinkedEntryException>()));
 
-      await goals.deleteSavingsGoal(goalId);
+      await goals.deleteSavingsGoal(goalId, returnToAccountId: bank);
       expect(await dao.deleteCapturing(id), isNotNull);
     });
 

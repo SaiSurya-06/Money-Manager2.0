@@ -311,26 +311,37 @@ class TransactionDao {
     });
   }
 
-  static final _ownedNote = RegExp(
-      r'^(Contribution to savings goal|Withdrawal from savings goal|Payment towards debt/loan) "(.+)"\.$',
-      dotAll: true);
-
   /// Goal and debt entries moved a goal or debt balance too, so changing them
-  /// from the ledger would count the money twice (#26). Entries whose goal or
-  /// debt no longer exists are free again.
+  /// from the ledger would count the money twice (#26). An entry is tied to its
+  /// owner by the stored id; one from before schema 25 that could not be tied
+  /// to an owner is matched by the name in its note. Entries whose goal or debt
+  /// no longer exists are free again. Undo them from the goal or debt screen.
   Future<void> _refuseGoalOrDebtEntry(DatabaseExecutor txn, int id) async {
-    final rows = await txn.query('transaction_log',
-        columns: ['note'], where: 'id = ?', whereArgs: [id]);
-    final note = rows.isEmpty ? null : rows.single['note'] as String?;
-    final match = note == null ? null : _ownedNote.firstMatch(note);
-    if (match == null) return;
-    final isDebt = match.group(1)!.startsWith('Payment');
+    final rows = await txn.query('transaction_log', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final row = rows.single;
+    final kind = row['entry_kind'] as String?;
+    final ownerId = row['entry_owner_id'] as int?;
+    final legacy = kind == null ? LedgerRules.parseOwnedEntry(row['note'] as String?) : null;
+    if (kind == null && legacy == null) return;
+    final byId = kind != null && ownerId != null;
+    final isDebt = (kind ?? legacy!.kind) == LedgerRules.debtPayment;
     final owner = await txn.query(isDebt ? 'debt_loan' : 'savings_goal',
-        columns: ['id'], where: 'name = ?', whereArgs: [match.group(2)], limit: 1);
+        columns: ['id', 'name'],
+        where: byId ? 'id = ?' : 'name = ?',
+        whereArgs: [byId ? ownerId : legacy?.name],
+        limit: 1);
     if (owner.isEmpty) return;
+    final name = owner.single['name'];
     throw LinkedEntryException(isDebt
-        ? 'This is a payment towards "${match.group(2)}" and also changed that debt, so it cannot be edited or deleted here.'
-        : 'This entry belongs to the savings goal "${match.group(2)}", so it cannot be edited or deleted here. Use Contribute or Withdraw on the goal.');
+        ? 'This is a payment towards "$name" and also changed that debt, so it cannot be edited or deleted here. Undo it from the debt screen.'
+        : 'This entry belongs to the savings goal "$name", so it cannot be edited or deleted here. Undo it from the goal screen.');
+  }
+
+  /// Removes a goal or debt entry and restores the accounts it moved. The
+  /// caller restores the goal or debt itself in the same transaction.
+  Future<void> deleteOwnedEntry(DatabaseExecutor txn, int id) async {
+    await _deleteTransaction(txn, id);
   }
 
   Future<int> updateTransaction(Transaction newTx, Transaction oldTx,

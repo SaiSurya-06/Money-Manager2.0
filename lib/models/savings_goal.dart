@@ -1,5 +1,7 @@
 import '../core/utils/money.dart';
 
+const _keep = Object();
+
 class SavingsGoal {
   final int? id;
   final String name;
@@ -71,7 +73,7 @@ class SavingsGoal {
     String? name,
     double? targetAmount,
     double? currentAmount,
-    DateTime? targetDate,
+    Object? targetDate = _keep, // null clears the date
     String? color,
     String? icon,
     DateTime? createdAt,
@@ -81,7 +83,7 @@ class SavingsGoal {
       name: name ?? this.name,
       targetAmount: targetAmount ?? this.targetAmount,
       currentAmount: currentAmount ?? this.currentAmount,
-      targetDate: targetDate ?? this.targetDate,
+      targetDate: identical(targetDate, _keep) ? this.targetDate : targetDate as DateTime?,
       color: color ?? this.color,
       icon: icon ?? this.icon,
       createdAt: createdAt ?? this.createdAt,

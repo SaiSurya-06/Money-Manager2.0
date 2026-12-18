@@ -416,7 +416,7 @@ class MonthlyPdfReportService {
     // figures use split parts instead of a parent that has parts.
     final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     for (var tx in transactions) {
-      final internal = LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note);
+      final internal = tx.isInternal;
       final asTotal = tx.parentId == null && !internal;
       final asCategory = !splitParents.contains(tx.id) && !internal;
       if (tx.type == 'income') {
@@ -642,7 +642,7 @@ class MonthlyPdfReportService {
     // Filter ONLY budget-included expense transactions
     final budgetParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     final budgetEligibleTxs = transactions.where((tx) => tx.type == 'expense' && tx.isBudgetIncluded &&
-        !LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note) &&
+        !tx.isInternal &&
         !budgetParents.contains(tx.id) &&
         tx.date.year == year && tx.date.month == month).toList();
 

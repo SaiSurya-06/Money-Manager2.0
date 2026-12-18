@@ -154,7 +154,7 @@ int budgetSpentMinor(List<Transaction> transactions, int categoryId, String mont
     if (splitParents.contains(tx.id) || tx.categoryId != categoryId) continue;
     final owner = byId[tx.parentId] ?? tx;
     if (owner.type != 'expense' || !owner.isBudgetIncluded ||
-        LedgerRules.isInternal(owner.type, owner.transferToAccountId, owner.note) ||
+        owner.isInternal ||
         !owner.date.toIso8601String().startsWith(month)) {
       continue;
     }

@@ -157,8 +157,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               itemCount: templatesState.templates.length,
               itemBuilder: (context, idx) {
                 final tmpl = templatesState.templates[idx];
-                final cat = _categoryMap[tmpl.categoryId] ?? {
-                  'name': 'Uncategorized',
+                final cat = (tmpl.categoryId == null ? null : _categoryMap[tmpl.categoryId]) ?? {
+                  'name': tmpl.type == 'transfer' ? 'Transfer' : 'Uncategorized',
                   'color': '757575',
                   'icon': 'category'
                 };
@@ -257,7 +257,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 // Quick Log opens the pre-filled form instead (#2).
                                 final isCardPayment = ref.read(categoriesProvider).categories.any((c) =>
                                     c.id == tmpl.categoryId && CategoryRules.isCardPayment(c));
-                                if (tmpl.type == 'transfer' || isCardPayment) {
+                                if (tmpl.type == 'transfer' || isCardPayment || tmpl.categoryId == null) {
                                   ToastNotification.show(
                                     context,
                                     'Choose the destination account before saving.',
@@ -268,7 +268,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 }
                                 final success = await ref.read(transactionsProvider.notifier).addTransaction(
                                   accountId: tmpl.accountId,
-                                  categoryId: tmpl.categoryId,
+                                  categoryId: tmpl.categoryId!,
                                   title: tmpl.title,
                                   amount: tmpl.amount,
                                   type: tmpl.type,
@@ -572,6 +572,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         initialType: tmpl.type,
         initialAccountId: isAccountUnavailable ? null : tmpl.accountId,
         initialCategoryId: tmpl.categoryId,
+        initialTargetAccountId: tmpl.destinationAccountId,
         initialDate: DateTime.now(),
       ),
     );
@@ -632,9 +633,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     for (var tx in filteredTxs) {
       if (tx.parentId != null) continue;
       final destId = tx.effectiveDestinationAccountId;
-      if (tx.type == 'income') {
+      if (tx.type == 'income' && !tx.isGoalMove) {
         totalIncome += tx.amount;
-      } else if (LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note)) {
+      } else if (tx.isGoalMove) {
+        // A goal move only counts from an account's point of view, like a transfer.
+        if (filterAccId != null && tx.accountId == filterAccId) {
+          if (tx.type == 'income') {
+            totalIncome += tx.amount;
+          } else {
+            totalExpense += tx.amount;
+          }
+        }
+      } else if (tx.isInternal) {
         // Transfers and card payments only count from an account's point of view.
         if (filterAccId != null) {
           if (destId == filterAccId) {

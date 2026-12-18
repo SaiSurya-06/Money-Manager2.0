@@ -283,7 +283,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final sixMonthsAgoStr = DateFormat('yyyy-MM-dd').format(sixMonthsAgo);
 
       final List<Map<String, dynamic>> txRows = await db.rawQuery('''
-        SELECT t.id, t.account_id, t.category_id, t.title, ${LedgerRules.amountMinorSql('t')} / 100.0 AS amount, t.type, t.date, t.note, t.recurrence, t.is_private, t.tags, t.parent_id, t.transfer_to_account_id, t.created_at,
+        SELECT t.id, t.account_id, t.category_id, t.title, ${LedgerRules.amountMinorSql('t')} / 100.0 AS amount, t.type, t.date, t.note, t.recurrence, t.is_private, t.tags, t.parent_id, t.transfer_to_account_id, t.entry_kind, t.created_at,
                c.name as category_name, c.color as category_color, c.type as category_type
         FROM transaction_log t
         INNER JOIN category c ON t.category_id = c.id
@@ -294,7 +294,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       // figures use split parts instead of a parent that has parts.
       final splitParents = LedgerRules.splitParentIds(txRows.map((r) => r['parent_id'] as int?));
       bool isInternal(Map<String, dynamic> r) => LedgerRules.isInternal(
-          r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?);
+          r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?,
+          r['entry_kind'] as String?);
       bool countsTotal(Map<String, dynamic> r) => r['parent_id'] == null && !isInternal(r);
       bool countsCategory(Map<String, dynamic> r) => !splitParents.contains(r['id']) && !isInternal(r);
 

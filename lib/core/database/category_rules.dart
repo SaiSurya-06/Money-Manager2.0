@@ -1,5 +1,6 @@
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 import '../../models/category.dart';
+import '../finance/ledger_rules.dart';
 import 'package:sqflite_common/utils/utils.dart' show firstIntValue;
 
 /// Result of a historical transfer-category audit.
@@ -42,9 +43,10 @@ class CategoryRules {
   static const transferType = 'transfer';
   static const cardPaymentName = 'Credit Card Payment';
 
+  // One reading of the legacy note, shared with LedgerRules (anchored at the start).
   static const _confirmedTransfer = "type = 'transfer' AND "
       '(transfer_to_account_id IS NOT NULL OR '
-      "note LIKE '%Transfer to target account ID:%')";
+      'note GLOB ${LedgerRules.transferNoteGlob})';
 
   /// True for the protected card payment category (never decided by name alone).
   static bool isCardPayment(Category category) =>
@@ -265,7 +267,7 @@ class CategoryRules {
     final ambiguous = await db.rawQuery(
       'SELECT id FROM transaction_log '
       "WHERE type = 'transfer' AND transfer_to_account_id IS NULL AND "
-      "(note IS NULL OR note NOT LIKE '%Transfer to target account ID:%') "
+      '(note IS NULL OR note NOT GLOB ${LedgerRules.transferNoteGlob}) '
       'AND category_id != ?',
       [transferId],
     );

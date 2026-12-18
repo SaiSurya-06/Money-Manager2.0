@@ -34,6 +34,12 @@ class Account with _$Account {
   double get availableCredit => (limitAmount ?? 0.0) - pendingPayment;
   int get availableCreditMinorUnits => (limitAmountMinorUnits ?? 0) - pendingPaymentMinorUnits;
 
+  /// Whether paying [minor] from this account is within what it can fund. A card
+  /// spends on credit (up to its limit, when it has one); any other account needs the balance.
+  bool canCover(int minor) => type == 'Credit Card'
+      ? (limitAmountMinorUnits == null || minor <= availableCreditMinorUnits)
+      : balanceMinorUnits >= minor;
+
   double get pendingPayment => type == 'Credit Card' ? (balance < 0 ? -balance : 0.0) : 0.0;
   int get pendingPaymentMinorUnits => type == 'Credit Card' ? (balanceMinorUnits < 0 ? -balanceMinorUnits : 0) : 0;
 
@@ -45,8 +51,10 @@ class Account with _$Account {
     map['is_archived'] = isArchived ? 1 : 0;
     map['archived_at'] = archivedAt?.toIso8601String();
     map['balance_minor'] = balanceMinorUnits;
-    map['initial_balance_minor'] = balanceMinorUnits;
-    map['initial_balance'] = balance;
+    // A saved account keeps the opening balance it was loaded with; a new one opens at its balance.
+    final opening = openingBalanceMinor ?? balanceMinorUnits;
+    map['initial_balance_minor'] = opening;
+    map['initial_balance'] = opening / 100.0;
     if (limitAmount != null) {
       map['limit_amount_minor'] = limitAmountMinorUnits;
     }

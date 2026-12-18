@@ -120,10 +120,16 @@ void main() {
         note: 'Credit Card Payment to target account ID: $card (UAT_Card).');
     // A recurring rule (template only; Build 117 posts due instances when the app opens).
     await row(bank, 2, 'UAT Rent', 2500000, 'expense', '2026-10-03T08:00:00.000', recurrence: 'monthly');
+    // Build 117 saved a contribution as an expense in Other, tied to its goal only by name.
+    await row(bank, 9, 'Savings: UAT_Goa', 3000025, 'expense', '2026-12-13T12:00:00.000',
+        note: 'Contribution to savings goal "UAT_Goa".');
     await storeBalances();
 
     await db.insert('budget', {
       'category_id': 1, 'month': '2026-12', 'limit_amount': 8000.0, 'limit_amount_minor': 800000});
+    // Build 117 had no rule against a second budget for the same month.
+    await db.insert('budget', {
+      'category_id': 1, 'month': '2026-12', 'limit_amount': 9000.0, 'limit_amount_minor': 900000});
     await db.insert('savings_goal', {
       'name': 'UAT_Goa', 'target_amount': 100000.0, 'target_amount_minor': 10000000,
       'current_amount': 30000.25, 'current_amount_minor': 3000025,
@@ -151,9 +157,12 @@ void main() {
 
     // Counts: nothing lost. Categories may gain the protected system rows.
     final afterCounts = await counts();
-    for (final t in beforeCounts.keys.where((t) => t != 'category')) {
+    for (final t in beforeCounts.keys.where((t) => t != 'category' && t != 'budget')) {
       expect(afterCounts[t], beforeCounts[t], reason: '$t row count');
     }
+    expect(afterCounts['budget'], beforeCounts['budget']! - 1, reason: 'the duplicate budget went');
+    expect((await db.query('budget')).single['limit_amount_minor'], 800000,
+        reason: 'the first budget of the pair is the one kept');
     expect(afterCounts['category'], greaterThanOrEqualTo(beforeCounts['category']!));
     final names = (await db.query('category')).map((c) => c['name']).toSet();
     expect(names, containsAll(['Credit Card Payment', 'Transfer']));
@@ -183,5 +192,21 @@ void main() {
     final cardCategory = (await db.query('category', where: "name = 'Credit Card Payment'")).single;
     expect(cardCategory['is_system'], 1);
     expect(await db.query('sync_queue'), isEmpty);
+
+    // New in schema 25: the goal entry is tied to its goal by id and is an internal move.
+    final goalId = (await db.query('savings_goal')).single['id'];
+    final entry = (await db.query('transaction_log', where: "title = 'Savings: UAT_Goa'")).single;
+    expect(entry['entry_kind'], 'goal_contribution');
+    expect(entry['entry_owner_id'], goalId);
+    expect(await AppDatabase.instance.untaggedLegacyEntryCount(db), 0);
+    final audit = (await db.query('migration_audit', where: 'version = 25')).single;
+    expect(audit['record_counts'], contains('tagged: 1'));
+    expect(audit['record_counts'], contains('duplicate_budgets_removed: 1'));
+    final template = (await db.rawQuery('PRAGMA table_info(transaction_template)'));
+    expect(template.firstWhere((c) => c['name'] == 'category_id')['notnull'], 0);
+    expect(template.map((c) => c['name']), contains('destination_account_id'));
+    await expectLater(
+        db.insert('budget', {'category_id': 1, 'month': '2026-12', 'limit_amount': 1.0}),
+        throwsA(isA<DatabaseException>()));
   });
 }

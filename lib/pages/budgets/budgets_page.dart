@@ -180,7 +180,7 @@ class _BudgetsPageState extends ConsumerState<BudgetsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF0F0F11) : const Color(0xFFF3F4F6);
     final textColor = isDark ? Colors.white : const Color(0xFF1F2937);
-    final userName = authState.profile?.name ?? 'Surya';
+    final userName = authState.profile?.name ?? 'there';
 
     // 1. Loading State: only before this month's figures exist. A recalculation
     // keeps the tabs mounted, so the user's place and input survive (#60).
