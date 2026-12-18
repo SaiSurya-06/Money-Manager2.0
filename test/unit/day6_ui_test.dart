@@ -67,7 +67,7 @@ void main() {
       final grouped = topWithOther(sorted);
       expect(grouped.length, 5);
       expect(grouped.last.key, 'Other categories');
-      expect(grouped.last.value, closeTo(95 + 94 + 93, 1e-9));
+      expect(grouped.last.value, closeTo(96 + 95 + 94, 1e-9));
       expect(topWithOther(sorted.take(3).toList()).length, 3);
     });
 

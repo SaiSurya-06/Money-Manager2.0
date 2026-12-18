@@ -82,7 +82,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('UAT_Row'), findsOneWidget);
-    expect(tester.takeException(), isNull, reason: 'no overflow at large text');
+    final problems = <String>[];
+    Object? error;
+    while ((error = tester.takeException()) != null) {
+      problems.add(error.toString().split('\n').take(4).join(' | '));
+    }
+    expect(problems, isEmpty, reason: 'no overflow at large text');
   });
 
   testWidgets('#119 reduced motion removes the entrance animation', (tester) async {
