@@ -113,12 +113,12 @@
     "icon": "sync",
     "color": "0xFF8E24AA",
     "steps": [
-      "End-to-End Encryption (E2EE): All data is encrypted locally on your device using an AES-256 key derived from your PIN before syncing to the cloud. The server never reads your financial data.",
-      "Manual Sync Control: To prevent annoying background refreshes, the app does not auto-sync or auto-refresh in the background.",
-      "On-Demand Sync: Synchronization is triggered manually by clicking the Sync button, giving you complete control of when updates are loaded.",
-      "Conflict Resolution: If a record was modified on another device, a prompt displays both versions side-by-side so you can choose which one to keep."
+      "Encryption: Snapshots are encrypted on your device with AES-256 before they are uploaded. The key is derived from a random secret generated when you create the room (it is not your PIN) and is shared with your partner through the invitation.",
+      "Your own endpoint: Sync uses a Google Apps Script web app that you deploy and enter as an HTTPS URL.",
+      "On-Demand Sync: After your partner has joined, synchronization runs when you tap the Sync button. While a new room is waiting for its partner, the app checks for them every few seconds.",
+      "Read-only partner data: Your partner's snapshot is shown as read-only data. The app never overwrites your own accounts or transactions with it, and it does not show a side-by-side conflict choice."
     ],
-    "summary": "Zero-knowledge manual sync, offline queue, and delta updates.",
+    "summary": "Encrypted partner snapshots through your own endpoint, synced on demand.",
     "route": "/partner-sharing"
   },
   {
@@ -127,11 +127,12 @@
     "icon": "settings_brightness",
     "color": "0xFF607D8B",
     "steps": [
-      "Profiles: Switch between PIN profiles from Settings. They all share the same data.",
-      "Theme configuration: Set dark/light modes or enable automatic theme adaptation based on system/battery-saver settings.",
-      "Reminders & Alerts: Configure daily transaction logging reminders and credit card limit alerts via system push notifications."
+      "PIN: You choose a 4-digit PIN for each profile when you create it. The app has no option to change a PIN afterwards.",
+      "Profiles: Use Switch User Profile to move between profiles; each one needs its own PIN.",
+      "Theme: Switch between dark and light mode in Settings. There is no automatic system or battery-saver theme.",
+      "Reminders: Turn the daily transaction logging reminder on or off and choose its time in Settings."
     ],
-    "summary": "Update security, theme configurations, database options, and notifications.",
+    "summary": "Choose dark or light theme, set the daily reminder, and switch profiles.",
     "route": "/settings"
   },
   {

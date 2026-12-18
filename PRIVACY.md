@@ -24,6 +24,6 @@ The app has no analytics, advertising or crash-reporting service.
 
 ## Erasing your data
 
-- In Settings, "Wipe & Uninstall App Data" offers to back up first, asks for your PIN, and then deletes the `money_manager.db` database file and exits the app.
+- In Settings, "Wipe & Uninstall App Data" offers to back up first, asks for your PIN, and then deletes the database, report files, partner sync state, saved credentials (PIN data and sync secrets), reminders and the home screen widget values, and exits the app. A Google Drive backup is left alone.
 - Uninstalling the app removes its local data from the device.
 - Files you exported or backed up, including a backup on Google Drive, are separate copies. Delete them yourself, and remove the Apps Script deployment if you used partner sync.
