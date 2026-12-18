@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../../../core/finance/ledger_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -149,7 +150,7 @@ class _MerchantsTagsTabState extends ConsumerState<MerchantsTagsTab> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final transactions = derivedValues.filteredTransactions;
+    final transactions = LedgerRules.totalTransactions(derivedValues.filteredTransactions);
 
     // 1. Fuzzy group merchants
     final Map<String, double> merchantSpends = {};

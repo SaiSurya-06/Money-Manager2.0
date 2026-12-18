@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/auth_provider.dart';
@@ -19,7 +20,9 @@ class ChartsTab extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
-    final transactions = derivedValues.thisMonthTxs;
+    // One row per real movement: split parents count once, parts only fill categories (NEW-026).
+    final transactions = LedgerRules.totalTransactions(derivedValues.thisMonthTxs);
+    final categoryTxs = LedgerRules.categoryTransactions(derivedValues.thisMonthTxs);
     final categoryMap = derivedValues.categoryMap;
     final totalBalance = derivedValues.totalBalance;
     final monthlyIncome = derivedValues.monthlyIncome;
@@ -45,7 +48,7 @@ class ChartsTab extends ConsumerWidget {
     // 3. Cash Flow Waterfall Data Setup
     final startingBalance = totalBalance - monthlyIncome + monthlyExpense;
     final Map<String, double> categorySpends = {};
-    for (var tx in transactions) {
+    for (var tx in categoryTxs) {
       if (tx.type == 'expense') {
         final name = categoryMap[tx.categoryId]?.name ?? 'Other';
         categorySpends[name] = (categorySpends[name] ?? 0.0) + tx.amount;

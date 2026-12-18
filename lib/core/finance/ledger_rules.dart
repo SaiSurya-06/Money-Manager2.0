@@ -1,3 +1,5 @@
+import '../../models/transaction.dart';
+
 /// Single source of truth for how ledger rows count (Day 2: #7, #8, #10, #40).
 ///
 /// * Split: the parent row (parent_id NULL) carries the total and is the only
@@ -33,6 +35,28 @@ class LedgerRules {
   static bool isInternal(String type, int? column, String? note) =>
       type == 'transfer' ||
       (type == 'expense' && destinationOf(type, column, note) != null);
+
+  /// Rows that count as income or spending: top-level rows that are not internal
+  /// moves. Split parts are left out because their parent carries the total (#7, NEW-026).
+  static List<Transaction> totalTransactions(Iterable<Transaction> transactions) => [
+        for (final t in transactions)
+          if (t.parentId == null && !isInternal(t.type, t.transferToAccountId, t.note)) t,
+      ];
+
+  /// Rows for category figures: split parts stand in for a parent that has parts,
+  /// and internal moves are left out (NEW-026).
+  static List<Transaction> categoryTransactions(Iterable<Transaction> transactions) {
+    final all = transactions.toList();
+    final parents = splitParentIds(all.map((t) => t.parentId));
+    final byId = {for (final t in all) if (t.id != null) t.id!: t};
+    return [
+      for (final t in all)
+        if (!parents.contains(t.id) &&
+            !isInternal((byId[t.parentId] ?? t).type, (byId[t.parentId] ?? t).transferToAccountId,
+                (byId[t.parentId] ?? t).note))
+          t,
+    ];
+  }
 
   /// Ids of split parents that have at least one part.
   static Set<int> splitParentIds(Iterable<int?> parentIds) =>

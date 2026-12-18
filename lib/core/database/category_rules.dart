@@ -50,6 +50,17 @@ class CategoryRules {
   static bool isCardPayment(Category category) =>
       category.isSystem && category.name == cardPaymentName;
 
+  /// True when [id] is the protected card payment category. Old schemas without
+  /// the system column have no protected category, so the answer is false.
+  static Future<bool> isCardPaymentId(DatabaseExecutor db, int id) async {
+    if (!await _hasSystemColumns(db)) return false;
+    return (await db.query('category',
+            columns: ['id'],
+            where: 'id = ? AND is_system = 1 AND name = ?',
+            whereArgs: [id, cardPaymentName]))
+        .isNotEmpty;
+  }
+
   static Future<Set<Object?>> _columns(DatabaseExecutor db, String table) async =>
       (await db.rawQuery('PRAGMA table_info($table)')).map((c) => c['name']).toSet();
 

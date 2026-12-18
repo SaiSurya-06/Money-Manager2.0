@@ -4,6 +4,7 @@ import '../../core/analytics/daily_budget_calculator.dart';
 import '../../core/analytics/analyzers/budget_analyzer.dart';
 import '../../core/database/daos/budget_dao.dart';
 import '../../models/budget.dart';
+import '../../core/finance/ledger_rules.dart';
 import '../../widgets/common/analytics_load_guard.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -160,7 +161,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
 
   double monthlyIncome = 0.0;
   double monthlyExpense = 0.0;
-  for (var tx in thisMonthTxs) {
+  for (var tx in LedgerRules.totalTransactions(thisMonthTxs)) {
     if (tx.type == 'income') {
       monthlyIncome += tx.amount;
     } else if (tx.type == 'expense') {
@@ -170,7 +171,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
 
   // Category spends for the current month
   final Map<int, double> currentCategorySpends = {};
-  for (var tx in thisMonthTxs) {
+  for (var tx in LedgerRules.categoryTransactions(thisMonthTxs)) {
     final cat = categoryMap[tx.categoryId];
     if (cat?.type == 'person') continue;
     if (tx.type == 'expense') {
@@ -241,7 +242,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   double spendLastYearMonth = 0.0;
   double spendTwoYearsAgoMonth = 0.0;
 
-  for (var tx in transactions) {
+  for (var tx in LedgerRules.totalTransactions(transactions)) {
     if (tx.type == 'expense' && tx.date.month == now.month) {
       if (tx.date.year == now.year) {
         spendThisYearMonth += tx.amount;
@@ -386,7 +387,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
 
     double monthlyIncome = 0.0;
     double monthlyExpense = 0.0;
-    for (var tx in thisMonthTxs) {
+    for (var tx in LedgerRules.totalTransactions(thisMonthTxs)) {
       if (tx.type == 'income') {
         monthlyIncome += tx.amount;
       } else if (tx.type == 'expense') {

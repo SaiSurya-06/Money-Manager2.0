@@ -421,6 +421,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         ToastNotification.show(context, 'A credit card payment cannot be split', isError: true);
         return;
       }
+      final splitOptions = ref.read(categoriesProvider).categories;
+      if (_splits.any((s) => s['categoryId'] == null ||
+          splitOptions.any((c) => c.id == s['categoryId'] && CategoryRules.isCardPayment(c)))) {
+        ToastNotification.show(
+            context, 'Choose a category for every split part. Credit Card Payment is only for card payments.',
+            isError: true);
+        return;
+      }
       var splitMinor = 0;
       for (var s in _splits) {
         splitMinor += Money.fromMajorUnits(s['amount'] as double).minorUnits;
@@ -584,6 +592,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       }
       return true;
     }).toList();
+
+    // The dedicated card payment flow is the only way to record a card payment (NEW-010).
+    final splitCategories = filteredCategories.where((cat) => !CategoryRules.isCardPayment(cat)).toList();
 
     final standardCategories = allCategories.where((cat) {
       if (_selectedType == 'income') {
@@ -906,7 +917,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       if (val && _splits.isEmpty) {
                         _splits.add({
                           'key': _splitSeq++,
-                          'categoryId': filteredCategories.isNotEmpty ? filteredCategories.first.id : null,
+                          'categoryId': splitCategories.isNotEmpty ? splitCategories.first.id : null,
                           'amount': 0.0,
                           'note': '',
                         });
@@ -1271,10 +1282,12 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             Expanded(
                               flex: 3,
                               child: DropdownButtonFormField<int>(
-                                value: split['categoryId'] as int?,
+                                // An older split saved with Credit Card Payment shows no choice until the user picks one.
+                                value: splitCategories.any((c) => c.id == split['categoryId']) ? split['categoryId'] as int? : null,
+                                hint: const Text('Choose a category'),
                                 decoration: const InputDecoration(labelText: 'Split Category', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                                 dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
-                                items: filteredCategories.map((cat) {
+                                items: splitCategories.map((cat) {
                                   return DropdownMenuItem(value: cat.id, child: Text(cat.name));
                                 }).toList(),
                                 onChanged: (val) {
@@ -1335,7 +1348,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       setState(() {
                         _splits.add({
                           'key': _splitSeq++,
-                          'categoryId': filteredCategories.isNotEmpty ? filteredCategories.first.id : null,
+                          'categoryId': splitCategories.isNotEmpty ? splitCategories.first.id : null,
                           'amount': 0.0,
                           'note': '',
                         });

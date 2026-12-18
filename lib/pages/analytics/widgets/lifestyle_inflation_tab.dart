@@ -1,3 +1,4 @@
+import '../../../core/finance/ledger_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -53,7 +54,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final categories = ref.watch(categoriesProvider).categories;
     final derivedValues = ref.watch(derivedAnalyticsProvider);
-    final transactions = derivedValues.filteredTransactions;
+    final transactions = LedgerRules.categoryTransactions(derivedValues.filteredTransactions);
 
     final now = DateTime.now();
 

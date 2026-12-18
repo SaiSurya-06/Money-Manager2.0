@@ -30,7 +30,8 @@ class TransactionDao {
           ? await _insertAndAdjust(txn, tx)
           : await insertInTransaction(txn, tx, requireDestination: true);
       if (splits != null && splits.isNotEmpty) {
-        await _replaceParts(txn, id, tx, splits);
+        // Undo puts back what the user deleted, including an older split saved before this rule.
+        await _replaceParts(txn, id, tx, splits, allowCardPayment: restoring);
       }
       return id;
     });
@@ -39,11 +40,15 @@ class TransactionDao {
   /// Replaces the parts of [parent]. Parts add up to the parent to the paisa and
   /// take type, date, account, privacy and budget flag from it.
   Future<void> _replaceParts(DatabaseExecutor txn, int parentId,
-      Transaction parent, List<Map<String, dynamic>> splits) async {
+      Transaction parent, List<Map<String, dynamic>> splits,
+      {bool allowCardPayment = false}) async {
     await txn.delete('transaction_log', where: 'parent_id = ?', whereArgs: [parentId]);
     if (splits.isEmpty) return;
     var sum = 0;
     for (final s in splits) {
+      if (!allowCardPayment && await CategoryRules.isCardPaymentId(txn, s['categoryId'] as int)) {
+        throw StateError('A split part cannot use Credit Card Payment; use the card payment flow.');
+      }
       final minor = Money.fromMajorUnits(s['amount'] as double).minorUnits;
       if (minor <= 0) throw StateError('Every split part must be above zero.');
       sum += minor;

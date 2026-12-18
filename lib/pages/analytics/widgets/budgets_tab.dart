@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/budgets_provider.dart';
@@ -30,13 +31,13 @@ class BudgetsTab extends ConsumerWidget {
     final currentMonth = now.month;
 
     // Calculate category spends for MoM Delta (current vs last month)
-    final thisMonthTxs = transactions.where((tx) =>
+    final thisMonthTxs = LedgerRules.categoryTransactions(transactions).where((tx) =>
         tx.date.year == currentYear && tx.date.month == currentMonth).toList();
 
     final prevMonth = currentMonth == 1 ? 12 : currentMonth - 1;
     final prevYear = currentMonth == 1 ? currentYear - 1 : currentYear;
     
-    final prevMonthTxs = transactions.where((tx) =>
+    final prevMonthTxs = LedgerRules.categoryTransactions(transactions).where((tx) =>
         tx.date.year == prevYear && tx.date.month == prevMonth).toList();
 
     final Map<int, double> thisMonthCatSpend = {};
