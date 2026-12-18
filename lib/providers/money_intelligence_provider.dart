@@ -1,8 +1,4 @@
-import 'dart:convert';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
-import '../core/database/database.dart';
 import '../core/utils/app_logger.dart';
 import '../core/analytics/financial_snapshot_builder.dart';
 import '../core/analytics/money_intelligence_engine.dart';
@@ -99,8 +95,6 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
             simulatedPurchaseAmount: amount,
           );
           if (!mounted || completed != _revision) continue;
-          await _archiveReportToTimeMachine(month, report);
-          if (!mounted || completed != _revision) continue;
           state = state.copyWith(report: report, reportMonth: month, isLoading: false);
         } catch (e, stackTrace) {
           if (!mounted || completed != _revision) continue;
@@ -126,27 +120,6 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
     state = state.copyWith(simulatedPurchaseAmount: amount);
     await _recalculate();
   }
-
-  Future<void> _archiveReportToTimeMachine(String month, MoneyIntelligenceReport report) async {
-    try {
-      final db = await AppDatabase.instance.database;
-      final reportJson = jsonEncode(report.toJson());
-      final updatedAt = DateTime.now().toIso8601String();
-
-      await db.insert(
-        'intelligence_report_history',
-        {
-          'month': month,
-          'report_json': reportJson,
-          'updated_at': updatedAt,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    } catch (e) {
-      debugPrint('[TimeMachine] Failed to archive report: $e');
-    }
-  }
-
 }
 
 final moneyIntelligenceProvider = StateNotifierProvider<MoneyIntelligenceNotifier, MoneyIntelligenceState>((ref) {

@@ -447,14 +447,6 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
   Future<bool> bulkDeleteTransactions(List<Transaction> txs) async {
     try {
-      final List<Transaction> allChildren = [];
-      for (var tx in txs) {
-        if (tx.id != null) {
-          final children = await getSplitsForParent(tx.id!);
-          allChildren.addAll(children);
-        }
-      }
-
       await _transactionDao.bulkDeleteTransactions(txs);
       await loadTransactions();
       _ref.read(accountsProvider.notifier).loadAccounts();
