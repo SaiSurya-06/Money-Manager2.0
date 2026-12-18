@@ -33,7 +33,7 @@
     "steps": [
       "Quick-Add Templates: Save frequent transactions (like coffee or transit) as templates. Select them in the Ledger to log entries instantly.",
       "Split Transactions: When paying a combined bill (like dining), tap \"Split Transaction\" in the entry form to log individual amounts across multiple categories.",
-      "Smart Recurrence: Log recurring transactions. If a transaction falls on a weekend or public holiday, the app automatically shifts the log date to the next business day using regional calendar logic."
+      "Recurring transactions: Choose daily, weekly, monthly or yearly. A date that falls on a Saturday moves back to the Friday, a Sunday moves forward to the Monday, and 1 January moves forward and 25 December moves back to a working day. These are the only holidays the app knows; there are no regional holiday calendars."
     ],
     "summary": "Instantly log templates, split bills, and shift weekend recurrences.",
     "route": "/transactions"
@@ -45,7 +45,7 @@
     "color": "0xFF009688",
     "steps": [
       "Search & Filter: Locate transactions instantly by typing in the search bar or selecting date, category, and account filters at the top of the Ledger.",
-      "Export formats: Tap the Export button to save transaction logs as CSV, JSON, or beautifully formatted PDF reports directly to your local downloads folder.",
+      "Export formats: Use the menu at the top of the Ledger to export transactions as CSV or JSON, or tap the PDF button for a formatted report. The file is handed to the Android share sheet, so you choose where it goes (Drive, email, Files and so on). The app does not save it to a downloads folder on its own.",
       "Bulk actions: Press and hold on a ledger item to activate multi-select mode. You can bulk-update categories or delete multiple transactions simultaneously to speed up ledger cleanup."
     ],
     "summary": "Search transactions, run bulk updates, and export logs to CSV, JSON, or PDF.",
@@ -59,10 +59,10 @@
     "steps": [
       "Account Types: Log and manage separate accounts for Cash, Savings, checking accounts, and Credit Cards.",
       "Aggregate Liquidity: At the top of the Accounts module, view your real-time total net liquidity across all cash/savings accounts while excluding credit card debts.",
-      "Limit Utilization: Set credit limits on card accounts. Receive automated alerts when card usage approaches 80% to maintain a healthy credit score.",
+      "Limit Utilization: Set a credit limit on a card account. The used amount turns orange above 50% of the limit and red above 80%. The Accounts overview also shows a note when all your cards together use 30% or more of their limits, and when they are over the limit. These are on-screen colours and notes; the app sends no notification about card usage.",
       "Pending Payments: Track upcoming credit card payments and view how they will impact check/savings liquidity upon settlement."
     ],
-    "summary": "Manage checking, savings, and credit cards with utilization alerts.",
+    "summary": "Manage checking, savings, and credit cards and see how much of each limit is used.",
     "route": "/accounts"
   },
   {
@@ -73,10 +73,10 @@
     "steps": [
       "Overall Monthly Cap: Set a total monthly limit at the top of the Budgets screen. This sets an overall ceiling on expenses.",
       "Category Limits: Set individual spending limits on expense categories. Income categories (like Salary) and Person-to-Person lending categories are excluded automatically.",
-      "Budget Groups: Group budgets into Essentials (e.g. Rent, Groceries), Lifestyle (e.g. Dining, Travel), or Savings to track aggregate allocations.",
-      "Budget Rollover: Enable budget rollover in settings to carry forward unused budget amounts to the next month."
+      "Planning wizard: When you plan a month, the wizard sorts your categories into Needs, Wants, Savings and Investments to help split your income. Budgets themselves are per category; there is no separate budget group setting.",
+      "Daily rollover: In the Money Map a category budget is spread over the days of the month. What you do not spend today carries into tomorrow and overspending reduces it. The rollover starts again at the start of each month, and there is no setting for it. Unused budget does not carry into the next month."
     ],
-    "summary": "Track overall caps, category limits, groups, and rollover.",
+    "summary": "Track overall caps, category limits and the daily rollover.",
     "route": "/budgets"
   },
   {
