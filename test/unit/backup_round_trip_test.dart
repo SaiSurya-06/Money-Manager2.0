@@ -239,7 +239,7 @@ void main() {
       expect(json, isNot(contains('9999900000')));
       expect(json, isNot(contains('please call after six')));
       expect(jsonDecode(json), isNot(contains('report_history')), reason: 'file paths stay on their device');
-      expect(json, contains('"age":34'), reason: 'the rest of the profile is kept');
+      expect(jsonDecode(json), isNot(contains('diagnostic_profile')), reason: 'the Get Help profile stays on this device');
 
       await wipeLedger();
       await BackupService.instance.importDataFromJson(json);

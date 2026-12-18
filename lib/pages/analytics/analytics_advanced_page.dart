@@ -333,7 +333,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         for (var row in period1) {
           final name = row['name'] as String;
           merged.putIfAbsent(name, () => {'current': 0, 'previous': 0});
-          merged[name]!['current'] = (row['total_minor'] as num?)?.toDouble() ?? 0.0;
+          merged[name]!['current'] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
           merged[name]!['color'] = 0;
         }
         for (var row in period2) {

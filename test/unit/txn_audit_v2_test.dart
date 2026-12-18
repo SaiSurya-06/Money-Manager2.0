@@ -67,7 +67,7 @@ void main() {
         parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
         subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
         recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT
+        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER
       )''');
     await db.execute('CREATE TABLE budget (id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, month TEXT NOT NULL)');
     await db.execute('''

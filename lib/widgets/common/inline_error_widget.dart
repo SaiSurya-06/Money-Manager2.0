@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
+import '../../theme/app_theme.dart';
+
 /// What replaces one widget that failed to build. It stays the size of a short notice, so the
 /// rest of the screen is still usable (audit v2 No. 118); the full-page Premium widget is not
 /// used for this.
@@ -18,18 +20,18 @@ class InlineErrorWidget extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         alignment: Alignment.centerLeft,
-        color: const Color(0x1AE53935),
+        color: AppColors.expense.withValues(alpha: 0.1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFFE53935)),
+            const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.expense),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
                 kDebugMode ? details.exceptionAsString() : 'This part could not be shown.',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Color(0xFFE53935)),
+                style: const TextStyle(fontSize: 12, color: AppColors.expense),
               ),
             ),
           ],

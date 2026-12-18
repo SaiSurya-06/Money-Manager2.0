@@ -20,8 +20,11 @@ emit('notice', 'Ledger baseline', '\n'.join(line for line in lines if line.start
 failed = [i for i, line in enumerate(lines) if line.endswith('[E]')]
 # Every failing test name in one annotation, so none is lost to the per-step annotation limit.
 names = list(dict.fromkeys(re.sub(r'^\d+:\d+ [+~-][^:]*: ', '', lines[i]) for i in failed))
-emit('error', 'Failing tests (%d)' % len(names), '\n'.join(names), 3)
-failures = ['\n'.join(lines[max(0, i - 2):i + 14]) for i in failed]
-emit('error', 'Flutter failures', '\n=====\n'.join(failures), 6)
+emit('error', 'Failing tests (%d)' % len(names), '\n'.join(names), 2)
+def brief(i):
+    body = [x.strip()[:150] for x in lines[i + 1:i + 9] if x.strip() and not x.startswith('package:')]
+    return re.sub(r'^\d+:\d+ [+~-][^:]*: \S*?test/', 'test/', lines[i])[:150] + ' => ' + ' | '.join(body[:5])
+emit('error', 'Failure details', '\n'.join(dict.fromkeys(brief(i) for i in failed)), 5)
+emit('error', 'Flutter failures', '\n=====\n'.join('\n'.join(lines[max(0, i - 2):i + 14]) for i in failed[:2]), 1)
 for image in glob.glob('test/failures/*_testImage.png'):
     emit('notice', 'golden', base64.b64encode(open(image, 'rb').read()).decode())

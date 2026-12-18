@@ -69,6 +69,10 @@ void main() {
         addTearDown(container.dispose);
         final budgets = container.read(budgetsProvider.notifier);
         await budgets.loadBudgetsForMonth('2026-04');
+        // A transactions reload may start a newer budget load; wait until the screen has settled.
+        while (container.read(budgetsProvider).isLoading) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
 
         // 80.00 + 40.00 count against the budget; the 250.00 reimbursable one does not.
         expect(container.read(budgetsProvider).categorySpendings[groceries], 120.0);

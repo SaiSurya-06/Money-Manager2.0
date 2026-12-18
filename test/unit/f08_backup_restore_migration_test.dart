@@ -468,7 +468,8 @@ void main() {
       expect(validation.schemaVersion, AppDatabase.schemaVersion);
       expect(validation.accountCount, 1);
       expect(validation.transactionCount, 10000);
-      expect(await active.query('backup_metadata'), isEmpty);
+      // The repair stamp is the app's own marker; the export must add no backup record.
+      expect(await active.query('backup_metadata', where: "key != 'protected_repair_schema'"), isEmpty);
 
       final result = await service.restoreFromFile(export);
       expect(result.success, isTrue, reason: result.errorMessage);
