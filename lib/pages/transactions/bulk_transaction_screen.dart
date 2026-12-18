@@ -42,14 +42,31 @@ Transaction bulkRowTransaction(
     );
   }
   final keepsCardLink = type == 'expense' && saved.type == 'expense';
+  // The generated "Transfer to ..." or "Credit Card Payment to ..." note names a destination that
+  // only fits the entry it was written for; left on another type it would link the row to that
+  // account again (an expense with a destination is a card payment).
+  final destinationChanged = type == 'transfer' && transferToAccountId != saved.transferToAccountId;
+  final cleanNote = type != saved.type || destinationChanged;
+  final keptNote = cleanNote ? InputRules.userNote(note) : note;
   return saved.copyWith(
     accountId: accountId, categoryId: categoryId, title: title, amount: amount,
-    type: type, date: date, note: note, recurrence: recurrence, isPrivate: isPrivate,
+    type: type, date: date, note: keptNote == null || keptNote.isEmpty ? null : keptNote,
+    recurrence: recurrence, isPrivate: isPrivate,
+    // The subcategory belonged to the old category.
+    subcategoryId: categoryId == saved.categoryId ? saved.subcategoryId : null,
     transferToAccountId: type == 'transfer'
         ? transferToAccountId
         : (keepsCardLink ? saved.transferToAccountId : null),
   );
 }
+
+/// An income or expense row uses a category made for its type (or for both).
+@visibleForTesting
+bool categoryFitsRowType(Category category, String rowType) =>
+    rowType == 'transfer' ||
+    category.type == 'both' ||
+    category.type == 'person' ||
+    category.type == rowType;
 
 class BulkTransactionScreen extends ConsumerStatefulWidget {
   final BulkMode mode;
@@ -103,6 +120,7 @@ class _EditableTxRow {
 
 class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
   final List<_EditableTxRow> _rows = [];
+  bool _setupDone = false;
 
   @override
   void initState() {
@@ -112,18 +130,25 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     });
   }
 
+  /// Starts the rows once the accounts and categories are there. It runs again
+  /// when they finish loading or after Retry.
   void _setupInitialRows() {
-    final accounts = ref.read(accountsProvider).activeAccounts;
-    final categories = ref.read(categoriesProvider).selectableCategories;
+    if (!mounted || _setupDone) return;
+    final accountState = ref.read(accountsProvider);
+    final categoryState = ref.read(categoriesProvider);
+    if (accountState.isLoading || categoryState.isLoading) return;
+    final accounts = accountState.activeAccounts;
+    final categories = categoryState.selectableCategories;
 
     if (categories.isEmpty || (widget.mode == BulkMode.add && accounts.isEmpty)) return;
+    _setupDone = true;
 
     final defaultAccount = accounts.firstOrNull?.id;
-    final defaultCategory = categories.firstWhere((c) => !CategoryRules.isCardPayment(c), orElse: () => categories.first).id!;
+    final defaultCategory = _defaultExpenseCategory(categories);
 
     setState(() {
-      if (widget.mode == BulkMode.edit && widget.initialTransactions != null) {
-        for (var tx in widget.initialTransactions!) {
+      if (widget.mode == BulkMode.edit) {
+        for (var tx in widget.initialTransactions ?? const <Transaction>[]) {
           _rows.add(_EditableTxRow(
             id: tx.id,
             type: tx.type,
@@ -145,6 +170,12 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
       }
     });
   }
+
+  /// New rows start as expenses, so they start with a category an expense can use.
+  int _defaultExpenseCategory(List<Category> categories) => categories
+      .firstWhere((c) => !CategoryRules.isCardPayment(c) && categoryFitsRowType(c, 'expense'),
+          orElse: () => categories.first)
+      .id!;
 
   void _addNewRow(int defaultAccount, int defaultCategory) {
     _rows.add(_EditableTxRow(
@@ -216,6 +247,15 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
             isError: true);
         return;
       }
+      final rowCategory = categoryList.where((c) => c.id == row.categoryId).firstOrNull;
+      final categoryChanged = savedRow == null ||
+          savedRow.categoryId != row.categoryId || savedRow.type != row.type;
+      if (row.type != 'transfer' && categoryChanged &&
+          (rowCategory == null || !categoryFitsRowType(rowCategory, row.type))) {
+        ToastNotification.show(context,
+            'Row #${i + 1}: Choose a ${row.type} category for this row.', isError: true);
+        return;
+      }
       if (row.type == 'transfer' && row.transferToAccountId == null) {
         ToastNotification.show(context, 'Row #${i + 1}: Please select destination account for transfer.', isError: true);
         return;
@@ -274,9 +314,60 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     }
   }
 
+  Future<void> _retryLoad() async {
+    await ref.read(accountsProvider.notifier).loadAccounts();
+    await ref.read(categoriesProvider.notifier).loadCategories();
+    _setupInitialRows();
+  }
+
+  /// What shows while there are no rows: a spinner only while loading, otherwise
+  /// the reason and a way to try again.
+  Widget _emptyBody(AccountsState accountState, CategoriesState categoryState) {
+    if (accountState.isLoading || categoryState.isLoading) {
+      return const Center(child: CircularProgressIndicator(color: Colors.blueAccent));
+    }
+    String? message;
+    if (accountState.errorMessage != null || categoryState.errorMessage != null) {
+      message = 'Could not load your accounts and categories.';
+    } else if (widget.mode == BulkMode.add && accountState.activeAccounts.isEmpty) {
+      message = 'Add an account before adding transactions.';
+    } else if (categoryState.selectableCategories.isEmpty) {
+      message = 'There are no categories to choose from.';
+    } else if (_setupDone && widget.mode == BulkMode.edit) {
+      message = 'There is nothing selected to edit.';
+    } else if (_setupDone) {
+      message = 'No rows left. Use Add Another Transaction Row.';
+    }
+    if (message == null) {
+      return const Center(child: CircularProgressIndicator(color: Colors.blueAccent));
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            if (!_setupDone) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _retryLoad,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(accountsProvider, (_, __) => _setupInitialRows());
+    ref.listen(categoriesProvider, (_, __) => _setupInitialRows());
     final accountState = ref.watch(accountsProvider);
+    final categoryState = ref.watch(categoriesProvider);
     final accounts = accountState.accounts;
     final activeAccounts = accountState.activeAccounts;
     // A card payment needs a card, so new bulk rows cannot use that category (#17).
@@ -318,9 +409,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
           children: [
             Expanded(
               child: _rows.isEmpty
-                  ? const Center(
-                      child: CircularProgressIndicator(color: Colors.blueAccent),
-                    )
+                  ? _emptyBody(accountState, categoryState)
                   : ListView.builder(
                       padding: const EdgeInsets.all(16.0),
                       itemCount: _rows.length,
@@ -337,7 +426,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => _addNewRow(activeAccounts.first.id!, categories.first.id!),
+                        onPressed: () => setState(() => _addNewRow(activeAccounts.first.id!, _defaultExpenseCategory(categories))),
                         icon: const Icon(Icons.add, size: 18),
                         label: const Text('Add Another Transaction Row', style: TextStyle(fontWeight: FontWeight.bold)),
                         style: OutlinedButton.styleFrom(
@@ -529,8 +618,10 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
                         contentPadding: EdgeInsets.zero,
                       ),
                       style: TextStyle(color: textColor, fontSize: 13),
+                      // Only categories that fit the row's type; the saved one stays so it can still be shown.
                       items: ref.read(categoriesProvider).categories
-                          .where((c) => c.id == row.categoryId || categories.any((s) => s.id == c.id))
+                          .where((c) => c.id == row.categoryId ||
+                              (categories.any((s) => s.id == c.id) && categoryFitsRowType(c, row.type)))
                           .map((cat) {
                         return DropdownMenuItem<int>(
                           value: cat.id,
@@ -593,10 +684,18 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     return Expanded(
       child: GestureDetector(
         onTap: () {
+          final changed = row.type != type;
           setState(() {
             row.type = type;
             if (type != 'transfer') {
               row.transferToAccountId = null;
+              // A category made for the other type no longer applies.
+              final all = ref.read(categoriesProvider).selectableCategories;
+              final current = all.where((c) => c.id == row.categoryId).firstOrNull;
+              if (changed && (current == null || !categoryFitsRowType(current, type))) {
+                final fitting = all.where((c) => categoryFitsRowType(c, type) && !CategoryRules.isCardPayment(c));
+                if (fitting.isNotEmpty) row.categoryId = fitting.first.id!;
+              }
             }
           });
         },

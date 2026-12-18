@@ -6,6 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../widgets/common/toast_notification.dart';
 import 'package:intl/intl.dart';
 import '../../core/credit_cards/card_billing.dart';
+import '../../core/finance/input_rules.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/money.dart';
 import '../../providers/transactions_provider.dart' show transactionsProvider;
@@ -202,12 +203,12 @@ class _AccountFormState extends ConsumerState<AccountForm> {
     }
 
     final name = _nameController.text.trim();
-    final balance = double.parse(_balanceController.text);
+    final balance = double.parse(_balanceController.text.trim());
     final limit = _selectedType == 'Credit Card'
-        ? double.tryParse(_limitController.text)
+        ? double.tryParse(_limitController.text.trim())
         : null;
     final minimumDue = _selectedType == 'Credit Card'
-        ? double.tryParse(_minimumDueController.text)
+        ? double.tryParse(_minimumDueController.text.trim())
         : null;
     setState(() => _saving = true);
     final accounts = ref.read(accountsProvider.notifier);
@@ -564,13 +565,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                       : 'Current Balance',
                   prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                 ),
-                validator: (val) {
-                  if (val == null || val.isEmpty)
-                    return 'Please enter a balance';
-                  if (double.tryParse(val)?.isFinite != true)
-                    return 'Please enter a valid number';
-                  return null;
-                },
+                validator: InputRules.balanceError,
               ),
 
               if (_selectedType == 'Credit Card') ...[
@@ -583,14 +578,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     labelText: 'Total Credit Limit',
                     prefixIcon: Icon(Icons.credit_score_outlined),
                   ),
-                  validator: (val) {
-                    if (val == null || val.isEmpty)
-                      return 'Please enter a credit limit';
-                    if (double.tryParse(val)?.isFinite != true ||
-                        double.parse(val) <= 0)
-                      return 'Please enter a valid limit';
-                    return null;
-                  },
+                  validator: (val) => (val == null || val.trim().isEmpty)
+                      ? 'Please enter a credit limit'
+                      : InputRules.amountError(val),
                 ),
                 const SizedBox(height: 16),
                 _billingFields(currency),
@@ -603,6 +593,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     labelText: 'Minimum Amount Due (optional)',
                     prefixIcon: Icon(Icons.price_check_outlined),
                   ),
+                  validator: (val) => (val == null || val.trim().isEmpty)
+                      ? null
+                      : InputRules.amountError(val),
                 ),
               ],
 
