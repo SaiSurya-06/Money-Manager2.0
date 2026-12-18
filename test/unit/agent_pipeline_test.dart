@@ -215,7 +215,7 @@ void main() {
       expect(finalContext.scenario.scenarioSummary, contains('Food'));
       expect(finalContext.scenario.scenarioSummary, isNot(contains('Delivery')));
       expect(finalContext.scenario.projections.length, equals(3));
-      expect(finalContext.scenario.projections[0], contains('+₹12000'));
+      expect(finalContext.scenario.projections[0], contains('+₹12,000.00'));
     });
   });
 

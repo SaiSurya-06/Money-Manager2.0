@@ -5,6 +5,8 @@ import 'retriever.dart';
 /// older builds lack it, so their scores are not shown.
 const financialHealthSource = 'financial_health';
 
+/// Answers saved by older builds refer to these by position: add new types at
+/// the end and never reorder or remove one.
 enum UiComponentType {
   healthScore,
   summary,
@@ -112,6 +114,7 @@ class UIAdapter {
         break;
 
       case 'merchant_search':
+      case 'savings_rate':
       case 'category_spending':
       case 'bills_due':
       case 'income_summary':

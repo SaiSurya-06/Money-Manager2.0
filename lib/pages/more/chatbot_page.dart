@@ -189,13 +189,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           final decoded = jsonDecode(rawText) as Map<String, dynamic>;
           if (decoded['isStructured'] == true) {
             final widgetsArray = decoded['widgets'] as List;
-            uiComponents = widgetsArray.map((w) {
-              final typeIndex = w['type'] as int;
-              return UiComponent(
-                type: UiComponentType.values[typeIndex],
-                data: Map<String, dynamic>.from(w['data'] as Map),
-              );
-            }).toList();
+            uiComponents = widgetsArray.map(componentFromSaved).whereType<UiComponent>().toList();
             final summaryComp = uiComponents.firstWhere(
               (c) => c.type == UiComponentType.summary,
               orElse: () => UiComponent(type: UiComponentType.summary, data: {'text': ''})
@@ -308,7 +302,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   Future<void> _loadWelcomeDashboard() async {
     final db = await AppDatabase.instance.database;
-    
+    if (!mounted) return;
+
     await db.execute('''
       CREATE TABLE IF NOT EXISTS chatbot_message (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -318,12 +313,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         chart_type TEXT
       )
     ''');
+    if (!mounted) return;
 
     final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
     final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
 
     // Newest messages first, so the history appears at once however long it is (#73).
     final recent = await db.query('chatbot_message', orderBy: 'id DESC', limit: _historyPage + 1);
+    if (!mounted) return;
     final rows = recent.reversed.toList();
 
     if (rows.isNotEmpty) {
@@ -358,7 +355,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
     try {
       final fetched = await DatabaseRetriever.retrieve(currentMonthPlan);
-      
+      if (!mounted) return;
+
       final orchestrator = AgentOrchestrator(
         engines: [
           MetricsEngine(),
@@ -372,11 +370,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final buffer = StringBuffer();
       buffer.writeln("Hi! I am your Financial Assistant. Here is **${fetched.period}** so far:\n");
       buffer.writeln("📊 **Financial Health Summary**:");
-      buffer.writeln("- **Net Worth**: **$currencySymbol${fetched.netWorth.toStringAsFixed(2)}**");
-      buffer.writeln(savedLine(finalContext.metrics));
-      buffer.writeln("- **Cash Flow**: Income $currencySymbol${(finalContext.metrics['totalIncome'] as num).toDouble().toStringAsFixed(0)} / Expenses $currencySymbol${(finalContext.metrics['totalExpense'] as num).toDouble().toStringAsFixed(0)}");
-      
-      buffer.write(welcomeHighlights(finalContext.metrics, currencySymbol));
+      buffer.writeln(welcomeFigures(fetched.netWorth, finalContext.metrics));
+
+      buffer.write(welcomeHighlights(finalContext.metrics));
       buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
 
       final welcomeText = buffer.toString();
@@ -411,7 +407,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   }
 
   Future<void> _handleSubmitted(String text) async {
-    if (text.trim().isEmpty) return;
+    // One question gives one answer: while an answer is being worked out, a
+    // second send is ignored.
+    if (_isTyping || text.trim().isEmpty || !mounted) return;
     _textController.clear();
 
     final userMessage = ChatMessage(
@@ -420,101 +418,116 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       timestamp: DateTime.now(),
     );
 
-    if (!mounted) return;
     setState(() {
       _messages.add(userMessage);
       _isTyping = true;
     });
     _scrollToBottom();
 
-    await _saveMessageToDb(text, true, null);
+    try {
+      await _saveMessageToDb(text, true, null);
 
-    final parsedPlan = await RulePlanner().plan(text, _conversationMemory);
-    final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
+      final parsedPlan = await RulePlanner().plan(text, _conversationMemory);
+      final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
 
-    // 2. safe SQL tool registry data fetch
-    final fetched = await DatabaseRetriever.retrieve(mergedPlan);
+      // 2. safe SQL tool registry data fetch
+      final fetched = await DatabaseRetriever.retrieve(mergedPlan);
+      if (!mounted) return;
 
-    // 3. Orchestrated Engine Pipeline (with Scenario Engine added)
-    final healthScore = await ref.read(analyticsProvider.notifier).loadHealthScore();
-    final orchestrator = AgentOrchestrator(
-      engines: [
-        MetricsEngine(),
-        InsightEngine(),
-        ScoreEngine(healthScore: healthScore),
-        InvestigationEngine(),
-        PredictionEngine(),
-        DecisionEngine(),
-        ScenarioEngine(),
-        EvaluationEngine(),
-        CoachingEngine(),
-      ],
-    );
+      // 3. Orchestrated Engine Pipeline (with Scenario Engine added)
+      final healthScore = await ref.read(analyticsProvider.notifier).loadHealthScore();
+      final orchestrator = AgentOrchestrator(
+        engines: [
+          MetricsEngine(),
+          InsightEngine(),
+          ScoreEngine(healthScore: healthScore),
+          InvestigationEngine(),
+          PredictionEngine(),
+          DecisionEngine(),
+          ScenarioEngine(),
+          EvaluationEngine(),
+          CoachingEngine(),
+        ],
+      );
 
-    final initialContext = FinancialContext.initial(text, mergedPlan, fetched);
-    final finalContext = await orchestrator.orchestrate(initialContext);
+      final initialContext = FinancialContext.initial(text, mergedPlan, fetched);
+      final finalContext = await orchestrator.orchestrate(initialContext);
+      if (!mounted) return;
 
-    final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
-    final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
+      final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+      final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
 
-    // 4. Transform to declarative UI Presentation Components (Task 5.2)
-    final uiComponents = UIAdapter.adapt(finalContext);
+      // 4. Transform to declarative UI Presentation Components (Task 5.2)
+      final uiComponents = UIAdapter.adapt(finalContext);
 
-    // The chart values are saved with the answer, so history shows what was said then (#73).
-    Map<String, dynamic>? chartSpec;
-    if (finalContext.coaching.chartType == 'PIE' && finalContext.metrics['categoryShares'] != null) {
-      chartSpec = {
-        'type': 'pie',
-        'shares': Map<String, double>.from(finalContext.metrics['categoryShares'] as Map),
-      };
-    } else if (finalContext.coaching.chartType == 'BAR' && mergedPlan.comparisonMonth != null) {
-      chartSpec = {
-        'type': 'bar',
-        'val1': (finalContext.metrics['totalExpense'] as num).toDouble(),
-        'val2': (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
-        'label1': _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
-        'label2': _getMonthName(mergedPlan.comparisonMonth!),
-      };
-    }
-    final Widget? chartWidget = chatChartFromSaved(chartSpec, currencySymbol);
-
-    // Persist structured widget package
-    final structuredPacket = {
-      'isStructured': true,
-      'answerVersion': assistantAnswerVersion,
-      'scoreSource': financialHealthSource,
-      'widgets': uiComponents.map((e) => {
-        'type': e.type.index,
-        'data': e.data,
-      }).toList(),
-      'coaching': finalContext.coaching.toJson(),
-      if (chartSpec != null) 'chart': chartSpec,
-      'scores': {
-        'savingsScore': finalContext.scores.savingsScore,
-        'budgetScore': finalContext.scores.budgetScore,
-        'spendingScore': finalContext.scores.spendingScore,
-        'emergencyScore': finalContext.scores.emergencyScore,
-        'overallScore': finalContext.scores.overallScore,
+      // The chart values are saved with the answer, so history shows what was said then (#73).
+      Map<String, dynamic>? chartSpec;
+      if (finalContext.coaching.chartType == 'PIE' && finalContext.metrics['categoryShares'] != null) {
+        chartSpec = {
+          'type': 'pie',
+          'shares': Map<String, double>.from(finalContext.metrics['categoryShares'] as Map),
+        };
+      } else if (finalContext.coaching.chartType == 'BAR' && mergedPlan.comparisonMonth != null) {
+        chartSpec = {
+          'type': 'bar',
+          'val1': (finalContext.metrics['totalExpense'] as num).toDouble(),
+          'val2': (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
+          'label1': _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
+          'label2': _getMonthName(mergedPlan.comparisonMonth!),
+        };
       }
-    };
+      final Widget? chartWidget = chatChartFromSaved(chartSpec, currencySymbol);
 
-    await _saveMessageToDb('', false, finalContext.coaching.chartType.toLowerCase(), structuredData: structuredPacket);
+      // Persist structured widget package
+      final structuredPacket = {
+        'isStructured': true,
+        'answerVersion': assistantAnswerVersion,
+        'scoreSource': financialHealthSource,
+        'widgets': uiComponents.map(savedComponent).toList(),
+        'coaching': finalContext.coaching.toJson(),
+        if (chartSpec != null) 'chart': chartSpec,
+        'scores': {
+          'savingsScore': finalContext.scores.savingsScore,
+          'budgetScore': finalContext.scores.budgetScore,
+          'spendingScore': finalContext.scores.spendingScore,
+          'emergencyScore': finalContext.scores.emergencyScore,
+          'overallScore': finalContext.scores.overallScore,
+        }
+      };
 
-    if (mounted) {
-      setState(() {
-        _isTyping = false;
-        _messages.add(
-          ChatMessage(
-            text: finalContext.coaching.summary,
+      await _saveMessageToDb('', false, finalContext.coaching.chartType.toLowerCase(), structuredData: structuredPacket);
+
+      if (mounted) {
+        setState(() {
+          _messages.add(
+            ChatMessage(
+              text: finalContext.coaching.summary,
+              isMe: false,
+              timestamp: DateTime.now(),
+              chartWidget: chartWidget,
+              uiComponents: uiComponents,
+              scores: finalContext.scores,
+            ),
+          );
+        });
+      }
+    } catch (e, stack) {
+      AppLogger.e('Assistant could not answer', error: e, stackTrace: stack, tag: 'ChatbotPage');
+      if (mounted) {
+        setState(() {
+          _messages.add(ChatMessage(
+            text: "I couldn't answer that just now. Please try again.",
             isMe: false,
             timestamp: DateTime.now(),
-            chartWidget: chartWidget,
-            uiComponents: uiComponents,
-            scores: finalContext.scores,
-          ),
-        );
-      });
-      _scrollToBottom();
+            isSystemError: true,
+          ));
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isTyping = false);
+        _scrollToBottom();
+      }
     }
   }
 
@@ -576,7 +589,25 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           IconButton(
             icon: const Icon(Icons.delete_sweep, color: Colors.grey),
             tooltip: "Clear Conversation History",
-            onPressed: () async {
+            onPressed: _isTyping ? null : () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Clear conversation history?'),
+                  content: const Text('Every saved question and answer will be deleted. This cannot be undone.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Clear'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !mounted) return;
               final db = await AppDatabase.instance.database;
               await db.delete('chatbot_message');
               _conversationMemory.clear();
@@ -731,7 +762,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  "${CurrencyFormatter.symbol}${total.toStringAsFixed(0)}",
+                  CoachingEngine.money(total),
                   style: TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.w900,
@@ -763,7 +794,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           ),
                         ),
                         Text(
-                          "${CurrencyFormatter.symbol}${balance.toStringAsFixed(0)}",
+                          CoachingEngine.money(balance),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -847,7 +878,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             ),
                           ),
                           Text(
-                            "${type == 'income' ? '+' : '-'}${CurrencyFormatter.symbol}${amount.toStringAsFixed(0)}",
+                            "${type == 'income' ? '+' : '-'}${CoachingEngine.money(amount)}",
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -896,7 +927,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Money In", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("${CurrencyFormatter.symbol}${income.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.tealAccent)),
+                          Text(CoachingEngine.money(income), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.tealAccent)),
                         ],
                       ),
                     ),
@@ -906,7 +937,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Outflow", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("${CurrencyFormatter.symbol}${expense.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.orangeAccent)),
+                          Text(CoachingEngine.money(expense), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.orangeAccent)),
                         ],
                       ),
                     ),
@@ -916,7 +947,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Money Saved", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text("${CurrencyFormatter.symbol}${savings.toStringAsFixed(0)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
+                          Text(CoachingEngine.money(savings), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
                         ],
                       ),
                     ),
@@ -984,7 +1015,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                "${CurrencyFormatter.symbol}${spent.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${limit.toStringAsFixed(0)}",
+                                "${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}",
                                 style: const TextStyle(fontSize: 10, color: Colors.grey),
                               ),
                             ],
@@ -1071,7 +1102,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                     ),
                     Text(
-                      "${CurrencyFormatter.symbol}${amount.toStringAsFixed(0)}",
+                      CoachingEngine.money(amount),
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.tealAccent),
                     ),
                   ],
@@ -1118,7 +1149,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Text(
                   abs == 0
                       ? "Spending was the same as in $other."
-                      : "Spending ${abs > 0 ? 'increased' : 'decreased'} by ${CurrencyFormatter.symbol}${abs.abs().toStringAsFixed(2)}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
+                      : "Spending ${abs > 0 ? 'increased' : 'decreased'} by ${CoachingEngine.money(abs.abs())}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                 ),
                 if (causes.isNotEmpty) ...[
@@ -1166,7 +1197,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("${CurrencyFormatter.symbol}${spent.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${limit.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              Text("${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -1215,7 +1246,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("${CurrencyFormatter.symbol}${current.toStringAsFixed(0)} / ${CurrencyFormatter.symbol}${target.toStringAsFixed(0)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              Text("${CoachingEngine.money(current)} / ${CoachingEngine.money(target)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -1257,7 +1288,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isAffordable ? "Comfortably Affordable (${CurrencyFormatter.symbol}${price.toStringAsFixed(0)})" : "Budget Risk Detected (${CurrencyFormatter.symbol}${price.toStringAsFixed(0)})",
+                      isAffordable ? "Comfortably Affordable (${CoachingEngine.money(price)})" : "Budget Risk Detected (${CoachingEngine.money(price)})",
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                     ),
                   ],
@@ -1516,7 +1547,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             padding: const EdgeInsets.only(right: 8.0),
             child: ActionChip(
               label: Text(c, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-              onPressed: () => _handleSubmitted(c),
+              onPressed: _isTyping ? null : () => _handleSubmitted(c),
               backgroundColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -1560,7 +1591,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.teal,
             child: IconButton(tooltip: 'Send', 
               icon: Icon(Icons.send, color: isDark ? Colors.tealAccent : Colors.white, size: 16),
-              onPressed: () => _handleSubmitted(_textController.text),
+              onPressed: _isTyping ? null : () => _handleSubmitted(_textController.text),
             ),
           ),
         ],

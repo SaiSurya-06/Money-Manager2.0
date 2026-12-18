@@ -78,6 +78,8 @@ class MetricsEngine implements FinancialEngine {
       'totalExpense': totalExpense,
       'averageAmount': averageAmount,
       'transactionCount': totalRows.length,
+      // Spending entries only: "N transactions at a merchant" must not count income.
+      'expenseCount': totalRows.where((r) => r['type'] == 'expense').length,
       'largestTransaction': largestTransaction,
       'categoryShares': categoryShares,
       'merchantShares': merchantShares,

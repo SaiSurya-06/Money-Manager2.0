@@ -1,0 +1,408 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/agent/assistant_history.dart';
+import 'package:money_manager/core/agent/coaching_engine.dart';
+import 'package:money_manager/core/agent/decision_engine.dart';
+import 'package:money_manager/core/agent/evaluation_engine.dart';
+import 'package:money_manager/core/agent/execution_plan.dart';
+import 'package:money_manager/core/agent/financial_brain.dart';
+import 'package:money_manager/core/agent/insight_engine.dart';
+import 'package:money_manager/core/agent/investigation_engine.dart';
+import 'package:money_manager/core/agent/metrics_engine.dart';
+import 'package:money_manager/core/agent/planner.dart';
+import 'package:money_manager/core/agent/prediction_engine.dart';
+import 'package:money_manager/core/agent/retriever.dart';
+import 'package:money_manager/core/agent/scenario_engine.dart';
+import 'package:money_manager/core/agent/score_engine.dart';
+import 'package:money_manager/core/agent/ui_adapter.dart';
+import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/core/utils/currency_formatter.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// Audit v2 rows 56, 57, 59, 61 and 105 (Assistant), on disposable INR rows.
+///
+/// "Today" is 17 December 2026 for every question. Every expected figure was
+/// added up by hand in rupees.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  DateTime today() => DateTime(2026, 12, 17);
+  RulePlanner planner() => RulePlanner(now: today);
+  Future<ExecutionPlan> plan(String q) => planner().plan(q, ConversationMemory());
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+  setUp(() => CurrencyFormatter.displayCurrency = 'INR');
+
+  group('answers from the database', () {
+    late Directory dir;
+    late Database db;
+    late int bank;
+    late int other;
+
+    Future<int> account(String name, String type, int minor, {bool archived = false}) => db.insert('account', {
+          'name': name, 'type': type,
+          'balance': minor / 100, 'balance_minor': minor,
+          'initial_balance': minor / 100, 'initial_balance_minor': minor,
+          'icon': 'x', 'color': '#000000', 'is_shared': 0, 'created_at': '2026-01-01',
+          'is_archived': archived ? 1 : 0,
+        });
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('assistant_rows_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => dir.path,
+      );
+      db = await AppDatabase.instance.database;
+      for (final table in ['transaction_log', 'account', 'savings_goal', 'budget']) {
+        await db.delete(table);
+      }
+      bank = await account('UAT_Bank', 'Bank', 5000000);
+      other = (await db.query('category', where: 'name = ?', whereArgs: ['Other'])).first['id'] as int;
+    });
+
+    tearDown(() async {
+      await AppDatabase.instance.close();
+      await dir.delete(recursive: true);
+    });
+
+    Future<int> add(String title, int minor, String type, String date) => db.insert('transaction_log', {
+          'account_id': bank, 'category_id': other, 'title': title,
+          'amount': minor / 100, 'amount_minor': minor, 'type': type, 'date': date,
+          'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+        });
+
+    Future<void> goal(String name, int currentMinor) => db.insert('savings_goal', {
+          'name': name, 'target_amount': 100000.0,
+          'current_amount': currentMinor / 100, 'current_amount_minor': currentMinor,
+          'color': '000000', 'icon': 'x', 'created_at': '2026-01-01',
+        });
+
+    /// The same engines the chat screen runs.
+    Future<FinancialContext> run(String question, ExecutionPlan p) async {
+      final data = await DatabaseRetriever.retrieve(p);
+      return AgentOrchestrator(engines: [
+        MetricsEngine(), InsightEngine(), ScoreEngine(), InvestigationEngine(),
+        PredictionEngine(), DecisionEngine(), ScenarioEngine(), EvaluationEngine(),
+        CoachingEngine(),
+      ]).orchestrate(FinancialContext.initial(question, p, data));
+    }
+
+    Future<FinancialContext> ask(String question) async => run(question, await plan(question));
+
+    List<Object?> titles(FinancialContext c) => [for (final r in c.rawData.transactions) r['title']];
+
+    group('56 merchant matching', () {
+      setUp(() async {
+        await add('Swiggy order', 25050, 'expense', '2026-11-05');
+        await add('Shoes', 100000, 'expense', '2026-11-06');
+        await add('Sushi', 30000, 'expense', '2026-11-07');
+        await add('Oil change', 80000, 'expense', '2026-11-08');
+        await add('Ola ride', 12000, 'expense', '2026-11-09');
+        await add('Chocolate', 4525, 'expense', '2026-11-10');
+        await add('Tomato', 90000, 'expense', '2026-11-11');
+      });
+
+      test('Shoes and Sushi are not Swiggy', () async {
+        final c = await ask('How much did I spend at Swiggy in November?');
+        expect(titles(c), ['Swiggy order']);
+        expect(c.coaching.summary,
+            'You spent **₹250.50** at **swiggy** in November 2026, across **1** transaction.');
+      });
+
+      test('Oil change and Chocolate are not Ola', () async {
+        final c = await ask('How much did I spend on Ola in November?');
+        expect(titles(c), ['Ola ride']);
+        expect(c.coaching.summary,
+            'You spent **₹120.00** at **ola** in November 2026, across **1** transaction.');
+      });
+
+      test('a typo must keep the first letter: Tomato is not Zomato', () async {
+        await add('Zomato order', 20000, 'expense', '2026-11-12');
+        final c = await ask('How much did I spend at Zomato in November?');
+        expect(titles(c), ['Zomato order']);
+      });
+
+      test('a one letter typo in the stored title still finds the merchant', () async {
+        await add('Swiggi order', 10000, 'expense', '2026-11-11');
+        final c = await ask('How much did I spend at Swiggy in November?');
+        expect(titles(c), unorderedEquals(['Swiggy order', 'Swiggi order']));
+      });
+    });
+
+    test('57 an archived account is in neither the balance list nor net worth', () async {
+      await account('UAT_Cash', 'Cash', 200050);
+      await account('UAT_Old', 'Bank', 999900, archived: true);
+      final c = await ask('Account balances');
+
+      expect([for (final b in c.rawData.balances) b['name']], ['UAT_Bank', 'UAT_Cash']);
+      // 50,000.00 + 2,000.50, with no goals or loans: the list adds up to net worth.
+      expect(c.rawData.netWorth, 52000.50);
+      expect(c.coaching.summary, contains('**₹52,000.50**'));
+      expect(c.coaching.summary, isNot(contains('UAT_Old')));
+      final card = UIAdapter.adapt(c).singleWhere((u) => u.type == UiComponentType.accountBalanceCard);
+      expect([for (final a in card.data['accounts'] as List) a['name']], ['UAT_Bank', 'UAT_Cash']);
+      expect(card.data['totalBalance'], 52000.50);
+    });
+
+    group('59 can I afford it', () {
+      test('goal money, card debt and investments are not spendable', () async {
+        await goal('UAT_Trip', 3000000);
+        await account('UAT_Card', 'Credit Card', -300000);
+        await account('UAT_Fund', 'Investment', 4000000);
+        // Only the bank counts: 60,000.00.
+        await db.update('account', {'balance': 60000.0, 'balance_minor': 6000000},
+            where: 'id = ?', whereArgs: [bank]);
+        final c = await ask('Can I buy a ₹80,000 laptop?');
+
+        expect(c.rawData.netWorth, greaterThan(80000), reason: 'net worth alone would have said yes');
+        expect(c.decision.isComfortable, isFalse);
+        expect(c.decision.decisionText,
+            'No. A purchase of ₹80,000.00 is more than your spendable balance of ₹60,000.00.');
+        expect(c.decision.recommendationText, 'You would need ₹20,000.00 more.');
+      });
+
+      Future<void> threeFullMonths() async {
+        await add('UAT_Sep', 300000, 'expense', '2026-09-01');
+        await add('UAT_Oct', 600000, 'expense', '2026-10-05');
+        await add('UAT_Nov', 900000, 'expense', '2026-11-03');
+        // The month in progress has hardly started and must not set the reserve.
+        await add('UAT_Dec', 10000, 'expense', '2026-12-02');
+      }
+
+      test('the reserve is three times the average of the full months', () async {
+        await threeFullMonths();
+        await db.update('account', {'balance': 60000.0, 'balance_minor': 6000000},
+            where: 'id = ?', whereArgs: [bank]);
+        final c = await ask('Can I buy a ₹50,000 laptop?');
+
+        expect(c.rawData.fullMonthSpendMinor, [300000, 600000, 900000]);
+        // (3,000 + 6,000 + 9,000) / 3 = 6,000 a month; 18,000 reserve; 50,000 + 18,000 > 60,000.
+        expect(c.decision.isComfortable, isFalse);
+        expect(c.decision.decisionText,
+            'You have enough for ₹50,000.00, but less than three times your average monthly spending (₹18,000.00) would be left.');
+        expect(c.decision.recommendationText,
+            'You would have ₹10,000.00 left. Saving another ₹8,000.00 first would keep that reserve.');
+      });
+
+      test('enough spendable money for the price and the reserve is comfortable', () async {
+        await threeFullMonths();
+        await db.update('account', {'balance': 100000.0, 'balance_minor': 10000000},
+            where: 'id = ?', whereArgs: [bank]);
+        final c = await ask('Can I buy a ₹50,000 laptop?');
+
+        expect(c.decision.isComfortable, isTrue);
+        expect(c.decision.decisionText,
+            'Yes, you can comfortably afford this purchase of ₹50,000.00 from your spendable balance of ₹1,00,000.00.');
+        expect(c.decision.recommendationText,
+            'A reserve of three times your average monthly spending (₹6,000.00 over 3 full months, so ₹18,000.00) would remain, with ₹32,000.00 on top.');
+      });
+
+      test('months before the first full month of records do not lower the average', () async {
+        await add('UAT_Nov', 900000, 'expense', '2026-11-01');
+        await db.update('account', {'balance': 100000.0, 'balance_minor': 10000000},
+            where: 'id = ?', whereArgs: [bank]);
+        final c = await ask('Can I buy a ₹50,000 laptop?');
+
+        expect(c.rawData.fullMonthSpendMinor, [900000]);
+        expect(c.decision.recommendationText, contains('₹9,000.00 over 1 full month, so ₹27,000.00'));
+      });
+
+      test('a first month that is only partly recorded is not counted as a full month', () async {
+        await add('UAT_Nov', 900000, 'expense', '2026-11-02');
+        final c = await ask('Can I buy a ₹50,000 laptop?');
+
+        expect(c.rawData.fullMonthSpendMinor, isEmpty);
+        expect(c.decision.decisionText,
+            'A purchase of ₹50,000.00 is within your spendable balance of ₹50,000.00.');
+        expect(c.decision.recommendationText, contains('cannot tell whether an emergency reserve would remain'));
+      });
+    });
+
+    group('61 intent rules', () {
+      test('NEW-017 a savings rate question is answered with the rate, not the goals', () async {
+        await add('UAT_Salary', 1000000, 'income', '2026-11-02');
+        await add('UAT_Shop', 250000, 'expense', '2026-11-05');
+        await goal('UAT_Trip', 800025);
+        final c = await ask('What is my savings rate in November?');
+
+        expect(c.plan.responseType, 'savings_rate');
+        expect(c.coaching.summary,
+            'You saved **75.0%** of your income in November 2026: **₹10,000.00** came in, **₹2,500.00** was spent, and **₹7,500.00** was left.');
+        expect(UIAdapter.adapt(c).map((u) => u.type), isNot(contains(UiComponentType.goalProgressCard)));
+        expect(c.coaching.summary, isNot(contains('UAT_Trip')));
+
+        // A question about the goals is still answered with the goals.
+        final goals = await ask('How are my savings goals in November?');
+        expect(goals.plan.responseType, 'goal_progress');
+        expect(goals.coaching.summary, contains('UAT_Trip'));
+      });
+
+      test('NEW-017 spending above income and no income are said plainly', () async {
+        await add('UAT_Shop', 200000, 'expense', '2026-11-05');
+        expect((await ask('What is my savings rate in November?')).coaching.summary,
+            'No income is recorded for November 2026, so there is no savings rate to work out.');
+        await add('UAT_Salary', 100000, 'income', '2026-11-02');
+        expect((await ask('What is my savings rate in November?')).coaching.summary,
+            'You spent more than you earned in November 2026, so nothing was saved: **₹1,000.00** came in and **₹2,000.00** went out.');
+      });
+
+      test('NEW-018 "compare with last month" keeps the merchant and the month just answered', () async {
+        await add('Swiggy order', 60000, 'expense', '2026-11-05');
+        await add('UAT_Rent', 500000, 'expense', '2026-11-03');
+        await add('Swiggy dinner', 40000, 'expense', '2026-10-08');
+        await add('UAT_Rent', 500000, 'expense', '2026-10-03');
+
+        final memory = ConversationMemory();
+        Future<ExecutionPlan> say(String q) async =>
+            memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+        await say('Swiggy in November');
+        final p = await say('Compare with last month');
+
+        expect((p.merchant, p.intent, p.responseType), ('swiggy', 'compare', 'comparison'));
+        expect((p.targetMonth, p.targetYear, p.comparisonMonth, p.comparisonYear), (11, 2026, 10, 2026));
+        final c = await run('Compare with last month', p);
+        expect(c.coaching.summary,
+            'You spent **₹600.00** in November 2026 and **₹400.00** in October 2026. Spending was up by **₹200.00**.');
+      });
+
+      test('NEW-018 a first "compare with last month" still compares this month with the one before', () async {
+        final p = await plan('Compare with last month');
+        expect((p.targetMonth, p.targetYear, p.comparisonMonth, p.comparisonYear), (12, 2026, 11, 2026));
+      });
+
+      test('NEW-018 a comparison that names its months does not inherit the earlier merchant', () async {
+        final memory = ConversationMemory();
+        Future<ExecutionPlan> say(String q) async =>
+            memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+        await say('Swiggy in November');
+        final p = await say('Compare November vs October');
+        expect(p.merchant, isNull);
+        expect((p.targetMonth, p.comparisonMonth), (11, 10));
+      });
+    });
+
+    group('105 small inaccuracies', () {
+      test('the merchant answer counts spending entries, not a refund', () async {
+        await add('Swiggy order', 60000, 'expense', '2026-11-05');
+        await add('Swiggy order', 15050, 'expense', '2026-11-09');
+        await add('Swiggy refund', 5000, 'income', '2026-11-12');
+        final c = await ask('Swiggy in November');
+
+        expect(c.coaching.summary,
+            'You spent **₹750.50** at **swiggy** in November 2026, across **2** transactions.');
+      });
+
+      test('a raise is labelled with the period it was worked out from, not "/month"', () async {
+        await add('UAT_Salary', 1000000, 'income', '2026-11-02');
+        final c = await ask('What if my income increases by 10% in November?');
+
+        expect(c.scenario.scenarioSummary, contains('+₹1,000.00 on the income recorded for November 2026'));
+        expect(c.scenario.projections.first,
+            '📈 Cumulative Savings in **3 months** if every month matched November 2026: +₹3,000.00');
+        expect(c.scenario.scenarioSummary, isNot(contains('/month')));
+      });
+
+      test('an amount the user typed as monthly is still a monthly amount', () async {
+        final c = await ask('What if I save 5000 each month?');
+        expect(c.scenario.scenarioSummary, contains('**₹5,000.00/month**'));
+        expect(c.scenario.projections.first, '📈 Cumulative Savings in **3 months**: +₹15,000.00');
+      });
+    });
+  });
+
+  group('59 and 61 on the planner alone', () {
+    Future<DecisionResult> decide(String question) async {
+      final p = await plan(question);
+      final data = RetrievedData(
+        transactions: [],
+        budgets: [],
+        goals: [],
+        balances: [
+          {'name': 'UAT_Bank', 'type': 'Bank', 'balance': 100000.0},
+        ],
+        netWorth: 100000.0,
+      );
+      return (await DecisionEngine().execute(FinancialContext.initial(question, p, data))).decision;
+    }
+
+    test('NEW-019 a year is not read as the price', () async {
+      expect((await decide('Can I afford a 1500 phone in 2026?')).purchaseAmount, 1500.0);
+      expect((await decide('Can I afford a 900 case in December 2026?')).purchaseAmount, 900.0);
+      expect((await decide('Can I buy a 1,200 bag by 2027?')).purchaseAmount, 1200.0);
+    });
+
+    test('NEW-019 a year alone gives no price and the Assistant asks for one', () async {
+      final d = await decide('Can I afford a phone in 2026?');
+      expect(d.purchaseAmount, 0.0);
+      expect(d.decisionText, contains("couldn't identify the price"));
+    });
+
+    test('NEW-019 a four digit price that is not after a year word is still a price', () async {
+      expect((await decide('Can I buy a 2000 watch?')).purchaseAmount, 2000.0);
+      expect((await decide('Can I buy a ₹2,026 watch in 2026?')).purchaseAmount, 2026.0);
+    });
+
+    test('NEW-017 "savings rate" is its own question, goals and saving questions are not changed', () async {
+      for (final q in ['What is my savings rate', 'my saving rate this month', 'what is the rate of saving']) {
+        expect((await plan(q)).responseType, 'savings_rate', reason: q);
+      }
+      for (final q in ['How are my savings goals', 'How to save more?', 'show my goals']) {
+        expect((await plan(q)).responseType, 'goal_progress', reason: q);
+      }
+      expect((await plan('Account balances in my savings account')).responseType, 'account_balance');
+    });
+  });
+
+  group('105 digit grouping and saved cards', () {
+    test('NEW-022 rupees use lakh and crore grouping and keep the paise', () {
+      expect(CoachingEngine.money(131750), '₹1,31,750.00');
+      expect(CoachingEngine.money(12345678.9), '₹1,23,45,678.90');
+      expect(CoachingEngine.money(-1234.5), '-₹1,234.50');
+      expect(CoachingEngine.money(0), '₹0.00');
+    });
+
+    test('NEW-022 other currencies group by thousands', () {
+      CurrencyFormatter.displayCurrency = 'USD';
+      expect(CoachingEngine.money(1234567.5), r'$1,234,567.50');
+    });
+
+    test('NEW-022 the welcome summary groups digits and does not round cash flow', () {
+      final text = welcomeFigures(131750.0, {
+        'totalIncome': 8765.44,
+        'totalExpense': 1234.56,
+        'savingsRate': 85.9,
+      });
+      expect(text, contains('- **Net Worth**: **₹1,31,750.00**'));
+      expect(text, contains('- **Cash Flow**: Income ₹8,765.44 / Expenses ₹1,234.56'));
+    });
+
+    test('every card type is saved by name and read back, through JSON as the database stores it', () {
+      for (final type in UiComponentType.values) {
+        final saved = jsonDecode(jsonEncode(savedComponent(UiComponent(type: type, data: {'k': 1}))));
+        expect(saved['type'], type.name);
+        final read = componentFromSaved(saved)!;
+        expect(read.type, type);
+        expect(read.data, {'k': 1});
+      }
+    });
+
+    test('an answer saved with position numbers is still read', () {
+      final read = componentFromSaved({'type': UiComponentType.decisionCard.index, 'data': {'price': 5.0}})!;
+      expect(read.type, UiComponentType.decisionCard);
+    });
+
+    test('a card of an unknown type or a damaged card is skipped, not fatal', () {
+      expect(componentFromSaved({'type': 'noSuchCard', 'data': {}}), isNull);
+      expect(componentFromSaved({'type': 9999, 'data': {}}), isNull);
+      expect(componentFromSaved({'type': -1, 'data': {}}), isNull);
+      expect(componentFromSaved({'type': 'summary'}), isNull);
+      expect(componentFromSaved('summary'), isNull);
+    });
+  });
+}
