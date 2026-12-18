@@ -321,7 +321,7 @@ class _MorePageState extends ConsumerState<MorePage> {
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
-                  height: 90,
+                  height: _scaled(context, 90),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: recentlyUsedFeatures.length,
@@ -469,7 +469,7 @@ class _MorePageState extends ConsumerState<MorePage> {
     return GestureDetector(
       onTap: item.onTap,
       child: Container(
-        height: 145,
+        height: _scaled(context, 145),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
@@ -533,7 +533,7 @@ class _MorePageState extends ConsumerState<MorePage> {
     return GestureDetector(
       onTap: item.onTap,
       child: Container(
-        height: 100,
+        height: _scaled(context, 100),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
@@ -602,3 +602,7 @@ class _MorePageState extends ConsumerState<MorePage> {
 
 
 }
+
+/// Card heights grow with the system text size so large text is not cut off.
+double _scaled(BuildContext context, double height) =>
+    height * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);

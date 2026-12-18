@@ -94,15 +94,16 @@ class CreditCardUsageCard extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
+                        Flexible(child: Text(
                           '${DateFormat('MMMM').format(now).toUpperCase()} CREDIT CARD USAGE',
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: Colors.grey,
                             letterSpacing: 0.8,
                             ),
-                        ),
+                        )),
                         const Row(
                           children: [
                             Text(
@@ -119,7 +120,7 @@ class CreditCardUsageCard extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        AnimatedCounter(
+                        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: AnimatedCounter(
                           value: ccSpendThisMonth,
                           style: TextStyle(
                             fontSize: 18,
@@ -127,9 +128,9 @@ class CreditCardUsageCard extends ConsumerWidget {
                             color: isDark ? Colors.white : AppColors.inkDark,
                             ),
                           formatter: (val) => CurrencyFormatter.format(val, currency),
-                        ),
+                        ))),
                         if (pctOfExpenses > 0)
-                          Container(
+                          Flexible(child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.expense.withValues(alpha: 0.15),
@@ -142,8 +143,9 @@ class CreditCardUsageCard extends ConsumerWidget {
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.expense,
                               ),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
+                          )),
                       ],
                     ),
                   ],

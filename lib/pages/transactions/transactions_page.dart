@@ -838,12 +838,16 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              '${filteredTxs.length}',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '${filteredTxs.length}',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  ),
+                              ),
                             ),
                           ],
                         ),

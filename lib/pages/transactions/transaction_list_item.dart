@@ -81,6 +81,7 @@ class TransactionListItem extends StatelessWidget {
           
           // Text Details
           Expanded(
+            flex: 3,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -193,7 +194,7 @@ class TransactionListItem extends StatelessWidget {
           ),
           
           // Amount Label
-          Flexible(child: Column(
+          Flexible(flex: 2, child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               FittedBox(fit: BoxFit.scaleDown, child: Text(

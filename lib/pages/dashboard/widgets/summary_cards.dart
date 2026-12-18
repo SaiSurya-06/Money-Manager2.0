@@ -171,7 +171,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
             Expanded(
               flex: 3,
               child: Container(
-                height: 140,
+                height: 140 * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
                   gradient: const LinearGradient(
@@ -339,15 +339,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                           children: [
                             Icon(Icons.arrow_downward, color: isDark ? AppColors.income : AppColors.incomeLight, size: 12),
                             const SizedBox(width: 4),
-                            const Text(
+                            const Flexible(child: Text(
                               'INCOME',
+ overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                                 letterSpacing: 0.5,
                                 ),
-                            ),
+                            )),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -397,15 +398,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                           children: [
                             Icon(Icons.arrow_upward, color: AppColors.expense, size: 12),
                             SizedBox(width: 4),
-                            Text(
+                            Flexible(child: Text(
                               'EXPENSES',
+ overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                                 letterSpacing: 0.5,
                                 ),
-                            ),
+                            )),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -449,15 +451,16 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       children: [
                         Icon(Icons.savings_outlined, color: Color(0xFFA855F7), size: 12),
                         SizedBox(width: 4),
-                        Text(
+                        Flexible(child: Text(
                           'NET FLOW',
+ overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: Colors.grey,
                             letterSpacing: 0.5,
                             ),
-                        ),
+                        )),
                       ],
                     ),
                     const SizedBox(height: 6),
