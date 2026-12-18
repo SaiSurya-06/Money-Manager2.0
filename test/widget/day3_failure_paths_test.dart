@@ -123,7 +123,8 @@ void main() {
     await tester.tap(find.text('Track Debt'));
     await settle(tester);
 
-    expect(find.textContaining('Failed to add debt'), findsOneWidget);
+    expect(find.text('The debt could not be added.'), findsOneWidget);
+    expect(find.textContaining('storage is offline'), findsNothing, reason: 'the detail goes to the log');
     expect(find.text('Track Debt'), findsOneWidget);
     expect(find.text('Debt added successfully.'), findsNothing);
   });
@@ -139,7 +140,8 @@ void main() {
     await tester.tap(find.text('Create Goal'));
     await settle(tester);
 
-    expect(find.textContaining('storage is offline'), findsOneWidget);
+    expect(find.text('The savings goal could not be added.'), findsOneWidget);
+    expect(find.textContaining('storage is offline'), findsNothing, reason: 'the detail goes to the log');
     expect(find.text('Create Goal'), findsOneWidget);
     expect(find.text('Savings goal created.'), findsNothing);
   });
