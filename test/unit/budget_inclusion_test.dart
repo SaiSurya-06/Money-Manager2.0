@@ -1,7 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/database/daos/budget_dao.dart';
+import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/models/transaction.dart';
+import 'package:money_manager/providers/budgets_provider.dart';
+
+import 'real_ledger_support.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('Transaction Budget Inclusion / Exclusion (F06)', () {
     test('Default isBudgetIncluded is true', () {
       final tx = Transaction(
@@ -44,62 +51,32 @@ void main() {
       expect(fromMap.amountMinorUnits, 12000);
     });
 
-    test('Budget filtering isolates only budget-included transactions', () {
-      final now = DateTime(2026, 4, 1);
-      final txList = [
-        Transaction(
-          id: 1,
-          accountId: 1,
-          categoryId: 10,
-          title: 'Groceries',
-          amount: 80.0,
-          type: 'expense',
-          date: DateTime(2026, 4, 1),
-          isPrivate: false,
-          createdAt: now,
-          isBudgetIncluded: true,
-        ),
-        Transaction(
-          id: 2,
-          accountId: 1,
-          categoryId: 10,
-          title: 'Client Dinner (Reimbursable by Employer)',
-          amount: 250.0,
-          type: 'expense',
-          date: DateTime(2026, 4, 2),
-          isPrivate: false,
-          createdAt: now,
-          isBudgetIncluded: false, // Excluded from budget
-        ),
-        Transaction(
-          id: 3,
-          accountId: 1,
-          categoryId: 10,
-          title: 'Household supplies',
-          amount: 40.0,
-          type: 'expense',
-          date: DateTime(2026, 4, 3),
-          isPrivate: false,
-          createdAt: now,
-          isBudgetIncluded: true,
-        ),
-      ];
+    group('against the shipped ledger', () {
+      late RealLedger ledger;
 
-      // Total financial expense outflow (Analytics, Ledger, Net Cash flow)
-      final totalFinancialOutflow = txList.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      expect(totalFinancialOutflow, 370.0);
+      setUp(() async => ledger = await RealLedger.open());
+      tearDown(() => ledger.dispose());
 
-      // Budget-eligible spending (Budgets, Daily Rollover)
-      final budgetEligibleExpenses = txList.where((tx) => tx.isBudgetIncluded).toList();
-      final totalBudgetSpend = budgetEligibleExpenses.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      final totalBudgetSpendMinor = budgetEligibleExpenses.fold<int>(0, (acc, tx) => acc + tx.amountMinorUnits);
+      test('the budget screen spends only what is marked budget-included; the ledger keeps all of it', () async {
+        final bank = await ledger.account('Bank');
+        final groceries = await ledger.expenseCategory();
+        await BudgetDao.upsert(ledger.db, categoryId: groceries, month: '2026-04', limitMinor: 50000);
+        await ledger.entry(bank, groceries, 'expense', 8000, date: '2026-04-01');
+        await ledger.entry(bank, groceries, 'expense', 25000, date: '2026-04-02', budgetIncluded: false);
+        await ledger.entry(bank, groceries, 'expense', 4000, date: '2026-04-03');
 
-      expect(budgetEligibleExpenses.length, 2);
-      expect(totalBudgetSpend, 120.0);
-      expect(totalBudgetSpendMinor, 12000);
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final budgets = container.read(budgetsProvider.notifier);
+        await budgets.loadBudgetsForMonth('2026-04');
 
-      // The 250.00 reimbursable expense was completely excluded from budget spending!
-      expect(totalBudgetSpend, isNot(equals(totalFinancialOutflow)));
+        // 80.00 + 40.00 count against the budget; the 250.00 reimbursable one does not.
+        expect(container.read(budgetsProvider).categorySpendings[groceries], 120.0);
+        // Net cash flow still sees all three rows.
+        final all = await TransactionDao().getTransactionsForMonth('2026-04');
+        expect(all, hasLength(3));
+        expect(all.map((t) => t.amountMinorUnits).fold<int>(0, (a, b) => a + b), 37000);
+      });
     });
   });
 }

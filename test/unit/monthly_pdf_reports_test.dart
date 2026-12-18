@@ -141,29 +141,35 @@ void main() {
       expect(header, '%PDF-');
     });
 
-    test('Report 1 includes ALL expenses including is_budget_included = false', () {
-      // In Report 1, total expense must reflect full financial reality
-      final allExpenses = transactions.where((tx) => tx.type == 'expense').toList();
-      final totalExpense = allExpenses.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      final totalExpenseMinor = allExpenses.fold<int>(0, (acc, tx) => acc + tx.amountMinorUnits);
-
-      // 350 + 1500 + 200 = 2050.00
-      expect(allExpenses.length, 3);
-      expect(totalExpense, 2050.0);
-      expect(totalExpenseMinor, 205000);
-    });
-
-    test('Report 2 EXCLUDES transactions where is_budget_included = false', () {
-      // In Report 2, only budget-eligible expenses are factored into adherence
-      final budgetEligible = transactions.where((tx) => tx.type == 'expense' && tx.isBudgetIncluded).toList();
-      final budgetSpent = budgetEligible.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      final budgetSpentMinor = budgetEligible.fold<int>(0, (acc, tx) => acc + tx.amountMinorUnits);
-
-      // Only 350 + 1500 = 1850.00 (the 200.00 reimbursable expense is omitted)
-      expect(budgetEligible.length, 2);
-      expect(budgetSpent, 1850.0);
-      expect(budgetSpentMinor, 185000);
-      expect(budgetSpent, lessThan(2050.0));
+    test('both reports are complete documents: catalog, at least one page, cross-reference table and end marker', () async {
+      final reports = [
+        await MonthlyPdfReportService.instance.buildIncomeExpenseReportPdf(
+          monthStr: '2026-03',
+          transactions: transactions,
+          accounts: accounts,
+          categories: categories,
+          currency: 'INR',
+        ),
+        await MonthlyPdfReportService.instance.buildBudgetPerformanceReportPdf(
+          monthStr: '2026-03',
+          transactions: transactions,
+          budgets: budgets,
+          categories: categories,
+          currency: 'INR',
+        ),
+      ];
+      for (final bytes in reports) {
+        final text = latin1.decode(bytes);
+        expect(RegExp(r'/Type\s*/Catalog').hasMatch(text), isTrue);
+        expect(RegExp(r'/Type\s*/Page(?![a-z])').allMatches(text), isNotEmpty);
+        expect(text, contains('startxref'));
+        expect(text.trimRight(), endsWith('%%EOF'));
+        // Stored reports are checked against this digest when they are opened again.
+        expect(MonthlyPdfReportService.calculateChecksum(bytes), hasLength(64));
+      }
+      expect(MonthlyPdfReportService.calculateChecksum(reports[0]),
+          isNot(MonthlyPdfReportService.calculateChecksum(reports[1])),
+          reason: 'the two reports are different documents');
     });
 
     test('SHA-256 checksum calculation is deterministic', () {

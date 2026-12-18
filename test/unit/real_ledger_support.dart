@@ -31,6 +31,10 @@ class RealLedger {
     await _dir.delete(recursive: true);
   }
 
+  /// A first-run expense category id.
+  Future<int> expenseCategory() async =>
+      (await db.query('category', where: "type = 'expense'", limit: 1)).first['id']! as int;
+
   /// A first-run category id (the shipped defaults are seeded by onCreate).
   Future<int> anyCategory() async => (await db.query('category', limit: 1)).first['id']! as int;
 
@@ -42,10 +46,11 @@ class RealLedger {
 
   /// One ledger row; [minor] is paise.
   Future<int> entry(int account, int category, String type, int minor,
-          {int? to, String? note, int? parent, String date = '2026-01-15'}) =>
+          {int? to, String? note, int? parent, String date = '2026-01-15', bool budgetIncluded = true}) =>
       db.insert('transaction_log', {
         'account_id': account, 'category_id': category, 'title': 'Entry', 'amount': minor / 100,
         'amount_minor': minor, 'type': type, 'date': date, 'created_at': '2026-01-01',
         'transfer_to_account_id': to, 'note': note, 'parent_id': parent,
+        'is_budget_included': budgetIncluded ? 1 : 0,
       });
 }
