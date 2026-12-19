@@ -786,19 +786,24 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lightbulb_outline, color: Colors.amber, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      "📚 Advanced Analytics Layman's Guide",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: isDark ? Colors.white : AppColors.inkDark,
+                // Flexible so the title wraps instead of overflowing at large text sizes.
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.lightbulb_outline, color: Colors.amber, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          "📚 Advanced Analytics Layman's Guide",
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: isDark ? Colors.white : AppColors.inkDark,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 IconButton(tooltip: 'Close', 
                   icon: const Icon(Icons.close, size: 16),
