@@ -133,11 +133,12 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                 )
               : GridView.builder(
                   padding: const EdgeInsets.all(16.0),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    childAspectRatio: 0.85,
+                    // A fixed ratio cut the card off at large text sizes; the height follows the text scale instead.
+                    mainAxisExtent: 280 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
                   ),
                   itemCount: goalsState.goals.length,
                   itemBuilder: (context, index) {
@@ -184,12 +185,14 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                   ),
                                   child: Icon(_getGoalIcon(goal.icon), color: goalColor, size: 18),
                                 ),
-                                Text(
+                                Flexible(child: Text(
                                   goal.currentAmount > goal.targetAmount && goal.targetAmount > 0
                                       ? '${(goal.currentAmount / goal.targetAmount * 100).toStringAsFixed(0)}% (+${CurrencyFormatter.format(goal.currentAmount - goal.targetAmount, currency)})'
                                       : '${(progress * 100).toStringAsFixed(0)}%',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: goalColor),
-                                ),
+                                )),
                               ],
                             ),
                             Column(
@@ -218,11 +221,11 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                 ),
                               ],
                             ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Flexible: the card is half the screen wide, so the three buttons leave little room for the text.
-                                Flexible(child: Column(
+                                // The three buttons (48 dp touch targets) are wider than half the card, so they get their own line.
+                                Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Builder(
@@ -281,9 +284,8 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       ),
                                     ),
                                   ],
-                                )),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                ),
+                                Align(alignment: Alignment.centerRight, child: Wrap(
                                   children: [
                                     IconButton(tooltip: 'History',
                                       constraints: const BoxConstraints(),
@@ -291,7 +293,6 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       onPressed: () => _showHistory(goal, currency),
                                       icon: const Icon(Icons.history, size: 16),
                                     ),
-                                    const SizedBox(width: 8),
                                     IconButton(tooltip: 'Remove', 
                                       constraints: const BoxConstraints(),
                                       padding: EdgeInsets.zero,
@@ -302,7 +303,6 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       onPressed: () => _showWithdrawDialog(goal, currency),
                                       icon: const Icon(Icons.remove, size: 14),
                                     ),
-                                    const SizedBox(width: 8),
                                     IconButton(tooltip: 'Add', 
                                       constraints: const BoxConstraints(),
                                       padding: EdgeInsets.zero,
@@ -314,7 +314,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       icon: const Icon(Icons.add, size: 14),
                                     ),
                                   ],
-                                ),
+                                )),
                               ],
                             ),
                           ],

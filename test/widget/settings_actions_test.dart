@@ -232,7 +232,7 @@ void main() {
     // Found on a Pixel_34: the CSV note made the sheet 87 px taller than the screen.
     expect(tester.takeException(), isNull, reason: 'the sheet must not overflow');
     await tester.dragUntilVisible(
-        find.text('CSV Transaction Ledger (.csv)'), find.byType(SingleChildScrollView).last, const Offset(0, -100));
+        find.textContaining('Split purchases are saved as one row'), find.byType(SingleChildScrollView).last, const Offset(0, -100));
     expect(find.textContaining('Split purchases are saved as one row'), findsOneWidget);
   });
 
