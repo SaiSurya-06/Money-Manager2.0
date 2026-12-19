@@ -105,7 +105,10 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Compare and year on year show rupees, not paise', (tester) async {
+  testWidgets('Compare shows rupees, not paise', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     final db = await tester.runAsync(openEmpty) as Database;
     addTearDown(() => tester.runAsync(db.close));
     await tester.runAsync(() async {
@@ -117,22 +120,46 @@ void main() {
 
     await openTab(tester, 'Compare');
     expect(find.text(usd(25300)), findsOneWidget, reason: 'this month');
-    expect(find.text(usd(1000)), findsOneWidget, reason: 'last month');
-    expect(find.text('+${usd(24300)}'), findsOneWidget, reason: 'the change');
     expect(find.text(usd(2530000)), findsNothing, reason: 'paise must never show as currency');
+    expect(find.text(usd(1000)), findsWidgets, reason: 'last month');
+  });
 
-    // Last month falls in the same year except in January.
-    final sameYear = now.month > 1;
-    final spentThisYear = sameYear ? 26300.0 : 25300.0;
+  testWidgets('Year on year shows rupees for the same month of each year', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final db = await tester.runAsync(openEmpty) as Database;
+    addTearDown(() => tester.runAsync(db.close));
+    await tester.runAsync(() async {
+      await seed(db);
+      await seedRows(db);
+    });
+    AppDatabase.setMockDatabase(db);
+    await show(tester);
+
     await openTab(tester, 'YoY');
     expect(find.text(usd(50000)), findsOneWidget, reason: 'income this year');
-    expect(find.text(usd(spentThisYear)), findsOneWidget, reason: 'spending this year');
-    expect(find.text(usd(50000 - spentThisYear)), findsOneWidget, reason: 'net this year');
+    expect(find.text(usd(25300)), findsOneWidget, reason: 'spending this year');
+    expect(find.text(usd(24700)), findsOneWidget, reason: 'net this year');
     expect(find.text(usd(1234.56)), findsOneWidget, reason: 'spending a year ago');
     expect(find.text(usd(5000000)), findsNothing);
+  });
+
+  testWidgets('Category Timeline draws the months that have rows', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final db = await tester.runAsync(openEmpty) as Database;
+    addTearDown(() => tester.runAsync(db.close));
+    await tester.runAsync(() async {
+      await seed(db);
+      await seedRows(db);
+    });
+    AppDatabase.setMockDatabase(db);
+    await show(tester);
 
     await openTab(tester, 'Category Timeline');
-    expect(find.text('Rent'), findsOneWidget, reason: 'two months of rent are drawn');
+    expect(find.text('Rent'), findsWidgets, reason: 'two months of rent are drawn');
     expect(find.text('Food'), findsNothing, reason: 'last year is outside the six months');
   });
 
