@@ -280,6 +280,25 @@ void main() {
       expect((await db.rawQuery('PRAGMA foreign_keys')).single.values.single, 1, reason: 'switched back on');
     });
 
+    test('an older backup with two budgets for one month restores and keeps the first (#92)', () async {
+      await populate();
+      final first = {
+        'category_id': food, 'month': '2026-12', 'limit_amount': 8000.0, 'limit_amount_minor': 800000,
+        'recurrence': 'monthly',
+      };
+      final data = jsonDecode(await BackupService.instance.exportDataToJson()) as Map<String, dynamic>;
+      data['budget'] = [
+        {'id': 1, ...first},
+        {'id': 2, ...first, 'limit_amount': 9500.0, 'limit_amount_minor': 950000},
+      ];
+
+      await BackupService.instance.importDataFromJson(jsonEncode(data));
+
+      final budgets = await db.query('budget');
+      expect(budgets, hasLength(1));
+      expect(budgets.single['limit_amount_minor'], 800000);
+    });
+
     test('a backup that would orphan records is refused and nothing changes (#87)', () async {
       await populate();
       await db.insert('budget', {

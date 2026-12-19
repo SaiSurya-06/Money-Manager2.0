@@ -187,6 +187,8 @@ void main() {
     // One budget per category and month, the first of the pair kept.
     final budgets = await db.query('budget', orderBy: 'id');
     expect(budgets.map((b) => b['limit_amount_minor']), [800000, 800000]);
+    expect((await db.query('budget_removed_v25')).map((b) => b['limit_amount_minor']), [900000],
+        reason: 'the removed duplicate is kept aside');
     await expectLater(
         db.insert('budget', {'category_id': budgets.first['category_id'], 'month': '2026-12',
           'limit_amount': 1.0}),

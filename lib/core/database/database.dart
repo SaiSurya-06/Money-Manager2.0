@@ -406,7 +406,10 @@ class AppDatabase {
           'SELECT id, category_id, month FROM budget '
           'WHERE id NOT IN (SELECT MIN(id) FROM budget GROUP BY category_id, month)');
       if (duplicates.isNotEmpty) {
-        // The DAO showed the first row of each pair, so that one stays.
+        // The DAO showed the first row of each pair, so that one stays. The others are copied aside, not lost.
+        await db.execute('CREATE TABLE IF NOT EXISTS budget_removed_v25 AS SELECT * FROM budget WHERE 0');
+        await db.execute('INSERT INTO budget_removed_v25 SELECT * FROM budget '
+            'WHERE id NOT IN (SELECT MIN(id) FROM budget GROUP BY category_id, month)');
         await db.execute('DELETE FROM budget '
             'WHERE id NOT IN (SELECT MIN(id) FROM budget GROUP BY category_id, month)');
         debugPrint('[DB upgrade v25] removed duplicate budgets (id, category, month): '
