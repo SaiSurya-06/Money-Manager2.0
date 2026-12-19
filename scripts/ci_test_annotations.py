@@ -25,6 +25,15 @@ def brief(i):
     body = [x.strip()[:150] for x in lines[i + 1:i + 9] if x.strip() and not x.startswith('package:')]
     return re.sub(r'^\d+:\d+ [+~-][^:]*: \S*?test/', 'test/', lines[i])[:150] + ' => ' + ' | '.join(body[:5])
 emit('error', 'Failure details', '\n'.join(dict.fromkeys(brief(i) for i in failed)), 5)
+def cause(i):
+    # The framework prints the real reason (Expected/Actual, overflow, exception) before the [E] line.
+    start = next((j for j in range(i - 1, max(i - 80, -1), -1) if 'EXCEPTION CAUGHT' in lines[j]), None)
+    if start is None:
+        return ''
+    body = [x.strip()[:160] for x in lines[start + 1:i] if x.strip() and not x.startswith(('package:', '#', '\u2550'))]
+    return ' | '.join(body[:10])
+emit('error', 'Failure causes', '\n'.join(dict.fromkeys(
+    re.sub(r'^\d+:\d+ [+~-][^:]*: \S*?test/', 'test/', lines[i])[:110] + ' => ' + cause(i) for i in failed)), 5)
 emit('error', 'Flutter failures', '\n=====\n'.join('\n'.join(lines[max(0, i - 2):i + 14]) for i in failed[:2]), 1)
 for image in glob.glob('test/failures/*_testImage.png'):
     emit('notice', 'golden', base64.b64encode(open(image, 'rb').read()).decode())
