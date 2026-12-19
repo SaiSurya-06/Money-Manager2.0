@@ -115,7 +115,7 @@ void main() {
   }
 
   testWidgets('Compare shows rupees, not paise', (tester) async {
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = const Size(1600, 3200);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final db = await tester.runAsync(openEmpty) as Database;
@@ -134,7 +134,7 @@ void main() {
   });
 
   testWidgets('Year on year shows rupees for the same month of each year', (tester) async {
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = const Size(1600, 3200);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final db = await tester.runAsync(openEmpty) as Database;
@@ -155,7 +155,7 @@ void main() {
   });
 
   testWidgets('Category Timeline draws the months that have rows', (tester) async {
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = const Size(1600, 3200);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final db = await tester.runAsync(openEmpty) as Database;
