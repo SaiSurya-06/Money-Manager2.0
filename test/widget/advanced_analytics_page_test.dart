@@ -84,6 +84,12 @@ void main() {
     await add(db, 3, 'expense', 1234.56, lastYear);
   }
 
+  /// A framework error (overflow, build exception) would only say "see exception logs above"; say what it was.
+  void noFrameworkError(WidgetTester tester, String when) {
+    final error = tester.takeException();
+    if (error != null) fail('A framework error appeared when $when: ${error.toString().split('\n').take(3).join(' | ')}');
+  }
+
   late _Ledger ledger;
 
   Future<void> show(WidgetTester tester) async {
@@ -98,11 +104,14 @@ void main() {
       child: const MaterialApp(home: AnalyticsAdvancedPage()),
     ));
     await settle(tester);
+    noFrameworkError(tester, 'opening the page');
   }
+
 
   Future<void> openTab(WidgetTester tester, String label) async {
     await tester.tap(find.text(label).last);
     await settle(tester);
+    noFrameworkError(tester, 'opening the $label tab');
   }
 
   testWidgets('Compare shows rupees, not paise', (tester) async {
