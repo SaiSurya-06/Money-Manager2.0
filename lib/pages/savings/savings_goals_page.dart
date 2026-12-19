@@ -221,7 +221,8 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Column(
+                                // Flexible: the card is half the screen wide, so the three buttons leave little room for the text.
+                                Flexible(child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Builder(
@@ -259,8 +260,9 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
+                                          Flexible(child: Text(
                                             'Prob: $probabilityStr',
+                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 10, 
                                               color: proj.probability > 75 
@@ -268,7 +270,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                                   : (proj.probability > 40 ? Colors.orange : Colors.red), 
                                               fontWeight: FontWeight.bold,
                                               ),
-                                          ),
+                                          )),
                                           const SizedBox(width: 2),
                                           Icon(
                                             Icons.info_outline,
@@ -279,7 +281,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                       ),
                                     ),
                                   ],
-                                ),
+                                )),
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
