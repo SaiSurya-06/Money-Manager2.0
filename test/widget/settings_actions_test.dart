@@ -224,6 +224,18 @@ void main() {
     await settle(tester, 500);
   });
 
+  testWidgets('the backup sheet scrolls, so every format stays reachable on a short screen (#8, #38)', (tester) async {
+    await pumpSettings(tester);
+    await tapText(tester, 'Backup Database');
+    await tester.pump(const Duration(seconds: 1));
+
+    // Found on a Pixel_34: the CSV note made the sheet 87 px taller than the screen.
+    expect(tester.takeException(), isNull, reason: 'the sheet must not overflow');
+    await tester.dragUntilVisible(
+        find.text('CSV Transaction Ledger (.csv)'), find.byType(SingleChildScrollView).last, const Offset(0, -100));
+    expect(find.textContaining('Split purchases are saved as one row'), findsOneWidget);
+  });
+
   testWidgets('a restore that fails says so in plain words (#82)', (tester) async {
     await pumpSettings(tester, signIn: true);
     final broken = File('${dir.path}/picked.db');
