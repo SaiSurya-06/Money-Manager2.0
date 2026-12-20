@@ -15,8 +15,11 @@ import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/models/user_profile.dart';
 
+import 'real_ledger_support.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late RealLedger ledger;
   late Database db;
   late AccountDao accountDao;
   late TransactionDao transactionDao;
@@ -27,10 +30,21 @@ void main() {
   });
 
   setUp(() async {
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
+    ledger = await RealLedger.open();
+    db = ledger.db;
     accountDao = AccountDao();
     transactionDao = TransactionDao();
+  });
+
+  // Closes whichever ledger AppDatabase holds last (the upgraded one swaps itself in).
+  tearDown(() => ledger.dispose());
+
+  /// Swaps the shipped ledger for one built from older tables and upgraded, for the tests
+  /// that add tables or columns, rerun upgrade steps or copy the database file.
+  Future<void> useUpgradedLedger() async {
+    await AppDatabase.instance.close();
+    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    AppDatabase.setMockDatabase(db);
 
     // Create schema with v13 definitions
     await db.execute('''
@@ -94,13 +108,10 @@ void main() {
       )
     ''');
     await AppDatabase.instance.upgradeDatabase(db, 15, AppDatabase.schemaVersion);
-  });
-
-  tearDown(() async {
-    await db.close();
-  });
+  }
 
   test('category deletion never reassigns to the first category and rolls back on failure', () async {
+    await useUpgradedLedger();
     await db.execute('PRAGMA foreign_keys = ON');
     await db.execute('ALTER TABLE category ADD COLUMN parent_id INTEGER');
     await db.execute('''
@@ -171,7 +182,7 @@ void main() {
     );
     final id = await accountDao.insertAccount(account);
     await transactionDao.insertTransaction(Transaction(
-      accountId: id, categoryId: 1, title: 'Expense', amount: 25,
+      accountId: id, categoryId: await ledger.expenseCategory(), title: 'Expense', amount: 25,
       type: 'expense', date: date, isPrivate: false, createdAt: date,
     ));
 
@@ -209,7 +220,7 @@ void main() {
 
     await transactionDao.insertTransaction(Transaction(
       accountId: first,
-      categoryId: 1,
+      categoryId: await ledger.expenseCategory(),
       title: 'Existing expense',
       amount: 10,
       type: 'expense',
@@ -254,10 +265,15 @@ void main() {
     final destinationId = await accountDao.insertAccount(
       source.copyWith(name: 'Savings', balance: 0),
     );
+    // Transfers are stored under the protected Transfer category; a draft naming another
+    // category would not match the saved row and every edit would read as stale.
+    final transferCategory = (await db.query('category',
+            where: "type = 'transfer' AND is_system = 1", limit: 1))
+        .single['id']! as int;
     final draft = Transaction(
       accountId: sourceId,
       transferToAccountId: destinationId,
-      categoryId: 1,
+      categoryId: transferCategory,
       title: 'Transfer',
       amount: 20,
       type: 'transfer',
@@ -310,6 +326,7 @@ void main() {
 
   test('CSV restores both transfer legs and retains the ledger on invalid input',
       () async {
+    await useUpgradedLedger();
     const header = 'Date,Title,Amount,Type,Category,Account,Note,Recurrence,'
         'Recurrence End Date,Is Private,Destination Account,Deduct from Budget';
     const row = '2026-01-01,Transfer,20,transfer,Other,Checking,,none,,no,Savings,no';
@@ -359,6 +376,7 @@ void main() {
 
   test('v14 recurring transfers stay anchored and post once across refreshes',
       () async {
+    await useUpgradedLedger();
     await AppDatabase.instance.upgradeDatabase(db, 14, 15);
     final january = DateTime(2025, 1, 31);
     final account = Account(
@@ -422,6 +440,7 @@ void main() {
   });
 
   test('archived destination blocks batch without partial balance or row changes', () async {
+    await useUpgradedLedger();
     await AppDatabase.instance.upgradeDatabase(db, 14, 15);
     final date = DateTime(2026, 1, 31);
     final source = await accountDao.insertAccount(Account(
@@ -468,6 +487,7 @@ void main() {
 
   test('restore keeps the device PIN profile and remaps imported diagnostics',
       () async {
+    await useUpgradedLedger();
     await db.execute("""
       CREATE TABLE user_profile (
         id INTEGER PRIMARY KEY,
@@ -571,7 +591,7 @@ void main() {
       // Add a transaction
       final tx = Transaction(
         accountId: accId,
-        categoryId: 1,
+        categoryId: await ledger.expenseCategory(),
         title: 'Coffee',
         amount: 150.00,
         type: 'expense',

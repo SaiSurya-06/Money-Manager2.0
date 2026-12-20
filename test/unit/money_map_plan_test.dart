@@ -17,11 +17,13 @@ import 'package:sqflite/sqflite.dart' as sqf show Transaction;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
 
 import '../widget/ledger_widget_support.dart' show TestTransactions;
+import 'real_ledger_support.dart';
 
 /// Money Map plan, budgets and blueprint (audit v2 rows 2, 28-34, 67, 68, 98).
-/// Disposable INR data on an in-memory database; amounts are checked in paise.
+/// Disposable INR data on the shipped schema in a temporary folder; amounts are checked in paise.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late RealLedger ledger;
   late Database db;
   late ProviderContainer container;
   late int food, rent, savings, bank;
@@ -42,62 +44,13 @@ void main() {
 
   setUp(() async {
     clock = DateTime(2026, 3, 18, 10);
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
-    for (final sql in [
-      '''CREATE TABLE account (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL DEFAULT 0.0, balance_minor INTEGER NOT NULL DEFAULT 0,
-        initial_balance REAL NOT NULL DEFAULT 0.0, initial_balance_minor INTEGER NOT NULL DEFAULT 0,
-        icon TEXT NOT NULL, color TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 1,
-        is_archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, recurrence_resume_after TEXT,
-        display_order INTEGER, billing_configuration TEXT,
-        billing_cycle_start_day INTEGER, statement_due_day INTEGER, minimum_due REAL,
-        minimum_due_minor INTEGER, limit_amount REAL, limit_amount_minor INTEGER,
-        created_at TEXT NOT NULL)''',
-      '''CREATE TABLE category (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-        color TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL DEFAULT 'both', parent_id INTEGER, spending_limit REAL,
-        spending_limit_minor INTEGER, dark_color TEXT,
-        is_archived INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0)''',
-      '''CREATE TABLE transaction_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
-        category_id INTEGER NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, date TEXT NOT NULL,
-        note TEXT, recurrence TEXT NOT NULL DEFAULT 'none', recurrence_end_date TEXT,
-        is_private INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
-        parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
-        subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
-        recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER)''',
-      '''CREATE TABLE budget (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER NOT NULL, month TEXT NOT NULL,
-        limit_amount REAL NOT NULL, limit_amount_minor INTEGER NOT NULL DEFAULT 0,
-        recurrence TEXT NOT NULL DEFAULT 'monthly', group_name TEXT)''',
-      '''CREATE TABLE savings_goal (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, target_amount REAL NOT NULL,
-        target_amount_minor INTEGER NOT NULL DEFAULT 0, current_amount REAL NOT NULL DEFAULT 0.0,
-        current_amount_minor INTEGER NOT NULL DEFAULT 0, target_date TEXT,
-        color TEXT NOT NULL, icon TEXT NOT NULL, created_at TEXT NOT NULL)''',
-      '''CREATE TABLE debt_loan (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL, balance_minor INTEGER NOT NULL DEFAULT 0,
-        original_amount REAL NOT NULL, original_amount_minor INTEGER NOT NULL DEFAULT 0,
-        interest_rate REAL NOT NULL, monthly_payment REAL NOT NULL,
-        monthly_payment_minor INTEGER NOT NULL DEFAULT 0, start_date TEXT NOT NULL,
-        created_at TEXT NOT NULL, linked_account_id INTEGER)''',
-      '''CREATE TABLE planning_meta (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL UNIQUE,
-        estimated_income REAL NOT NULL, estimated_income_minor INTEGER NOT NULL DEFAULT 0,
-        strategy TEXT NOT NULL, needs_pct REAL NOT NULL, wants_pct REAL NOT NULL,
-        savings_pct REAL NOT NULL, investments_pct REAL NOT NULL, emergency_pct REAL NOT NULL,
-        is_completed INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)''',
-    ]) {
-      await db.execute(sql);
-    }
-    food = await category('Food', 'expense');
-    rent = await category('Rent', 'expense');
+    ledger = await RealLedger.open();
+    db = ledger.db;
+    // Food and Rent are first-run categories of the shipped ledger.
+    Future<int> seeded(String name) async =>
+        (await db.query('category', where: 'name = ?', whereArgs: [name])).single['id']! as int;
+    food = await seeded('Food');
+    rent = await seeded('Rent');
     savings = await category('Emergency Savings', 'expense');
     bank = await db.insert('account', {
       'name': 'Bank', 'type': 'Bank', 'balance': 50000.0, 'balance_minor': 5000000,
@@ -112,7 +65,7 @@ void main() {
     container.dispose();
     // Let notifier loads that are still in flight finish before the db closes.
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    await db.close();
+    await ledger.dispose();
   });
 
   Transaction entry(double amount, DateTime date, {int? cat}) => Transaction(
@@ -238,19 +191,21 @@ void main() {
               where: "name != 'Total Budget'", orderBy: 'id'))
           .map((r) => r['name'])
           .toList();
-      expect(await names(), ['Food', 'Rent', 'Emergency Savings']);
+      // The shipped first-run categories are there too; the check is that none of them changes.
+      final before = await names();
+      expect(before, containsAll(['Food', 'Rent', 'Emergency Savings']));
       expect(container.read(planningStateProvider).pendingRenames, {rent: 'Home rent'});
 
       // Cancelling drops the staged changes and the categories stay as they were.
       notifier.resetPlan();
       expect(container.read(planningStateProvider).pendingRenames, isEmpty);
-      expect(await names(), ['Food', 'Rent', 'Emergency Savings']);
+      expect(await names(), before);
 
       notifier.updateSalary(80000);
       notifier.renameCategoryBudget('Rent', 'Home rent');
       notifier.updateCategoryBudget('Pet care', 1500);
       expect(await notifier.commitPlanToDatabase(), isTrue);
-      expect(await names(), ['Food', 'Home rent', 'Emergency Savings', 'Pet care']);
+      expect(await names(), [for (final n in before) n == 'Rent' ? 'Home rent' : n, 'Pet care']);
       expect((await limits()).length, 1);
     });
 

@@ -17,7 +17,6 @@ import 'package:money_manager/core/analytics/financial_snapshot.dart';
 import 'package:money_manager/core/analytics/monthly_report_generator.dart';
 import 'package:money_manager/core/database/daos/budget_dao.dart';
 import 'package:money_manager/core/database/daos/transaction_dao.dart';
-import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/core/finance/ledger_csv.dart';
 import 'package:money_manager/core/finance/period_totals.dart';
 import 'package:money_manager/core/utils/excel_export_helper.dart';
@@ -31,6 +30,8 @@ import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/debts_provider.dart';
 import 'package:money_manager/providers/savings_goals_provider.dart';
 import 'package:money_manager/providers/transactions_provider.dart';
+
+import 'real_ledger_support.dart';
 
 /// Audit v2 No. 6, 7, 8, 36, 54, 58, 60: one fixture, every screen, export and
 /// report must show the same period totals to the paise. Disposable INR data.
@@ -53,14 +54,15 @@ void main() {
   final now = DateTime.now();
   final dao = TransactionDao();
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  late RealLedger ledger;
 
-  Future<int> category(String name, String type, {int system = 0}) => db.insert('category', {
-        'name': name, 'icon': 'x', 'color': '000000', 'type': type,
-        'is_default': 0, 'is_system': system,
+  // The categories every install starts with (onCreate seeds them; ids differ between installs).
+  Future<int> seeded(String name) async => (await db.query('category',
+          where: 'name = ?', whereArgs: [name], orderBy: 'is_system DESC, id', limit: 1))
+      .first['id']! as int;
+
+  Future<int> category(String name, String type) => db.insert('category', {
+        'name': name, 'icon': 'x', 'color': '000000', 'type': type, 'is_default': 0,
       });
 
   Future<int> account(String name, String type, int minor) => db.insert('account', {
@@ -69,67 +71,16 @@ void main() {
         'icon': 'x', 'color': '000000', 'created_at': now.toIso8601String(),
       });
 
+  // The shipped schema, constraints, seeded categories and start-up repairs (audit v2 No. 76).
   setUp(() async {
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
-    for (final sql in [
-      '''CREATE TABLE account (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL DEFAULT 0.0, balance_minor INTEGER NOT NULL DEFAULT 0,
-        initial_balance REAL NOT NULL DEFAULT 0.0, initial_balance_minor INTEGER NOT NULL DEFAULT 0,
-        icon TEXT NOT NULL, color TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 1,
-        is_archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, recurrence_resume_after TEXT,
-        display_order INTEGER, billing_configuration TEXT,
-        billing_cycle_start_day INTEGER, statement_due_day INTEGER, minimum_due REAL,
-        minimum_due_minor INTEGER, limit_amount REAL, limit_amount_minor INTEGER,
-        created_at TEXT NOT NULL)''',
-      '''CREATE TABLE category (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-        color TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL DEFAULT 'both', parent_id INTEGER, spending_limit REAL,
-        spending_limit_minor INTEGER, dark_color TEXT,
-        is_archived INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0)''',
-      '''CREATE TABLE transaction_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
-        category_id INTEGER NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, date TEXT NOT NULL,
-        note TEXT, recurrence TEXT NOT NULL DEFAULT 'none', recurrence_end_date TEXT,
-        is_private INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
-        parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
-        subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
-        recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER)''',
-      '''CREATE TABLE budget (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER NOT NULL, month TEXT NOT NULL,
-        limit_amount REAL NOT NULL, limit_amount_minor INTEGER NOT NULL DEFAULT 0,
-        recurrence TEXT NOT NULL DEFAULT 'monthly', group_name TEXT)''',
-      '''CREATE TABLE savings_goal (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, target_amount REAL NOT NULL,
-        target_amount_minor INTEGER NOT NULL DEFAULT 0, current_amount REAL NOT NULL DEFAULT 0.0,
-        current_amount_minor INTEGER NOT NULL DEFAULT 0, target_date TEXT,
-        color TEXT NOT NULL, icon TEXT NOT NULL, created_at TEXT NOT NULL)''',
-      '''CREATE TABLE debt_loan (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL, balance_minor INTEGER NOT NULL DEFAULT 0,
-        original_amount REAL NOT NULL, original_amount_minor INTEGER NOT NULL DEFAULT 0,
-        interest_rate REAL NOT NULL, monthly_payment REAL NOT NULL,
-        monthly_payment_minor INTEGER NOT NULL DEFAULT 0, start_date TEXT NOT NULL,
-        created_at TEXT NOT NULL, linked_account_id INTEGER)''',
-      '''CREATE TABLE planning_meta (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL UNIQUE,
-        estimated_income REAL NOT NULL, estimated_income_minor INTEGER NOT NULL DEFAULT 0,
-        strategy TEXT NOT NULL, needs_pct REAL NOT NULL, wants_pct REAL NOT NULL,
-        savings_pct REAL NOT NULL, investments_pct REAL NOT NULL, emergency_pct REAL NOT NULL,
-        is_completed INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)''',
-    ]) {
-      await db.execute(sql);
-    }
-    food = await category('Food', 'expense');
+    ledger = await RealLedger.open();
+    db = ledger.db;
+    food = await seeded('Food');
     shopping = await category('Shopping', 'expense');
-    other = await category('Other', 'both');
-    salary = await category('Salary', 'income');
-    entertainment = await category('Entertainment', 'expense');
-    cardPay = await category('Credit Card Payment', 'expense', system: 1);
+    other = await seeded('Other');
+    salary = await seeded('Salary');
+    entertainment = await seeded('Entertainment');
+    cardPay = await seeded('Credit Card Payment'); // protected (is_system) on every install
     person = await category('Asha', 'person');
     bank = await account('UAT Bank', 'Bank', 100000000); // 10,00,000.00
     card = await account('UAT Card', 'Credit Card', 0);
@@ -140,7 +91,7 @@ void main() {
   tearDown(() async {
     container.dispose();
     await Future<void>.delayed(const Duration(milliseconds: 400));
-    await db.close();
+    await ledger.dispose();
   });
 
   Transaction tx(double amount, DateTime date,

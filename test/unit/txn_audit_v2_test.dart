@@ -19,11 +19,13 @@ import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/transactions_provider.dart';
 
 import '../widget/ledger_widget_support.dart';
+import 'real_ledger_support.dart';
 
 /// Audit v2 transaction rows (No. 1, 9, 37 to 41, 43, 72, 99, 101), checked on a
-/// disposable in-memory ledger in INR and with fixed dates. December 2026 starts on a Tuesday.
+/// disposable copy of the shipped ledger in INR and with fixed dates. December 2026 starts on a Tuesday.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late RealLedger ledger;
   late Database db;
   late TransactionDao dao;
   late int bank, card, cash;
@@ -36,57 +38,17 @@ void main() {
   });
 
   setUp(() async {
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
-    await db.execute('''
-      CREATE TABLE account (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL DEFAULT 0.0, balance_minor INTEGER NOT NULL DEFAULT 0,
-        initial_balance REAL NOT NULL DEFAULT 0.0, initial_balance_minor INTEGER NOT NULL DEFAULT 0,
-        icon TEXT NOT NULL, color TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 1,
-        is_archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, recurrence_resume_after TEXT,
-        display_order INTEGER, billing_configuration TEXT,
-        billing_cycle_start_day INTEGER, statement_due_day INTEGER, minimum_due REAL,
-        minimum_due_minor INTEGER, limit_amount REAL, limit_amount_minor INTEGER,
-        created_at TEXT NOT NULL
-      )''');
-    await db.execute('''
-      CREATE TABLE category (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-        color TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL DEFAULT 'both', parent_id INTEGER, spending_limit REAL,
-        spending_limit_minor INTEGER, dark_color TEXT,
-        is_archived INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0
-      )''');
-    await db.execute('''
-      CREATE TABLE transaction_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
-        category_id INTEGER NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, date TEXT NOT NULL,
-        note TEXT, recurrence TEXT NOT NULL DEFAULT 'none', recurrence_end_date TEXT,
-        is_private INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
-        parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
-        subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
-        recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER
-      )''');
-    await db.execute('CREATE TABLE budget (id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, month TEXT NOT NULL)');
-    await db.execute('''
-      CREATE TABLE transaction_template (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL,
-        category_id INTEGER NOT NULL, account_id INTEGER NOT NULL
-      )''');
+    ledger = await RealLedger.open();
+    db = ledger.db;
     dao = TransactionDao();
-    Future<int> category(String name, String type, {int system = 0}) => db.insert('category', {
-          'name': name, 'icon': 'x', 'color': '000000', 'type': type,
-          'is_default': 1, 'is_system': system,
-        });
-    food = await category('Food', 'expense');
-    rent = await category('Rent', 'expense');
-    other = await category('Other', 'both');
-    salary = await category('Salary', 'income');
-    cardPaymentCategory = await category('Credit Card Payment', 'expense', system: 1);
+    // First-run categories of the shipped ledger; Credit Card Payment is the protected one.
+    Future<int> category(String name) async =>
+        (await db.query('category', where: 'name = ?', whereArgs: [name])).single['id']! as int;
+    food = await category('Food');
+    rent = await category('Rent');
+    other = await category('Other');
+    salary = await category('Salary');
+    cardPaymentCategory = await category('Credit Card Payment');
     Account account(String name, String type, double balance) => Account(
           name: name, type: type, balance: balance, icon: 'x', color: '#000000',
           isShared: false, createdAt: created);
@@ -96,7 +58,7 @@ void main() {
     cash = await accounts.insertAccount(account('Cash', 'Cash', 2000.50));
   });
 
-  tearDown(() => db.close());
+  tearDown(() => ledger.dispose());
 
   Transaction entry(String title, double amount, String type,
           {int? account, int? cat, DateTime? date, String? note, int? to,

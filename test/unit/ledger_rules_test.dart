@@ -24,11 +24,14 @@ import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/transactions/bulk_transaction_screen.dart';
 
+import 'real_ledger_support.dart';
+
 /// Day 2 (#2 #3 #4 #7 #8 #11 #15 #16 #40 #46 #47 #48 #49 #53 #100, NEW-002).
-/// One reusable ledger fixture with disposable INR data; every amount is
-/// checked in paise, and live balances must equal a full recalculation.
+/// One reusable ledger fixture with disposable INR data on the shipped schema;
+/// every amount is checked in paise, and live balances must equal a full recalculation.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late RealLedger ledger;
   late Database db;
   late TransactionDao dao;
   late AccountDao accounts;
@@ -36,57 +39,9 @@ void main() {
   late int food, rent, other, salary, cardPaymentCategory;
   final today = DateTime(2026, 12, 15);
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
-
-  Future<void> schema() async {
-    await db.execute('''
-      CREATE TABLE account (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
-        balance REAL NOT NULL DEFAULT 0.0, balance_minor INTEGER NOT NULL DEFAULT 0,
-        initial_balance REAL NOT NULL DEFAULT 0.0, initial_balance_minor INTEGER NOT NULL DEFAULT 0,
-        icon TEXT NOT NULL, color TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 1,
-        is_archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, recurrence_resume_after TEXT,
-        display_order INTEGER, billing_configuration TEXT,
-        billing_cycle_start_day INTEGER, statement_due_day INTEGER, minimum_due REAL,
-        minimum_due_minor INTEGER, limit_amount REAL, limit_amount_minor INTEGER,
-        created_at TEXT NOT NULL
-      )''');
-    await db.execute('''
-      CREATE TABLE category (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-        color TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
-        type TEXT NOT NULL DEFAULT 'both', parent_id INTEGER, spending_limit REAL,
-        spending_limit_minor INTEGER, dark_color TEXT,
-        is_archived INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0
-      )''');
-    await db.execute('''
-      CREATE TABLE transaction_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
-        category_id INTEGER NOT NULL, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, date TEXT NOT NULL,
-        note TEXT, recurrence TEXT NOT NULL DEFAULT 'none', recurrence_end_date TEXT,
-        is_private INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
-        parent_id INTEGER, transfer_to_account_id INTEGER, created_at TEXT NOT NULL,
-        subcategory_id INTEGER, is_budget_included INTEGER NOT NULL DEFAULT 1,
-        recurrence_template_id INTEGER, recurrence_scheduled_date TEXT,
-        recurrence_resume_after TEXT, entry_kind TEXT, entry_owner_id INTEGER
-      )''');
-    await db.execute('CREATE TABLE budget (id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, month TEXT NOT NULL)');
-    await db.execute('''
-      CREATE TABLE transaction_template (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL,
-        amount_minor INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL,
-        category_id INTEGER NOT NULL, account_id INTEGER NOT NULL
-      )''');
-  }
-
-  Future<int> category(String name, String type, {int system = 0}) => db.insert('category', {
-        'name': name, 'icon': 'x', 'color': '000000', 'type': type,
-        'is_default': 1, 'is_system': system,
-      });
+  /// A first-run category seeded by the shipped onCreate.
+  Future<int> seeded(String name) async =>
+      (await db.query('category', where: 'name = ?', whereArgs: [name])).single['id']! as int;
 
   Transaction entry(String title, double amount, String type,
           {int? account, int? cat, DateTime? date, String? note, int? to,
@@ -144,16 +99,15 @@ void main() {
   }
 
   setUp(() async {
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
-    await schema();
+    ledger = await RealLedger.open();
+    db = ledger.db;
     dao = TransactionDao();
     accounts = AccountDao();
-    food = await category('Food', 'expense');
-    rent = await category('Rent', 'expense');
-    other = await category('Other', 'both');
-    salary = await category('Salary', 'income');
-    cardPaymentCategory = await category('Credit Card Payment', 'expense', system: 1);
+    food = await seeded('Food');
+    rent = await seeded('Rent');
+    other = await seeded('Other');
+    salary = await seeded('Salary');
+    cardPaymentCategory = await seeded('Credit Card Payment');
     Account account(String name, String type, double balance) => Account(
           name: name, type: type, balance: balance, icon: 'x', color: '#000000',
           isShared: false, createdAt: today);
@@ -162,7 +116,7 @@ void main() {
     cash = await accounts.insertAccount(account('Cash', 'Cash', 2000.50));
   });
 
-  tearDown(() => db.close());
+  tearDown(() => ledger.dispose());
 
   test('#40 live and recalculated balances agree for every note format (INR, to the paise)', () async {
     await seed();
@@ -415,7 +369,9 @@ void main() {
     await AppDatabase.instance.recalculateAllBalances(db);
     expect(await live(), before, reason: 'stored balances are not moved by the upgrade');
 
-    // A database that never had the category gets none created.
+    // A database that never had the category gets none created (foreign keys are on,
+    // so its payment goes first).
+    await db.delete('transaction_log', where: 'category_id = ?', whereArgs: [cardPaymentCategory]);
     await db.delete('category', where: 'id = ?', whereArgs: [cardPaymentCategory]);
     await CategoryRules.protectCardPaymentCategory(db);
     expect((await db.query('category', where: "LOWER(name) LIKE '%card payment%'")), isEmpty);
@@ -452,23 +408,8 @@ void main() {
   test('#11 CSV export leaves split parts out and a restore keeps balances and totals', () async {
     await seed();
     final service = BackupService.instance;
-    final folder = await Directory.systemTemp.createTemp('day2_csv_');
-    final path = '${folder.path}/source.db';
-    await db.execute('VACUUM INTO ?', [path]);
-    final persisted = await databaseFactory.openDatabase(path);
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    const channel = MethodChannel('plugins.flutter.io/path_provider');
-    messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
-    final String csv;
-    try {
-      AppDatabase.setMockDatabase(persisted);
-      csv = await service.exportDataToCsv();
-    } finally {
-      AppDatabase.setMockDatabase(db);
-      messenger.setMockMethodCallHandler(channel, null);
-      await persisted.close();
-      await folder.delete(recursive: true);
-    }
+    // The real ledger is already a file, so the export snapshots it directly.
+    final csv = await service.exportDataToCsv();
     expect(csv.contains('(Split)'), isFalse);
     await service.importDataFromCsv(csv);
     expect(await one('SELECT COUNT(*) FROM transaction_log WHERE parent_id IS NOT NULL'), 0);
