@@ -8,7 +8,7 @@ set -Eeuo pipefail
 # A failed run shows which command stopped it and the end of the device log as an annotation.
 report() {
   local tail
-  tail="$(adb logcat -d 2>/dev/null | grep -v 'AiAiEcho\|NetworkMonitor' | tail -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')" || true
+  tail="$(adb logcat -d 2>/dev/null | grep -i -E "$package|AndroidRuntime|FATAL|DEBUG +:" | tail -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')" || true
   echo "::error::smoke-shrunk-apk.sh line $1 failed: $2"
   echo "::warning title=Device log tail::${tail}"
 }
@@ -30,8 +30,10 @@ pid="$(adb shell pidof "$package" | tr -d '\r')"
 
 # The widget provider is created by the system from the manifest; a broadcast makes it
 # build the class in the shrunk code.
+# The command's own exit code says little (am reports a refused broadcast and a crash alike),
+# so print its answer and judge by the process and the log below.
 adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE \
-  -n "$package/com.example.money_manager.MoneyWidgetProvider" >/dev/null
+  -n "$package/com.example.money_manager.MoneyWidgetProvider" || echo "am broadcast exit code $?"
 sleep 5
 
 log="$(adb logcat -d)"

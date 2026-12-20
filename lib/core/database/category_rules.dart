@@ -186,6 +186,8 @@ class CategoryRules {
   /// wrote them; anything edited, split, linked or merely similar is left alone,
   /// and so is every row for which no active Other category exists.
   /// Only `category_id` changes. Returns the number of rows moved.
+  /// The split check is a plain list of parent ids, not a lookup per row: this runs before the
+  /// parent_id index exists, and a per-row lookup made a 20,195-row upgrade take 27 s on a CI runner.
   static Future<int> refileGoalAndDebtEntries(DatabaseExecutor db) async {
     if (!await _hasSystemColumns(db)) return 0;
     final columns = await _columns(db, 'transaction_log');
@@ -199,7 +201,7 @@ class CategoryRules {
       JOIN category c ON c.id = t.category_id
       WHERE c.is_system = 1 AND c.name = ? AND c.type = 'expense'
         AND t.transfer_to_account_id IS NULL AND t.parent_id IS NULL AND t.subcategory_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id)
+        AND t.id NOT IN (SELECT parent_id FROM transaction_log WHERE parent_id IS NOT NULL)
     ''', [cardPaymentName]);
     var moved = 0;
     for (final row in rows) {

@@ -95,7 +95,8 @@ void main() {
     expect(left['n'], rows);
     expect(left['total'], spentMinor);
     expect((await db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
-    // Ten times what a CI runner needs: only a per-row query or a quadratic step trips it.
-    expect(openMs, lessThan(60000), reason: 'first open of $rows rows');
+    // The upgrade takes well under a second on a CI runner; before the v22 fix it took 27 s.
+    // Only a per-row query or a quadratic step comes near this bound.
+    expect(openMs, lessThan(10000), reason: 'first open of $rows rows');
   }, timeout: const Timeout(Duration(minutes: 5)));
 }
