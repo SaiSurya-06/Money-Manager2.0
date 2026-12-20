@@ -192,6 +192,20 @@ jobs:
             com.saisurya.moneymanager "$version" "$build_number"
           # R8 writes a mapping file only when code shrinking really ran.
           test -s build/app/outputs/mapping/release/mapping.txt
+      # Start the shrunk APK on an emulator: R8 problems appear as a crash at start.
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the shrunk APK on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/smoke-shrunk-apk.sh build/app/outputs/flutter-apk/app-release.apk com.saisurya.moneymanager
 
   perf:
     name: Ledger performance thresholds (50,000 rows)

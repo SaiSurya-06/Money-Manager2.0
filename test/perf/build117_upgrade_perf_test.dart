@@ -1,0 +1,85 @@
+// First open of a large Build 117 ledger (schema 19) on a real database file: the
+// whole upgrade to the current schema plus the checks that run when it opens.
+// Host SQLite on a CI runner, not a phone. Tagged `perf`: the CI `perf` job runs it.
+@Tags(['perf'])
+library;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/database/database.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../fixtures/build117_schema19.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('upgrade_perf_');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => dir.path,
+    );
+  });
+
+  tearDown(() async {
+    await AppDatabase.instance.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('first open of a 20,195-row Build 117 ledger upgrades in a bounded time', () async {
+    const rows = 20195;
+    final seed = await databaseFactory.openDatabase('${dir.path}/money_manager.db');
+    for (final sql in build117Schema19) {
+      await seed.execute(sql);
+    }
+    await seed.execute('PRAGMA user_version = 19');
+    const stamp = '2026-12-01T10:00:00.000';
+    for (final c in [
+      ['Food', 'expense'], ['Rent', 'expense'], ['Salary', 'income'], ['Transport', 'expense'],
+      ['Entertainment', 'expense'], ['Health', 'expense'], ['Utilities', 'expense'],
+      ['Credit Card Payment', 'expense'], ['Other', 'both'],
+    ]) {
+      await seed.insert('category', {'name': c[0], 'icon': 'x', 'color': '000000', 'is_default': 1, 'type': c[1]});
+    }
+    final accounts = <int>[];
+    for (final a in [['UAT_Bank', 'Bank'], ['UAT_Card', 'Credit Card'], ['UAT_Cash', 'Cash']]) {
+      accounts.add(await seed.insert('account', {
+        'name': a[0], 'type': a[1], 'balance': 0.0, 'balance_minor': 0, 'initial_balance': 0.0,
+        'initial_balance_minor': 0, 'icon': 'x', 'color': '000000', 'created_at': stamp}));
+    }
+    final batch = seed.batch();
+    var spentMinor = 0;
+    for (var i = 0; i < rows; i++) {
+      final minor = 5000 + (i * 7919) % 250000;
+      spentMinor += minor;
+      batch.insert('transaction_log', {
+        'account_id': accounts[i % 3], 'category_id': [1, 4, 5, 6, 7][i % 5], 'title': 'UAT Item $i',
+        'amount': minor / 100, 'amount_minor': minor, 'type': 'expense',
+        'date': '${2022 + i % 5}-${(i % 12 + 1).toString().padLeft(2, '0')}-${(i % 27 + 1).toString().padLeft(2, '0')}T12:00:00.000',
+        'recurrence': 'none', 'is_private': 0, 'tags': '', 'created_at': stamp, 'is_budget_included': 1});
+    }
+    await batch.commit(noResult: true);
+    await seed.close();
+
+    final watch = Stopwatch()..start();
+    final db = await AppDatabase.instance.database;
+    final openMs = watch.elapsedMilliseconds;
+    final left = (await db.rawQuery('SELECT COUNT(*) AS n, SUM(amount_minor) AS total FROM transaction_log')).single;
+    // ignore: avoid_print
+    print('PERF upgrade rows=$rows first_open_ms=$openMs');
+    expect(left['n'], rows);
+    expect(left['total'], spentMinor);
+    expect((await db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
+    // Ten times what a CI runner needs: only a per-row query or a quadratic step trips it.
+    expect(openMs, lessThan(60000), reason: 'first open of $rows rows');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}

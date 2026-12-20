@@ -29,6 +29,15 @@ Status: **planned, not performed.** The project stays on Flutter 3.27.4 (Dart 3.
 - Material 3 changes can alter colours and text sizes; the golden test (`test/widget_golden_test.dart`) and the large-text layouts need a visual check.
 - A newer Dart tightens lints; the repository already uses strict casts and inference.
 
+## Baseline recorded 21 December 2026 (step 1 done)
+
+- Pinned: Flutter 3.27.4 (Dart 3.6.2). Newest stable published: Flutter 3.50.3 (Dart 3.14.3, 10 December 2026), so the gap is large and the two-hop route above applies.
+- `flutter pub outdated`: all 29 direct dependencies are behind the newest release; 38 locked versions could move inside current constraints and 23 constraints block a newer resolvable version. `crypto` and `http` can move to latest with no constraint change.
+- Largest jumps among packages that touch the platform: `flutter_local_notifications` 17.2.4 to 23.2.0, `home_widget` 0.6.0 to 0.11.0, `mobile_scanner` 4.0.1 to 7.5.1, `permission_handler` 11.4.0 to 13.1.1, `share_plus` 7.2.2 to 13.3.1, `file_picker` 8.3.2 to 13.6.3, `google_sign_in` 6.2.2 to 7.2.0, `local_auth` 2.3.0 to 3.0.4, `go_router` 14.8.1 to 18.2.1, `flutter_riverpod` 2.6.1 to 3.5.0. Each of these needs its own commit and a device check (notifications, widget, QR scan, backup, sign-in).
+- Discontinued transitive packages reported: `js`, `build_resolvers`, `build_runner_core` (build tooling only, nothing ships).
+- `cupertino_icons` and `animations` are already removed. `json_annotation` is listed in `pubspec.yaml` but nothing in `lib/` imports it; it was left alone because removing a declared dependency changes the lockfile that the Build 117 upgrade candidate is built from.
+- The upgrade itself changes every installed copy's native code, so it must come after the Build 117 in-place update has been verified on a device, not before.
+
 ## Owner decision needed
 
 Choose when to start and which Flutter version to target (the latest stable at that time is the default). Until then this item stays open: the pin is deliberate, the unused packages are already removed, and the plan above is ready.
