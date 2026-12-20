@@ -68,11 +68,27 @@ void main() {
         'recurrence': 'none', 'is_private': 0, 'tags': '', 'created_at': stamp, 'is_budget_included': 1});
     }
     await batch.commit(noResult: true);
+
+    // Each schema step on its own, in one transaction like the real upgrade, so a slow
+    // step shows by name. Then the open itself, whose upgrade step has nothing left to do.
+    final steps = <String>[];
+    var stepsMs = 0;
+    for (var version = 20; version <= AppDatabase.schemaVersion; version++) {
+      final step = Stopwatch()..start();
+      await seed.execute('BEGIN');
+      await AppDatabase.instance.upgradeDatabase(seed, version - 1, version);
+      await seed.execute('COMMIT');
+      stepsMs += step.elapsedMilliseconds;
+      steps.add('v$version=${step.elapsedMilliseconds}');
+    }
+    await seed.execute('PRAGMA user_version = ${AppDatabase.schemaVersion}');
     await seed.close();
 
     final watch = Stopwatch()..start();
     final db = await AppDatabase.instance.database;
-    final openMs = watch.elapsedMilliseconds;
+    final openMs = stepsMs + watch.elapsedMilliseconds;
+    // ignore: avoid_print
+    print('PERF upgrade steps_ms ${steps.join(' ')} open_after_upgrade_ms=${watch.elapsedMilliseconds}');
     final left = (await db.rawQuery('SELECT COUNT(*) AS n, SUM(amount_minor) AS total FROM transaction_log')).single;
     // ignore: avoid_print
     print('PERF upgrade rows=$rows first_open_ms=$openMs');

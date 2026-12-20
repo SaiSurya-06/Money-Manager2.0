@@ -3,7 +3,16 @@
 # or if the widget provider cannot be created. This is a start-up check, not
 # a feature test: R8 problems that a debug build hides (a removed class, a missing keep rule)
 # show up here as a crash. Usage: smoke-shrunk-apk.sh <apk> <package>
-set -euo pipefail
+set -Eeuo pipefail
+
+# A failed run shows which command stopped it and the end of the device log as an annotation.
+report() {
+  local tail
+  tail="$(adb logcat -d 2>/dev/null | grep -v 'AiAiEcho\|NetworkMonitor' | tail -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')" || true
+  echo "::error::smoke-shrunk-apk.sh line $1 failed: $2"
+  echo "::warning title=Device log tail::${tail}"
+}
+trap 'report "$LINENO" "$BASH_COMMAND"' ERR
 
 apk="$1"
 package="$2"
