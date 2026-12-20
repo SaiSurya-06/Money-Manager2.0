@@ -127,7 +127,9 @@ void main() {
     await old.setVersion(1);
     await old.close();
 
-    await expectLater(AppDatabase.instance.database, throwsA(isA<DatabaseException>()));
+    await expectLater(
+        AppDatabase.instance.database,
+        throwsA(isA<DatabaseUpgradeException>().having((e) => e.cause, 'the step that failed', isA<DatabaseException>())));
 
     final after = await databaseFactory.openDatabase(ledgerPath);
     addTearDown(after.close);
@@ -238,9 +240,12 @@ void main() {
     expect(find.text(startupUpgradeFailedMessage), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
 
-    await tester.runAsync(removeUpgradeBlock);
-    await tester.tap(find.text('Retry'));
-    await tester.runAsync(() => container.read(authProvider.notifier).checkProfile());
+    // The tap starts real file work, so it has to happen where real time runs.
+    await tester.runAsync(() async {
+      await removeUpgradeBlock();
+      await tester.tap(find.text('Retry'));
+      await container.read(authProvider.notifier).checkProfile();
+    });
     await tester.pump();
 
     expect(find.text(startupUpgradeFailedMessage), findsNothing);
