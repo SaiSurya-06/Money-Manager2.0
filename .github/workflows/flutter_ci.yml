@@ -87,7 +87,14 @@ jobs:
           flutter test --no-pub --exclude-tags perf --reporter expanded 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           python3 scripts/ci_test_annotations.py "$RUNNER_TEMP/test.log"
           exit $status
-      - run: node --test sync-server/snapshot_v3.test.cjs
+      - name: Run the sync server and Apps Script tests
+        run: |
+          status=0
+          node --test sync-server/snapshot_v3.test.cjs 2>&1 | tee "$RUNNER_TEMP/node.log" || status=$?
+          if [ "$status" != 0 ]; then
+            echo "::error title=Node tests::node $(node --version): $(grep -E '^not ok|✖|Error|expected|actual' "$RUNNER_TEMP/node.log" | head -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          fi
+          exit $status
       - name: Set up Gradle cache
         if: github.event_name != 'pull_request' && github.ref_name != 'main'
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
