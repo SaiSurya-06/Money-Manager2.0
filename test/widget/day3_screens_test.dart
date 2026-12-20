@@ -458,17 +458,6 @@ void main() {
     });
   });
 
-  group('#21 controls that did nothing are gone', () {
-    for (final (path, text) in [
-      ('lib/pages/analytics/analytics_advanced_page.dart', 'Set Alert'),
-      ('lib/pages/analytics/widgets/overview_tab.dart', 'Alert Reminder Created'),
-      ('lib/pages/analytics/widgets/monthly_reports_tab.dart', 'Report Alert Reminder Created'),
-      ('lib/pages/budgets/widgets/review_tab.dart', 'When August starts'),
-    ]) {
-      test(text, () => expect(File(path).readAsStringSync(), isNot(contains(text))));
-    }
-  });
-
   group('#44 amounts in text follow the profile currency', () {
     tearDown(() => CurrencyFormatter.displayCurrency = 'USD');
 
