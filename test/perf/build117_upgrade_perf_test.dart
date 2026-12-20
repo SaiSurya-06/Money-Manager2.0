@@ -35,7 +35,7 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  test('first open of a 20,195-row Build 117 ledger upgrades in a bounded time', () async {
+  test('first open of a Build 117 ledger of about 21,000 rows upgrades in a bounded time', () async {
     const rows = 20195;
     final seed = await databaseFactory.openDatabase('${dir.path}/money_manager.db');
     for (final sql in build117Schema19) {
@@ -67,7 +67,49 @@ void main() {
         'date': '${2022 + i % 5}-${(i % 12 + 1).toString().padLeft(2, '0')}-${(i % 27 + 1).toString().padLeft(2, '0')}T12:00:00.000',
         'recurrence': 'none', 'is_private': 0, 'tags': '', 'created_at': stamp, 'is_budget_included': 1});
     }
+    // The rows the upgrade steps look at one by one: goal entries Build 117 filed under
+    // Credit Card Payment (category 8), split purchases and internal transfers.
+    var extraRows = 0;
+    var goalMinor = 0;
+    for (var i = 0; i < 500; i++) {
+      final minor = 1000 + i;
+      goalMinor += minor;
+      spentMinor += minor;
+      extraRows++;
+      batch.insert('transaction_log', {
+        'account_id': accounts[0], 'category_id': 8, 'title': 'Savings: UAT_Goa',
+        'amount': minor / 100, 'amount_minor': minor, 'type': 'expense', 'date': '2026-1${i % 3}-10T12:00:00.000',
+        'note': 'Contribution to savings goal "UAT_Goa".', 'recurrence': 'none', 'is_private': 0, 'tags': '',
+        'created_at': stamp, 'is_budget_included': 1});
+    }
+    for (var i = 0; i < 100; i++) {
+      extraRows++;
+      batch.insert('transaction_log', {
+        'account_id': accounts[0], 'category_id': 9, 'title': 'UAT To cash', 'amount': 500.0, 'amount_minor': 50000,
+        'type': 'transfer', 'date': '2026-11-11T12:00:00.000', 'recurrence': 'none', 'is_private': 0, 'tags': '',
+        'transfer_to_account_id': accounts[2], 'created_at': stamp, 'is_budget_included': 0,
+        'note': 'Transfer to target account ID: ${accounts[2]} (UAT_Cash).'});
+      spentMinor += 50000;
+    }
+    await seed.insert('savings_goal', {
+      'name': 'UAT_Goa', 'target_amount': 100000.0, 'target_amount_minor': 10000000,
+      'current_amount': goalMinor / 100, 'current_amount_minor': goalMinor, 'color': '000000', 'icon': 'x',
+      'created_at': stamp});
     await batch.commit(noResult: true);
+    for (var i = 0; i < 200; i++) {
+      final parent = await seed.insert('transaction_log', {
+        'account_id': accounts[0], 'category_id': 1, 'title': 'UAT Shop $i', 'amount': 90.0, 'amount_minor': 9000,
+        'type': 'expense', 'date': '2026-12-10T12:00:00.000', 'recurrence': 'none', 'is_private': 0, 'tags': '',
+        'created_at': stamp, 'is_budget_included': 1});
+      extraRows += 3;
+      spentMinor += 9000 + 2 * 4500;
+      for (var part = 0; part < 2; part++) {
+        await seed.insert('transaction_log', {
+          'account_id': accounts[0], 'category_id': 1, 'title': 'UAT Shop $i (Split)', 'amount': 45.0,
+          'amount_minor': 4500, 'type': 'expense', 'date': '2026-12-10T12:00:00.000', 'recurrence': 'none',
+          'is_private': 0, 'tags': '', 'parent_id': parent, 'created_at': stamp, 'is_budget_included': 1});
+      }
+    }
 
     // Each schema step on its own, in one transaction like the real upgrade, so a slow
     // step shows by name. Then the open itself, whose upgrade step has nothing left to do.
@@ -91,8 +133,8 @@ void main() {
     print('PERF upgrade steps_ms ${steps.join(' ')} open_after_upgrade_ms=${watch.elapsedMilliseconds}');
     final left = (await db.rawQuery('SELECT COUNT(*) AS n, SUM(amount_minor) AS total FROM transaction_log')).single;
     // ignore: avoid_print
-    print('PERF upgrade rows=$rows first_open_ms=$openMs');
-    expect(left['n'], rows);
+    print('PERF upgrade rows=${rows + extraRows} first_open_ms=$openMs');
+    expect(left['n'], rows + extraRows);
     expect(left['total'], spentMinor);
     expect((await db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
     // The upgrade takes well under a second on a CI runner; before the v22 fix it took 27 s.
