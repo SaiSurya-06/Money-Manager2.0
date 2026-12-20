@@ -213,6 +213,17 @@ void main() {
     });
   });
 
+  group('#21 the Review tab offers no reminder it cannot set', () {
+    testWidgets('the Weekly Review screen shows no alert or "when August starts" control', (tester) async {
+      await pump(tester, const BudgetsPage());
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Weekly Review'), findsOneWidget, reason: 'the Review tab is open');
+      expect(find.textContaining(RegExp('Set Alert|Alert Reminder|When August starts')), findsNothing);
+    });
+  });
+
   group('#34 a reload keeps the tabs on screen', () {
     for (final (name, tab) in [
       ('Track', const TrackTab()),

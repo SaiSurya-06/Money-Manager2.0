@@ -114,6 +114,25 @@ void main() {
     noFrameworkError(tester, 'opening the $label tab');
   }
 
+  testWidgets('no Advanced Analytics tab offers an alert it cannot set (#21)', (tester) async {
+    tester.view.physicalSize = const Size(1600, 3200);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final db = await tester.runAsync(openEmpty) as Database;
+    addTearDown(() => tester.runAsync(db.close));
+    await tester.runAsync(() async {
+      await seed(db);
+      await seedRows(db);
+    });
+    AppDatabase.setMockDatabase(db);
+    await show(tester);
+
+    for (final tab in ['Compare', 'YoY', 'Category Timeline']) {
+      await openTab(tester, tab);
+      expect(find.textContaining(RegExp('Set Alert|Alert Reminder')), findsNothing, reason: tab);
+    }
+  });
+
   testWidgets('Compare shows rupees, not paise', (tester) async {
     tester.view.physicalSize = const Size(1600, 3200);
     tester.view.devicePixelRatio = 2;
