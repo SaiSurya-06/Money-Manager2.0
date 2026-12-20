@@ -88,7 +88,15 @@ class AppDatabase {
       path,
       version: schemaVersion,
       onCreate: _createDB,
-      onUpgrade: upgradeDatabase,
+      onUpgrade: (db, from, to) async {
+        try {
+          await upgradeDatabase(db, from, to);
+        } catch (e, stack) {
+          // The upgrade runs in one transaction, so the stored data is still the old version.
+          debugPrint('[DB upgrade $from -> $to] failed and was rolled back: $e\n$stack');
+          throw DatabaseUpgradeException(from, to, e);
+        }
+      },
       onDowngrade: (db, from, to) async => throw NewerDatabaseException(from),
       onOpen: (db) async {
         await _repairProtectedCategories(db);
@@ -1443,6 +1451,17 @@ class AppDatabase {
       debugPrint('[clearSyncQueue] Error: $e');
     }
   }
+}
+
+/// An upgrade failed and was rolled back: the stored data is unchanged and can be opened again.
+class DatabaseUpgradeException implements Exception {
+  final int fromVersion;
+  final int toVersion;
+  final Object cause;
+  const DatabaseUpgradeException(this.fromVersion, this.toVersion, this.cause);
+
+  @override
+  String toString() => 'Upgrade from schema $fromVersion to $toVersion failed and was rolled back: $cause';
 }
 
 /// The stored data is newer than this build. Opening it would lower its version.

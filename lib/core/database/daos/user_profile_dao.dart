@@ -72,6 +72,8 @@ class UserProfileDao {
       return maps.map((m) => UserProfile.fromMap(m)).toList();
     } on NewerDatabaseException {
       rethrow; // the lock screen needs the type to ask for an update
+    } on DatabaseUpgradeException {
+      rethrow; // the start screen explains that the data is safe and offers a retry
     } catch (e) {
       throw Exception('UserProfileDao.getAllProfiles failed: $e');
     }

@@ -289,15 +289,19 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
           body: Center(
             child: authState.errorMessage == null
                 ? const CircularProgressIndicator(color: AppColors.expense)
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(authState.errorMessage!),
-                      TextButton(
-                        onPressed: ref.read(authProvider.notifier).checkProfile,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(authState.errorMessage!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: ref.read(authProvider.notifier).checkProfile,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
           ),
         ),

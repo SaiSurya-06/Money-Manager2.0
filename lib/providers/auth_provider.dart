@@ -19,6 +19,11 @@ import '../core/constants/app_constants.dart';
 import '../core/utils/app_logger.dart';
 import '../core/utils/currency_formatter.dart';
 
+/// Shown on the start screen when the data upgrade could not finish (audit v2 R-V2-7).
+const startupUpgradeFailedMessage =
+    'Money Manager could not finish updating your data. Nothing was changed and your data is safe. '
+    'Tap Retry. If it keeps failing, restart your phone and try again. Do not uninstall the app.';
+
 const _pinHashPrefix = 'pbkdf2-sha256-v1:';
 
 String _derivePinHash((String, String) input) {
@@ -218,7 +223,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = state.copyWith(
             errorMessage: e is NewerDatabaseException
                 ? 'Your data was saved by a newer version of Money Manager. Install the latest version.'
-                : 'Could not load your profile.');
+                : e is DatabaseUpgradeException
+                    ? startupUpgradeFailedMessage
+                    : 'Could not load your profile.');
       }
     }
   }

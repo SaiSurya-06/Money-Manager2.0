@@ -181,6 +181,73 @@ void main() {
     expect(File(ledgerPath).readAsBytesSync(), before);
   });
 
+  /// A ledger stored as schema 24 whose upgrade to 25 must fail at its last step (R-V2-7).
+  Future<List<Object?>> storeLedgerThatCannotUpgrade() async {
+    final fresh = await AppDatabase.instance.database;
+    final account = await addAccount(fresh);
+    final category = await fresh.insert('category',
+        {'name': 'Temp', 'icon': 'category', 'color': '000000', 'type': 'expense'});
+    await fresh.insert('transaction_log', entry(account, category));
+    await AppDatabase.instance.close();
+    final raw = await databaseFactory.openDatabase(ledgerPath);
+    await raw.execute('CREATE TABLE migration_audit (version INTEGER PRIMARY KEY, migrated_at TEXT NOT NULL, '
+        'record_counts TEXT NOT NULL, validation_result TEXT NOT NULL)');
+    await raw.execute('CREATE TRIGGER block_audit BEFORE INSERT ON migration_audit '
+        "BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END");
+    await raw.setVersion(24);
+    final totals = await ledgerTotals(raw);
+    await raw.close();
+    return totals;
+  }
+
+  Future<void> removeUpgradeBlock() async {
+    final raw = await databaseFactory.openDatabase(ledgerPath);
+    await raw.execute('DROP TRIGGER block_audit');
+    await raw.close();
+  }
+
+  test('an upgrade that fails is named, rolled back and can be run again (R-V2-7)', () async {
+    final before = await storeLedgerThatCannotUpgrade();
+
+    await expectLater(AppDatabase.instance.database, throwsA(isA<DatabaseUpgradeException>()));
+
+    final check = await databaseFactory.openDatabase(ledgerPath);
+    expect(await check.getVersion(), 24, reason: 'still the old version');
+    expect(await ledgerTotals(check), before);
+    await check.close();
+
+    await removeUpgradeBlock();
+    final db = await AppDatabase.instance.database;
+    expect(await db.getVersion(), AppDatabase.schemaVersion);
+    expect(await ledgerTotals(db), before);
+  });
+
+  testWidgets('a failed upgrade shows a plain message and Retry opens the data once it can (R-V2-7)',
+      (tester) async {
+    late List<Object?> before;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.runAsync(() async {
+      before = await storeLedgerThatCannotUpgrade();
+      await container.read(authProvider.notifier).checkProfile();
+    });
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const MoneyManagerApp()));
+
+    expect(find.text(startupUpgradeFailedMessage), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.runAsync(removeUpgradeBlock);
+    await tester.tap(find.text('Retry'));
+    await tester.runAsync(() => container.read(authProvider.notifier).checkProfile());
+    await tester.pump();
+
+    expect(find.text(startupUpgradeFailedMessage), findsNothing);
+    final db = await tester.runAsync(() => AppDatabase.instance.database);
+    expect(await tester.runAsync(() => ledgerTotals(db!)), before);
+  });
+
   testWidgets('a wipe clears the session and closes the app on Android (#41)', (tester) async {
     tester.view.physicalSize = const Size(1200, 3200);
     tester.view.devicePixelRatio = 2;
