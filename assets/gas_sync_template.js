@@ -2,6 +2,7 @@
 // Deploy as: Web App | Execute as: Me | Who has access: Anyone
 
 function doGet(e) {
+  forgetKeyRows(); // one request, one fresh look at the sheet
   try {
     var params = (e && e.parameter) ? e.parameter : {};
     var action = params.action || '';
@@ -49,6 +50,7 @@ function doGet(e) {
         if (!hasLock) {
           return ContentService.createTextOutput('error: server busy, please retry').setMimeType(ContentService.MimeType.TEXT);
         }
+        forgetKeyRows();
         
         var chunkKey = key + '_chunk_' + index;
         
@@ -108,6 +110,7 @@ function legacyWritesAllowed() {
 }
 
 function doPost(e) {
+  forgetKeyRows();
   if (e && e.parameter && e.parameter.action === 'snapshot_v3') {
     return handleSnapshotV3(e);
   }
@@ -125,6 +128,7 @@ function doPost(e) {
   if (!lock.tryLock(25000)) {
     return ContentService.createTextOutput('error: server busy, please retry').setMimeType(ContentService.MimeType.TEXT);
   }
+  forgetKeyRows();
   try {
     setValueByKey(getOrCreateSheet(), params.key, payload);
     SpreadsheetApp.flush();
@@ -173,12 +177,19 @@ function getOrCreateSheet(name) {
 // just the cells of the matching rows. Writes go to those rows (or a free or new
 // row) and never rewrite the rest of the sheet, so the cost of a call follows the
 // size of one room, not of the whole spreadsheet.
+// The key column is read once per request, not once per helper: the list is kept
+// until the request takes the script lock (forgetKeyRows) or writes (setValueByKey).
+var keyRowsCache = null;
+function forgetKeyRows() { keyRowsCache = null; }
 function keyRows(sheet) {
+  if (keyRowsCache && keyRowsCache.sheet === sheet) return keyRowsCache.rows;
   var last = sheet.getLastRow();
   var rows = [];
-  if (last < 2) return rows;
-  var keys = sheet.getRange(2, 1, last - 1, 1).getValues();
-  for (var i = 0; i < keys.length; i++) rows.push({row: i + 2, key: String(keys[i][0])});
+  if (last >= 2) {
+    var keys = sheet.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < keys.length; i++) rows.push({row: i + 2, key: String(keys[i][0])});
+  }
+  keyRowsCache = {sheet: sheet, rows: rows};
   return rows;
 }
 
@@ -294,6 +305,7 @@ function setValueByKey(sheet, key, value, keysToDelete) {
   rowRuns(stale.filter(function (row) { return !used[row]; })).forEach(function (run) {
     sheet.getRange(run.start, 1, run.length, 3).clearContent();
   });
+  forgetKeyRows();
 }
 
 
@@ -316,6 +328,7 @@ function handleSnapshotV3(event) {
   }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return v3Reply({status: 'busy'});
+  forgetKeyRows(); // another request may have written while this one waited
   try {
     var sheet;
     try {

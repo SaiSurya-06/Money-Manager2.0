@@ -537,6 +537,8 @@ test('Apps Script touches only the rows of the room being synced, and reuses row
   assert.deepEqual(touched.read.filter(([row, column]) => column !== 1 && otherRows.has(row)), []);
   assert.deepEqual(touched.written.filter(([row]) => otherRows.has(row)), []);
   assert.equal(touched.written.length, 3);
+  // The key column is read once for the whole request, not once per helper.
+  assert.ok(touched.read.filter(([, column]) => column === 1).length <= grid.length, 'one read of the key column');
 
   assert.equal(post({ ...common, operation: 'chunk', id, index: 1, data: payload.slice(32000) }).status, 'ok');
   assert.equal(post({ ...common, operation: 'complete', id }).status, 'ready');
