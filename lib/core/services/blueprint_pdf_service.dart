@@ -3,6 +3,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../utils/currency_formatter.dart';
+
 /// The numbers on the Budgeting Blueprint report, in major units.
 class BlueprintFigures {
   const BlueprintFigures({
@@ -38,12 +40,15 @@ class BlueprintPdfService {
 
   /// Builds the report in the bundled NotoSans, as the monthly reports do, because the
   /// package's default font cannot draw the rupee sign and some other currency symbols
-  /// (Audit v2 #65).
-  static Future<Uint8List> build(BlueprintFigures f, String currencySymbol) async {
+  /// (Audit v2 #65). With [currencyCode] amounts use the app's currency format
+  /// (Indian digit grouping for rupees).
+  static Future<Uint8List> build(BlueprintFigures f, String currencySymbol, {String? currencyCode}) async {
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'));
     final pdf = pw.Document(theme: pw.ThemeData.withFont(base: regular, bold: bold));
-    String money(double v, [int digits = 0]) => '$currencySymbol${v.toStringAsFixed(digits)}';
+    String money(double v, [int digits = 0]) => currencyCode == null
+        ? '$currencySymbol${v.toStringAsFixed(digits)}'
+        : CurrencyFormatter.format(v, currencyCode, locale: currencyCode == 'INR' ? 'en_IN' : null);
     pw.Widget cell(String text, {bool header = false}) => pw.Padding(
         padding: const pw.EdgeInsets.all(4),
         child: pw.Text(text, style: header ? pw.TextStyle(fontWeight: pw.FontWeight.bold) : null));
@@ -75,7 +80,7 @@ class BlueprintPdfService {
               ]),
               pw.TableRow(children: [cell('Needs'), cell(money(f.targetNeeds)), cell(money(f.actualNeedsAvg))]),
               pw.TableRow(children: [cell('Wants'), cell(money(f.targetWants)), cell(money(f.actualWantsAvg))]),
-              pw.TableRow(children: [cell('Savings & Goals'), cell(money(f.targetSavings)), cell('Direct Savings')]),
+              pw.TableRow(children: [cell('Savings & Goals'), cell(money(f.targetSavings)), cell('Set aside')]),
             ],
           ),
           pw.SizedBox(height: 24),

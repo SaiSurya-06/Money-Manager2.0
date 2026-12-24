@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:excel/excel.dart' hide Border;
@@ -96,6 +97,12 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     _customSavingsController.dispose();
     super.dispose();
   }
+
+  String get _currencyCode => ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+
+  /// An amount in the app's usual style, with Indian digit grouping for rupees.
+  String _money(double v) =>
+      CurrencyFormatter.format(v, _currencyCode, locale: _currencyCode == 'INR' ? 'en_IN' : null);
 
   int get _customTotalSum {
     final n = int.tryParse(_customNeedsController.text) ?? 0;
@@ -253,7 +260,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   Future<void> _exportToPDF(String currencySymbol) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final bytes = await BlueprintPdfService.build(_figures, currencySymbol);
+      final bytes = await BlueprintPdfService.build(_figures, currencySymbol, currencyCode: _currencyCode);
       final tempDir = await getTemporaryDirectory();
       final file = File('${tempDir.path}/Budgeting_Blueprint.pdf');
       await file.writeAsBytes(bytes);
@@ -507,6 +514,16 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                 ),
               ),
             ),
+            if (_selectedStrategy != "Custom Strategy") ...[
+              const SizedBox(height: 6),
+              Builder(builder: (context) {
+                final shares = blueprintTargets(_selectedStrategy, 100);
+                return Text(
+                  "Needs ${shares.needs.toStringAsFixed(0)}% · Wants ${shares.wants.toStringAsFixed(0)}% · Savings ${shares.savings.toStringAsFixed(0)}% of income",
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                );
+              }),
+            ],
             if (_selectedStrategy == "Custom Strategy") ...[
               const SizedBox(height: 20),
               const Text(
@@ -525,6 +542,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                     child: TextFormField(
                       controller: _customNeedsController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Needs %",
@@ -537,6 +555,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                     child: TextFormField(
                       controller: _customWantsController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Wants %",
@@ -549,6 +568,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                     child: TextFormField(
                       controller: _customSavingsController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Savings %",
@@ -782,7 +802,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                 ),
               ),
               Text(
-                "Target: $currencySymbol${target.toStringAsFixed(0)}",
+                "Target: ${_money(target)}",
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -801,7 +821,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  "Actual Average: $currencySymbol${actual.toStringAsFixed(2)}",
+                  "Actual Average: ${_money(actual)}",
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
@@ -833,7 +853,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  "Auto-Allocated directly to Savings",
+                  "Set this aside yourself each month",
                   style: TextStyle(fontSize: 12, color: Colors.green),
                 ),
                 Icon(Icons.savings_outlined, color: Colors.green),
@@ -853,7 +873,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       list.add(_buildRecommendationRow(
         icon: Icons.warning_amber_rounded,
         color: AppColors.expense,
-        text: "Your average Needs spending ($currencySymbol${_actualNeedsAvg.toStringAsFixed(0)}) is higher than the recommended $currencySymbol${_targetNeeds.toStringAsFixed(0)}. Review bills or contracts to see where you can trim fixed costs.",
+        text: "Your average Needs spending (${_money(_actualNeedsAvg)}) is higher than the recommended ${_money(_targetNeeds)}. Review bills or contracts to see where you can trim fixed costs.",
       ));
     } else if (!_categoryTypes.containsValue('needs') && _categorySpendAverages.values.any((v) => v > 0)) {
       // Unmarked categories count as Wants, so a Needs total of 0 is not praise-worthy.
@@ -870,7 +890,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ));
     }
 
-    for (final warning in _figures.shareWarnings((v) => "$currencySymbol${v.toStringAsFixed(0)}")) {
+    for (final warning in _figures.shareWarnings(_money)) {
       list.add(_buildRecommendationRow(icon: Icons.warning_amber_rounded, color: AppColors.expense, text: warning));
     }
 
@@ -879,7 +899,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       list.add(_buildRecommendationRow(
         icon: Icons.lightbulb_outline,
         color: Colors.orangeAccent,
-        text: "Your Wants spending exceeds the target by $currencySymbol${excess.toStringAsFixed(0)}. We recommend adding budget limits on discretionary categories (like Entertainment and Food) to save $currencySymbol${excess.toStringAsFixed(0)}.",
+        text: "Your Wants spending exceeds the target by ${_money(excess)}. We recommend adding budget limits on discretionary categories (like Entertainment and Food) to save ${_money(excess)}.",
       ));
     }
 
@@ -895,7 +915,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         list.add(_buildRecommendationRow(
           icon: Icons.savings_outlined,
           color: Colors.green,
-          text: "You have $currencySymbol${leftover.toStringAsFixed(0)} left over each month after fixed expenses and savings. You can allocate this surplus to extra debt payoff or accelerate your savings goals!",
+          text: "You have ${_money(leftover)} left over each month after fixed expenses and savings. You can allocate this surplus to extra debt payoff or accelerate your savings goals!",
         ));
       }
     }

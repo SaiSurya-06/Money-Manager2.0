@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/services/blueprint_pdf_service.dart';
 import 'package:money_manager/pages/more/budget_blueprint_page.dart';
@@ -5,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Budgeting Blueprint checks on invented INR figures (major units).
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   String money(double v) => 'Rs ${v.toStringAsFixed(0)}';
 
   BlueprintFigures figures({required double fixed, required double goal}) => BlueprintFigures(
@@ -24,6 +27,11 @@ void main() {
     test('figures within the shares give no warning', () {
       expect(figures(fixed: 25000, goal: 10000).shareWarnings(money), isEmpty);
     });
+  });
+
+  test('BP-4 the PDF can format amounts in the app currency style', () async {
+    final bytes = await BlueprintPdfService.build(figures(fixed: 40000, goal: 15000), 'Rs', currencyCode: 'INR');
+    expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
   });
 
   test('BP-2 a category moved to Savings is found with its limit for this month only', () async {
