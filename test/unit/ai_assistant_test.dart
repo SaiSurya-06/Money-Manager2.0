@@ -278,7 +278,7 @@ void main() {
     });
 
     test("a question about the user's own investments is not general advice; choosing a fund is", () {
-      for (final q in ['which mutual fund should i buy', 'best sip to start']) {
+      for (final q in ['which mutual fund should i buy', 'best sip to start', 'which mutual fund is best', 'which sip is better']) {
         expect(AiAssistant.looksLikeGeneralAdvice(q), isTrue, reason: q);
       }
       for (final q in [
@@ -286,6 +286,8 @@ void main() {
         'how much did i invest in mutual funds this year',
         'show my mutual fund payments',
         'which sips are due this week',
+        'which stocks did i buy last month',
+        'which shares do i own',
       ]) {
         expect(AiAssistant.looksLikeGeneralAdvice(q), isFalse, reason: q);
       }
