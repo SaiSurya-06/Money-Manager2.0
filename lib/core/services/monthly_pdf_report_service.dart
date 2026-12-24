@@ -106,6 +106,7 @@ class BudgetReportFigures {
     required this.unbudgetedMinor,
     required this.excludedCount,
     required this.excludedMinor,
+    required this.comparedRows,
   });
 
   final Map<int, int> spentByCatMinor;
@@ -117,6 +118,17 @@ class BudgetReportFigures {
   final int unbudgetedMinor;
   final int excludedCount;
   final int excludedMinor;
+
+  /// The rows behind [comparedSpentMinor], each standing alone (a split part dated like its
+  /// parent), so the daily rollover charges the same spending against the same plan.
+  final List<Transaction> comparedRows;
+
+  bool get hasPlan => plannedMinor > 0;
+
+  /// What one day spent above what it still had. A deficit carried in from earlier days is
+  /// not that day's overspend.
+  static int ownOverspendMinor(DailyBudgetDay day) =>
+      day.actualSpentMinor - (day.availableMinor > 0 ? day.availableMinor : 0);
 
   static BudgetReportFigures compute({
     required List<Transaction> transactions,
@@ -156,6 +168,12 @@ class BudgetReportFigures {
       unbudgetedMinor: totalSpent - compared,
       excludedCount: excluded.length,
       excludedMinor: excluded.fold(0, (a, t) => a + t.amountMinorUnits),
+      comparedRows: [
+        for (final tx in eligible)
+          if (budgets.isEmpty || planned.containsKey(tx.categoryId))
+            tx.copyWith(parentId: null, type: 'expense', isBudgetIncluded: true,
+                date: (byId[tx.parentId] ?? tx).date),
+      ],
     );
   }
 }
@@ -798,7 +816,7 @@ class MonthlyPdfReportService {
       year: year,
       month: month,
       monthlyBudgetMinor: totalPlannedMinor,
-      transactions: transactions, // the calculator applies the shared ledger rules itself
+      transactions: figures.comparedRows, // the spending the summary compares, nothing else
     );
 
     int underDays = 0;
@@ -811,7 +829,7 @@ class MonthlyPdfReportService {
         underDays++;
       } else if (day.status == 'over') {
         overDays++;
-        final overAmt = day.actualSpentMinor - day.availableMinor;
+        final overAmt = BudgetReportFigures.ownOverspendMinor(day);
         if (overAmt > maxOverspendMinor) {
           maxOverspendMinor = overAmt;
           maxOverspendDate = day.date;
@@ -865,9 +883,12 @@ class MonthlyPdfReportService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
               children: [
                 _buildSummaryBlock('Total Planned Budget', CurrencyFormatter.format(totalPlanned, currency), PdfColors.grey900),
-                _buildSummaryBlock('Actual Spend', CurrencyFormatter.format(totalSpent, currency), variance >= 0 ? PdfColors.green800 : PdfColors.red800),
-                _buildSummaryBlock('Variance', CurrencyFormatter.format(variance, currency), variance >= 0 ? PdfColors.green800 : PdfColors.red800),
-                _buildSummaryBlock('Adherence Rate', '${adherenceRate.toStringAsFixed(1)}%', adherenceRate <= 100 ? PdfColors.green800 : PdfColors.red800),
+                _buildSummaryBlock('Actual Spend', CurrencyFormatter.format(totalSpent, currency),
+                    !figures.hasPlan ? PdfColors.grey900 : variance >= 0 ? PdfColors.green800 : PdfColors.red800),
+                if (figures.hasPlan) ...[
+                  _buildSummaryBlock('Variance', CurrencyFormatter.format(variance, currency), variance >= 0 ? PdfColors.green800 : PdfColors.red800),
+                  _buildSummaryBlock('Adherence Rate', '${adherenceRate.toStringAsFixed(1)}%', adherenceRate <= 100 ? PdfColors.green800 : PdfColors.red800),
+                ],
                 _buildSummaryBlock('Planned Income', CurrencyFormatter.format(plannedIncomeMinor / 100, currency), PdfColors.grey900),
               ],
             ),
@@ -931,15 +952,17 @@ class MonthlyPdfReportService {
                     pw.Text('Average Actual Spend: ${CurrencyFormatter.format(avgDailySpend, currency)}', style: const pw.TextStyle(fontSize: 10)),
                   ],
                 ),
-                pw.SizedBox(height: 6),
-                pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text('Days Under/At Budget: $underDays of ${dailySummary.totalDays} days', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
-                    pw.Text('Days Over Budget: $overDays days', style: pw.TextStyle(fontSize: 10, color: overDays > 0 ? PdfColors.red800 : PdfColors.grey700)),
-                  ],
-                ),
-                if (maxOverspendDate != null) ...[
+                if (figures.hasPlan) ...[
+                  pw.SizedBox(height: 6),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Days Under/At Budget: $underDays of ${dailySummary.totalDays} days', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
+                      pw.Text('Days Over Budget: $overDays days', style: pw.TextStyle(fontSize: 10, color: overDays > 0 ? PdfColors.red800 : PdfColors.grey700)),
+                    ],
+                  ),
+                ],
+                if (figures.hasPlan && maxOverspendDate != null) ...[
                   pw.SizedBox(height: 6),
                   pw.Text(
                     'Peak Single-Day Overspend: ${CurrencyFormatter.format(maxOverspendMinor / 100.0, currency)} on ${DateFormat('yyyy-MM-dd').format(maxOverspendDate)}',
@@ -954,18 +977,25 @@ class MonthlyPdfReportService {
           // Adherence Recommendations
           pw.Text('4. Budget Adherence Recommendations', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColors.red900)),
           pw.SizedBox(height: 6),
-          pw.Bullet(
-            text: variance == 0
-                ? 'You utilized your monthly budget exactly.'
-                : variance > 0
-                    ? 'Unused budget: ${CurrencyFormatter.format(variance, currency)}. This amount stays in the monthly report.'
-                    : 'Budget overspending: ${CurrencyFormatter.format(-variance, currency)}. The next month opens with its own plan.',
-            style: const pw.TextStyle(fontSize: 10),
-          ),
-          pw.Bullet(
-            text: 'Daily Rollover Discipline: Under-spending across $underDays days preserved positive rollover capacity, smoothing out high-spend peak days.',
-            style: const pw.TextStyle(fontSize: 10),
-          ),
+          if (!figures.hasPlan)
+            pw.Bullet(
+              text: 'No budget or spending plan was set for $monthName.',
+              style: const pw.TextStyle(fontSize: 10),
+            )
+          else ...[
+            pw.Bullet(
+              text: variance == 0
+                  ? 'You utilized your monthly budget exactly.'
+                  : variance > 0
+                      ? 'Unused budget: ${CurrencyFormatter.format(variance, currency)}. This amount stays in the monthly report.'
+                      : 'Budget overspending: ${CurrencyFormatter.format(-variance, currency)}. The next month opens with its own plan.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.Bullet(
+              text: 'Daily Rollover Discipline: Under-spending across $underDays days preserved positive rollover capacity, smoothing out high-spend peak days.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+          ],
           if (figures.unbudgetedMinor > 0)
             pw.Bullet(
               text: 'Spending in categories without a budget: ${CurrencyFormatter.format(figures.unbudgetedMinor / 100, currency)}. It is not part of the comparison above.',
