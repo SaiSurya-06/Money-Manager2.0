@@ -285,10 +285,28 @@ void main() {
           'You spent **₹46,149.00** in November 2026 and **₹18,000.00** in October 2026. Spending was up by **₹28,149.00**.');
       expect(card(whole)['comparisonPeriod'], 'October 2026');
 
-      // An entry dated later this month takes both spans to its day: 3,000.00 on the 22nd.
+      // An entry dated after today has not happened yet and a card bill is an internal move, so
+      // neither the 3,000.00 on the 22nd nor the 4,000.00 bill on the 28th moves the days compared.
+      final cardAccount = await account('UAT_Card', 'Credit Card', 0);
       await add('UAT_Food', 300000, 'expense', '2026-12-22');
-      expect((await onDay(DateTime(2026, 12, 6), 'Why did expenses increase?')).coaching.summary,
-          'You spent **₹21,000.00** in 1–22 December 2026 and **₹46,149.00** in 1–22 November 2026. Spending was down by **₹25,149.00**.');
+      await db.insert('transaction_log', {
+        'account_id': bank, 'category_id': other, 'title': 'UAT_Card bill', 'transfer_to_account_id': cardAccount,
+        'amount': 4000.0, 'amount_minor': 400000, 'type': 'expense', 'date': '2026-12-28',
+        'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+      });
+      final later = await onDay(DateTime(2026, 12, 6), 'Why did expenses increase?');
+      expect(later.coaching.summary,
+          'You spent **₹18,000.00** in 1–6 December 2026 and **₹18,000.00** in 1–6 November 2026. Spending was the same in both.');
+      // The chart saved with the answer is drawn from the same totals.
+      expect(later.metrics['totalExpense'], 18000.0);
+
+      // With the running month second, the month before it is cut to the same days.
+      final reverse = await onDay(DateTime(2026, 12, 6), 'compare November vs December');
+      expect(reverse.coaching.summary,
+          'You spent **₹18,000.00** in 1–6 November 2026 and **₹18,000.00** in 1–6 December 2026. Spending was the same in both.');
+      expect((card(reverse)['absoluteIncrease'], card(reverse)['period'], card(reverse)['comparisonPeriod']),
+          (0.0, '1–6 November 2026', '1–6 December 2026'));
+      expect(reverse.metrics['totalExpense'], 18000.0);
     });
 
     group('59 can I afford it', () {

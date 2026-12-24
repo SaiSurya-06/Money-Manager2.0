@@ -12,7 +12,7 @@ class InvestigationResult {
   final List<String> spendingCauses;
   final List<String> anomalies;
   final bool isAnomalyDetected;
-  /// The days compared when the month asked about is still running ("1–6 December 2026",
+  /// The days compared when either month is still running ("1–6 December 2026",
   /// "1–6 November 2026"); null when whole months are compared.
   final String? period;
   final String? comparisonPeriod;
@@ -71,38 +71,41 @@ class InvestigationEngine implements FinancialEngine {
       confidence: plan.confidence,
     );
 
+    var currentData = context.rawData;
     var compData = await DatabaseRetriever.retrieve(compPlan);
 
-    // A month still running is set against the same days of the other month: the 1st up to
-    // today, or up to a later-dated spending entry, so the days counted are the same on both sides.
+    // When either month is still running, both are compared over the days so far: the 1st up to
+    // today, or to the end of a shorter month. An entry dated after today has not happened yet.
     String? period;
     String? comparisonPeriod;
     final today = now();
-    if (plan.targetMonth == today.month && plan.targetYear == today.year) {
+    bool running(int? month, int? year) => month == today.month && year == today.year;
+    if (plan.targetMonth != null &&
+        (running(plan.targetMonth, plan.targetYear) || running(plan.comparisonMonth, plan.comparisonYear))) {
       int dayOf(Map<String, dynamic> r) => DateTime.tryParse('${r['date']}')?.day ?? 0;
-      final through = [
-        today.day,
-        for (final r in context.rawData.transactions)
-          if (r['type'] == 'expense') dayOf(r),
-      ].reduce(math.max);
-      compData = RetrievedData(
-        transactions: [for (final r in compData.transactions) if (dayOf(r) <= through) r],
-        budgets: const [],
-        goals: const [],
-        balances: const [],
-        netWorth: 0,
-      );
+      int lastDay(int month, int year) => math.min(today.day, DateTime(year, month + 1, 0).day);
+      RetrievedData upTo(RetrievedData d, int last) => RetrievedData(
+            transactions: [for (final r in d.transactions) if (dayOf(r) <= last) r],
+            budgets: const [],
+            goals: const [],
+            balances: const [],
+            netWorth: 0,
+          );
       String span(int month, int year, int last) =>
           '${last == 1 ? '1' : '1–$last'} ${RetrievedData.periodName(month, year)}';
-      final (month, year) = (plan.comparisonMonth!, plan.comparisonYear ?? today.year);
-      period = span(today.month, today.year, through);
-      comparisonPeriod = span(month, year, math.min(through, DateTime(year, month + 1, 0).day));
+      final (month, year) = (plan.targetMonth!, plan.targetYear ?? today.year);
+      final (otherMonth, otherYear) = (plan.comparisonMonth!, plan.comparisonYear ?? today.year);
+      final (last, otherLast) = (lastDay(month, year), lastDay(otherMonth, otherYear));
+      currentData = upTo(currentData, last);
+      compData = upTo(compData, otherLast);
+      period = span(month, year, last);
+      comparisonPeriod = span(otherMonth, otherYear, otherLast);
     }
 
     // Both months go through the same ledger rules as every other total.
     Future<Map<String, dynamic>> metricsFor(ExecutionPlan p, RetrievedData d) async =>
         (await MetricsEngine().execute(FinancialContext.initial(context.query, p, d))).metrics;
-    final current = await metricsFor(plan, context.rawData);
+    final current = await metricsFor(plan, currentData);
     final previous = await metricsFor(compPlan, compData);
 
     final currentMinor = ((current['totalExpense'] as num) * 100).round();
@@ -133,6 +136,10 @@ class InvestigationEngine implements FinancialEngine {
       comparisonPeriod: comparisonPeriod,
     );
 
-    return context.copyWith(investigation: result);
+    return context.copyWith(
+      investigation: result,
+      // A comparison over the days so far is worded and charted from their totals.
+      metrics: period != null && plan.responseType == 'comparison' ? {...context.metrics, ...current} : null,
+    );
   }
 }
