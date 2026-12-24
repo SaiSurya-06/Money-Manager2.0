@@ -29,7 +29,6 @@ Future<void> showQuickAddSheet(BuildContext context, {String text = ''}) => show
       builder: (_) => QuickAddSheet(text: text),
     );
 
-/// One question the sheet is waiting on, such as which category a record is.
 /// [targets] in the order Quick add offers them as where the money in [text] went: for a card bill
 /// ("paid 12000 credit card bill"), the credit cards among [accounts] first.
 List<({int id, String label, IconData? icon})> quickAddTargetOrder(
@@ -39,6 +38,7 @@ List<({int id, String label, IconData? icon})> quickAddTargetOrder(
   return [...targets.where((t) => cards.contains(t.id)), ...targets.where((t) => !cards.contains(t.id))];
 }
 
+/// One question the sheet is waiting on, such as which category a record is.
 class _Choice {
   final String question;
   final String? detail;
