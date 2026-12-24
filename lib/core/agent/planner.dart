@@ -188,6 +188,11 @@ class RulePlanner implements Planner {
   static bool _has(String clean, String words) =>
       RegExp('\\b(?:$words)\\b').hasMatch(clean);
 
+  /// "last month" as one side of a pair ("compare with last month", "this month vs last month"),
+  /// which a comparison sets against this month.
+  static final _lastMonthPaired = RegExp(r'\bthis month\b|\b(?:with|to|vs|versus|against|than|and)\s+last month\b|'
+      r'\blast month\s+(?:with|to|vs|versus|against|than|and)\b');
+
   @override
   Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
     final clean = query.toLowerCase();
@@ -212,7 +217,8 @@ class RulePlanner implements Planner {
     final lastMonth = DateTime(today.year, today.month - 1);
     if (named.isNotEmpty) {
       (targetMonth, targetYear) = resolve(named.first);
-    } else if (_has(clean, 'last month') && !isComparison) {
+    } else if (_has(clean, 'last month') && !(isComparison && _lastMonthPaired.hasMatch(clean))) {
+      // "Why did my expenses increase last month?" asks about last month, against the one before.
       targetMonth = lastMonth.month;
       targetYear = lastMonth.year;
     }

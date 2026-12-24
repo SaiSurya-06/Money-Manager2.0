@@ -836,6 +836,21 @@ void main() {
       expect(next(rule('2026-06-05', 'monthly', end: '2026-12-31')), isNull);
     });
 
+    test('OFF-10 "Why did my expenses increase last month?" compares last month with the one before', () async {
+      final why = await plan('Why did my expenses increase last month?');
+      expect((why.responseType, (why.targetMonth, why.targetYear, why.comparisonMonth, why.comparisonYear)),
+          ('comparison', (11, 2026, 10, 2026)));
+      // As one side of a pair, last month is still set against this month.
+      for (final q in [
+        'Compare with last month', 'compare this month vs last month', 'compare last month with this month',
+        'last month vs this month', 'did my spending go up compared to last month',
+      ]) {
+        final p = await plan(q);
+        expect((p.targetMonth, p.targetYear, p.comparisonMonth, p.comparisonYear), (12, 2026, 11, 2026), reason: q);
+      }
+      expect((await plan('food last month')).targetMonth, 11);
+    });
+
     test('MISS-03 a follow-up to a comparison compares too, never with "all recorded dates"', () async {
       for (final (first, next, months) in [
         ('Why did expenses increase?', 'and last month?', (11, 2026, 10, 2026)),
