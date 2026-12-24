@@ -122,6 +122,13 @@ void main() {
           status: 400);
       await expectLater(gemini.complete(system: 'S', user: 'U'),
           throwsA(isA<AiException>().having((e) => e.detail, 'detail', 'User location is not supported for the API use.')));
+
+      // A rejected field keeps its name.
+      final (claude, _) = fake(conn(AiProvider.claude, 'claude-opus-5-5'),
+          '{"type":"error","error":{"type":"invalid_request_error","message":"output_config.effort: Extra inputs are not permitted"}}',
+          status: 400);
+      await expectLater(claude.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>().having((e) => e.detail, 'detail', 'output_config.effort: Extra inputs are not permitted')));
     });
 
     test('a Claude account without credit is reported as such, after one request', () async {

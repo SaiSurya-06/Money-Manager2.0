@@ -170,8 +170,8 @@ class AiClient {
     }
   }
 
-  /// The reason in an error reply, in at most 150 characters. Long tokens (keys,
-  /// ids, links) are cut out, since some providers echo part of the key.
+  /// The reason in an error reply, in at most 150 characters. The key and long
+  /// tokens (masked keys, ids, links) are cut out, since some providers echo part of the key.
   String? _serviceSaid(List<int> bytes) {
     Object? body;
     try {
@@ -190,7 +190,8 @@ class AiClient {
     };
     if (said == null) return null;
     var text = connection.apiKey.isEmpty ? said : said.replaceAll(connection.apiKey, '…');
-    text = text.replaceAll(RegExp(r'\S{20,}'), '…').replaceAll(RegExp(r'\s+'), ' ').trim();
+    // 40 keeps field names such as "output_config.effort" readable.
+    text = text.replaceAll(RegExp(r'\S{40,}'), '…').replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isEmpty) return null;
     return text.length > 150 ? '${text.substring(0, 150)}…' : text;
   }

@@ -143,9 +143,9 @@ void main() {
       expect(AnswerConfidence.rate(fullMonths: 6, answer: '₹65,000 + ₹16,000 = ₹81,000', facts: facts).percent, 92);
     });
 
-    test("a figure not in the records lowers it, and the AI's own rating can only lower it", () {
+    test("a figure not in the records lowers it below High, and the AI's own rating can only lower it", () {
       final c = AnswerConfidence.rate(fullMonths: 6, answer: 'Aim for ₹1,23,457.', facts: facts);
-      expect((c.percent, c.reason.contains("AI's own estimate")), (80, true));
+      expect((c.percent, c.label, c.reason.contains("AI's own estimate")), (79, 'Medium', true));
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 50).label, 'Low');
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 99).percent, 92);
     });

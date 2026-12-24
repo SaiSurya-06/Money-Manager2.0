@@ -134,7 +134,8 @@ class AnswerConfidence {
     if (answer != null && facts != null) {
       final unchecked = _uncheckedFigures(answer, facts);
       if (unchecked > 0) {
-        percent -= 12 * unchecked;
+        // A figure not in the records is never rated High.
+        percent = (percent - 12 * unchecked).clamp(0, 79);
         reasons.add('$unchecked figure${unchecked == 1 ? ' is' : 's are'} the AI\'s own estimate');
       }
     }
