@@ -255,7 +255,8 @@ class RulePlanner implements Planner {
       responseType = 'goal_progress';
     } else if (_has(clean, 'big|biggest|large|largest|max|highest|most expensive')) {
       responseType = 'largest_transaction';
-    } else if (_has(clean, 'balance|balances|available cash|money left|wallet|bank|checkings?|savings account|how much do i have|how much money')) {
+    } else if (_has(clean, 'balance|balances|available cash|money left|wallet|bank|checkings?|savings account|how much do i have|how much money|'
+        'net worth|networth|owe|loans?|debts?|emis?')) {
       intent = 'balance';
       responseType = 'account_balance';
     } else if (_has(clean, 'recent|latest|last payments|history|transaction log|past transactions|last transaction')) {
@@ -263,7 +264,7 @@ class RulePlanner implements Planner {
     } else if (_has(clean, 'bill|bills|due|upcoming')) {
       responseType = 'bills_due';
       merchant = category = targetType = null;
-    } else if (_has(clean, 'salary|income|earned|received|got')) {
+    } else if (_has(clean, 'salary|income|earn|earning|earnings|earned|received|got')) {
       responseType = 'income_summary';
       merchant = category = targetType = null;
     } else if (_has(clean, 'subscription|subscriptions|netflix|spotify|recurring')) {

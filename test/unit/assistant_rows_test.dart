@@ -150,6 +150,27 @@ void main() {
       expect(card.data['totalBalance'], 52000.50);
     });
 
+    test('OFF-08 a loan question lists each open debt first, and a paid-off one is not owed', () async {
+      Future<void> debt(String name, int balanceMinor, int paymentMinor) => db.insert('debt_loan', {
+            'name': name, 'type': 'loan', 'balance': balanceMinor / 100, 'balance_minor': balanceMinor,
+            'original_amount': 300000.0, 'original_amount_minor': 30000000, 'interest_rate': 9.5,
+            'monthly_payment': paymentMinor / 100, 'monthly_payment_minor': paymentMinor,
+            'start_date': '2026-01-10', 'created_at': '2026-01-10',
+          });
+      await debt('UAT_Car loan', 24000000, 500000);
+      await debt('UAT_Old loan', 0, 300000);
+
+      final c = await ask('How much do I owe on my loans?');
+      expect(c.plan.responseType, 'account_balance');
+      // 50,000.00 in the bank less the 2,40,000.00 loan, which no account holds.
+      expect(c.coaching.summary, startsWith(
+          'Your open debts and loans:\n• UAT_Car loan: ₹2,40,000.00 owed, paying ₹5,000.00 a month\n\n'
+          'Your net worth is **-₹1,90,000.00**.'));
+      expect(c.coaching.summary, isNot(contains('UAT_Old loan')));
+      expect((await ask('What is my net worth?')).coaching.summary, startsWith('Your net worth is **-₹1,90,000.00**.'));
+      expect((await ask('Account balances')).coaching.summary, isNot(contains('UAT_Car loan')));
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);
@@ -462,6 +483,14 @@ void main() {
       }
       expect((await plan('what is my average monthly income')).responseType, 'income_summary');
       expect((await plan('average food spending')).responseType, 'category_spending');
+    });
+
+    test('OFF-08 net worth, loan and "earn" wording reach their answers', () async {
+      for (final q in ['What is my net worth?', 'How much do I owe on my loans?', 'my emi', 'how much is my home loan emi']) {
+        expect((await plan(q)).responseType, 'account_balance', reason: q);
+      }
+      final earned = await plan('How much did I earn in November?');
+      expect((earned.responseType, earned.targetMonth, earned.targetYear), ('income_summary', 11, 2026));
     });
   });
 

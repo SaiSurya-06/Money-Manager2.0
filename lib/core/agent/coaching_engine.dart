@@ -161,8 +161,17 @@ class CoachingEngine implements FinancialEngine {
         final lines = data.balances
             .map((b) => '• ${b['name'] ?? 'Account'}: ${money(b['balance'] as num? ?? 0)}')
             .join('\n');
+        final worth =
+            'Your net worth is **${money(data.netWorth)}**. It counts your account balances and the money saved in your goals, less any loans not linked to an account.\n\nYour recorded account balances:\n$lines';
+        // A question about loans is answered with them first; a balance question is unchanged.
+        final loans = !RegExp(r'\b(owe|loans?|debts?|emis?)\b').hasMatch(context.query.toLowerCase())
+            ? null
+            : data.debts.isEmpty
+                ? 'No open debt or loan is recorded in the Debt Tracker.'
+                : 'Your open debts and loans:\n${data.debts.map((d) => '• ${d['name']}: ${money(d['balance'] as num)} owed'
+                    '${(d['monthly_payment'] as num) > 0 ? ', paying ${money(d['monthly_payment'] as num)} a month' : ''}').join('\n')}';
         return say(
-          'Your net worth is **${money(data.netWorth)}**. It counts your account balances and the money saved in your goals, less any loans not linked to an account.\n\nYour recorded account balances:\n$lines',
+          loans == null ? worth : '$loans\n\n$worth',
           followUps: ['Show bills due', 'Recent transactions'],
         );
 

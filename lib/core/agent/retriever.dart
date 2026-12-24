@@ -21,6 +21,8 @@ class RetrievedData {
   final List<int> fullMonthSpendMinor;
   /// FinanceFactsLoader figures, read only for an income-needed answer.
   final Map<String, Object?> facts;
+  /// Debts and loans still owed (name, balance, monthly payment), read with the balances.
+  final List<Map<String, dynamic>> debts;
   final int? activeMonth;
   final int? activeYear;
 
@@ -33,6 +35,7 @@ class RetrievedData {
     this.recurring = const [],
     this.fullMonthSpendMinor = const [],
     this.facts = const {},
+    this.debts = const [],
     this.activeMonth,
     this.activeYear,
   });
@@ -70,6 +73,7 @@ class DatabaseRetriever {
     List<Map<String, dynamic>> balances = [];
     List<Map<String, dynamic>> recurring = [];
     List<int> fullMonths = [];
+    List<Map<String, dynamic>> debts = [];
     double netWorth = 0.0;
 
     // An empty month stays empty. It is never replaced by another month.
@@ -199,6 +203,11 @@ class DatabaseRetriever {
           ..sort((x, y) => y.balanceMinorUnits.compareTo(x.balanceMinorUnits)))
           {'name': a.name, 'type': a.type, 'balance': a.balance}
       ];
+      // A paid-off debt is not owed.
+      debts = [
+        for (final d in worth.debts)
+          if (d.balanceMinorUnits > 0) {'name': d.name, 'balance': d.balance, 'monthly_payment': d.monthlyPayment}
+      ];
     }
 
     if (req.contains('subscription')) {
@@ -232,6 +241,7 @@ class DatabaseRetriever {
       recurring: recurring,
       fullMonthSpendMinor: fullMonths,
       facts: plan.responseType == 'income_needed' ? await FinanceFactsLoader.load(db) : const {},
+      debts: debts,
       activeMonth: targetMonth,
       activeYear: targetYear,
     );
