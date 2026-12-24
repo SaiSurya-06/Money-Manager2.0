@@ -95,11 +95,18 @@ class RulePlanner implements Planner {
           if (!_isModalMay(clean, m)) m
       ];
 
+  /// A year named on its own: "this year", "last year", "in 2025".
+  static final _yearWord = RegExp(r'\b(this|last) year\b|\b(?:in|for|during)\s+(20\d{2})\b');
+
+  /// Answers about one month, or about no period, which a named year or day does not change.
+  static const monthAnswers = {'budget_status', 'goal_progress', 'comparison', 'affordability', 'income_needed'};
+
   /// Whether the question itself names a period.
   static bool namesPeriod(String query) {
     final clean = query.toLowerCase();
     return _monthMatches(clean).isNotEmpty ||
-        RegExp(r'\b(this|last) month\b').hasMatch(clean);
+        RegExp(r'\b(this|last) month\b').hasMatch(clean) ||
+        _yearWord.hasMatch(clean);
   }
 
   /// Whether the question names a month ("November"), as opposed to "last month".
@@ -278,6 +285,12 @@ class RulePlanner implements Planner {
       responseType = 'category_spending';
     }
 
+    // With no month named, a year named on its own is the period.
+    final year = named.isEmpty && !_has(clean, 'this month|last month') && intent != 'forecast' &&
+            !monthAnswers.contains(responseType)
+        ? _yearWord.firstMatch(clean)
+        : null;
+
     return ExecutionPlan(
       intent: intent,
       responseType: responseType,
@@ -285,8 +298,12 @@ class RulePlanner implements Planner {
       category: category,
       minAmount: minAmount,
       maxAmount: maxAmount,
-      targetMonth: targetMonth,
-      targetYear: targetYear,
+      targetMonth: year == null ? targetMonth : null,
+      targetYear: year == null
+          ? targetYear
+          : year[2] != null
+              ? int.parse(year[2]!)
+              : today.year - (year[1] == 'last' ? 1 : 0),
       comparisonMonth: comparisonMonth,
       comparisonYear: comparisonYear,
       paymentMethod: paymentMethod,

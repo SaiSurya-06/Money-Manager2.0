@@ -170,11 +170,15 @@ class ConversationMemory {
         !RulePlanner.namesMonth(query) &&
         last.targetMonth != null &&
         last.targetYear != null;
-    final keepPeriod = comparesLast || !RulePlanner.namesPeriod(query);
+    final responseType = newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType;
+    // A follow-up year ("and in 2025?") does not replace the month of an answer about one month.
+    final keepPeriod = comparesLast ||
+        !RulePlanner.namesPeriod(query) ||
+        (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType));
     final before = comparesLast ? DateTime(last.targetYear!, last.targetMonth! - 1) : null;
     final merged = ExecutionPlan(
       intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
-      responseType: newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType,
+      responseType: responseType,
       merchant: newEntity ? newPlan.merchant : last.merchant,
       category: newEntity ? newPlan.category : last.category,
       minAmount: newPlan.minAmount ?? last.minAmount,

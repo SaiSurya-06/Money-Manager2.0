@@ -171,6 +171,24 @@ void main() {
       expect((await ask('Account balances')).coaching.summary, isNot(contains('UAT_Car loan')));
     });
 
+    test('OFF-04 a year question adds up the whole year and reads no monthly budgets', () async {
+      await add('UAT_Rent', 1800000, 'expense', '2026-11-05');
+      await add('UAT_Food', 250050, 'expense', '2026-12-03');
+      await add('UAT_Old', 99900, 'expense', '2025-12-20');
+      // Overspent in December, so a December budget read would add a warning.
+      await db.insert('budget', {'category_id': other, 'month': '2026-12', 'limit_amount': 1000.0, 'limit_amount_minor': 100000});
+
+      final c = await ask('How much did I spend this year?');
+      expect((c.plan.targetMonth, c.plan.targetYear), (null, 2026));
+      expect(c.rawData.budgets, isEmpty);
+      // 18,000.00 + 2,500.50; the 2025 entry belongs to another year.
+      expect(c.coaching.summary, 'For 2026, the matching transactions add up to **₹20,500.50** spent.');
+      expect(c.coaching.warnings, isEmpty);
+      expect((await ask('How much did I spend in 2025?')).coaching.summary,
+          'For 2025, the matching transactions add up to **₹999.00** spent.');
+      expect((await ask('How much did I spend this month?')).rawData.budgets, hasLength(1));
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);
@@ -491,6 +509,32 @@ void main() {
       }
       final earned = await plan('How much did I earn in November?');
       expect((earned.responseType, earned.targetMonth, earned.targetYear), ('income_summary', 11, 2026));
+    });
+
+    test('OFF-04 a year named on its own is the period, and answers about one month keep their month', () async {
+      for (final (q, year) in [
+        ('How much did I spend in 2025?', 2025),
+        ('What did I spend last year?', 2025),
+        ('Total spending this year', 2026),
+      ]) {
+        final p = await plan(q);
+        expect((p.targetMonth, p.targetYear), (null, year), reason: q);
+      }
+      // A model number or an amount is not a year.
+      for (final q in ['Budget status this year', 'How are my savings goals this year?', 'Can I afford a phone in 2026?', 'payments of 2000']) {
+        final p = await plan(q);
+        expect((p.targetMonth, p.targetYear), (12, 2026), reason: q);
+      }
+
+      final memory = ConversationMemory();
+      Future<ExecutionPlan> say(String q) async =>
+          memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+      await say('Food spending in November');
+      final food = await say('and in 2025?');
+      expect((food.category, food.targetMonth, food.targetYear), ('Food', null, 2025));
+      await say('Budget status for November');
+      final budget = await say('and in 2025?');
+      expect((budget.responseType, budget.targetMonth, budget.targetYear), ('budget_status', 11, 2026));
     });
   });
 

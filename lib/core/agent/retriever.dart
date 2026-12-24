@@ -171,9 +171,9 @@ class DatabaseRetriever {
       txs = filtered;
     }
 
-    // 2. Budget Tool Fetch
-    if (req.contains('budget') || plan.intent == 'budget') {
-      final monthStr = "$targetYear-${(targetMonth ?? DateTime.now().month).toString().padLeft(2, '0')}";
+    // 2. Budget Tool Fetch. Budgets are monthly, so a period with no month (a year) reads none.
+    if ((req.contains('budget') || plan.intent == 'budget') && targetMonth != null) {
+      final monthStr = "$targetYear-${targetMonth.toString().padLeft(2, '0')}";
       budgets = await db.rawQuery('''
         SELECT b.limit_amount, c.name, b.category_id,
           COALESCE((SELECT SUM(r.amount_minor) / 100.0 FROM ${LedgerRules.categoryRows} r
