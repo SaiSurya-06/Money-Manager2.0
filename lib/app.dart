@@ -25,6 +25,7 @@ import 'pages/budgets/budgets_page.dart';
 import 'pages/more/more_page.dart';
 import 'pages/more/user_guide_page.dart';
 import 'pages/more/chatbot_page.dart';
+import 'pages/more/ai_connection_page.dart';
 import 'pages/more/monthly_reports_page.dart';
 import 'pages/settings/settings_page.dart';
 import 'pages/analytics/trend_analytics_page.dart';
@@ -142,6 +143,11 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
           path: '/chatbot',
           parentNavigatorKey: _rootNavigatorKey,
           builder: (context, state) => const ChatbotPage(),
+        ),
+        GoRoute(
+          path: '/ai-connection',
+          parentNavigatorKey: _rootNavigatorKey,
+          builder: (context, state) => const AiConnectionPage(),
         ),
         GoRoute(
           path: '/budget-blueprint',

@@ -1,0 +1,244 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/ai/ai_client.dart';
+import '../../core/ai/ai_connection.dart';
+
+/// Connect the assistant to the user's own AI account: paste a key, tap Connect.
+class AiConnectionPage extends ConsumerStatefulWidget {
+  const AiConnectionPage({super.key});
+
+  @override
+  ConsumerState<AiConnectionPage> createState() => _AiConnectionPageState();
+}
+
+class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
+  final _key = TextEditingController();
+  final _baseUrl = TextEditingController();
+  AiProvider _provider = AiProvider.gemini;
+  bool _detected = false;
+  bool _busy = false;
+  bool _hidden = true;
+  String? _error;
+  List<String> _models = const [];
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _baseUrl.dispose();
+    super.dispose();
+  }
+
+  void _onKeyChanged(String value) {
+    final found = AiProvider.detect(value);
+    setState(() {
+      _error = null;
+      _detected = found != null;
+      if (found != null) _provider = found;
+    });
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) return;
+    _key.text = text;
+    _onKeyChanged(text);
+  }
+
+  Future<void> _connect() async {
+    final key = _key.text.trim();
+    final base = _provider == AiProvider.custom ? _baseUrl.text.trim() : _provider.baseUrl;
+    if (key.isEmpty) return setState(() => _error = 'Paste your API key first.');
+    if (!isAllowedAiBaseUrl(base)) {
+      return setState(() => _error = 'Enter the service address, starting with https://');
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final probe = AiConnection(providerId: _provider.id, apiKey: key, model: '', baseUrl: base);
+      final models = await AiClient(probe).listModels();
+      final model = AiClient.pickDefaultModel(_provider, models);
+      if (model == null) throw const AiException('No text models are available with this key.');
+      final connection = probe.withModel(model);
+      // One tiny request proves the key and the model work before anything is saved.
+      await AiClient(connection).complete(system: 'Reply with the word OK.', user: 'OK?');
+      await ref.read(aiConnectionProvider.notifier).save(connection);
+      if (!mounted) return;
+      setState(() => _models = models);
+      _key.clear();
+    } on AiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not connect. Check the key and your internet connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _loadModels(AiConnection connection) async {
+    setState(() => _busy = true);
+    try {
+      final models = await AiClient(connection).listModels();
+      if (mounted) setState(() => _models = models);
+    } on AiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final connection = ref.watch(aiConnectionProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Connect your AI')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const _PrivacyNote(),
+            const SizedBox(height: 20),
+            if (connection == null) ..._setup(context) else ..._connected(context, connection),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _setup(BuildContext context) => [
+        TextField(
+          controller: _key,
+          obscureText: _hidden,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: _onKeyChanged,
+          decoration: InputDecoration(
+            labelText: 'Your API key',
+            hintText: 'Paste it here',
+            border: const OutlineInputBorder(),
+            suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: _hidden ? 'Show key' : 'Hide key',
+                icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
+                onPressed: () => setState(() => _hidden = !_hidden),
+              ),
+              IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: _paste),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<AiProvider>(
+          value: _provider,
+          decoration: InputDecoration(
+            labelText: _detected ? 'Service (found from your key)' : 'Service',
+            border: const OutlineInputBorder(),
+          ),
+          items: [for (final p in AiProvider.all) DropdownMenuItem(value: p, child: Text(p.label))],
+          onChanged: _busy ? null : (p) => setState(() => _provider = p ?? _provider),
+        ),
+        if (_provider == AiProvider.custom) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _baseUrl,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Service address',
+              hintText: 'https://example.com/v1',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: _busy ? null : _connect,
+          icon: _busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.link),
+          label: Text(_busy ? 'Connecting…' : 'Connect'),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Without a key the assistant still works on this phone, with simpler question reading.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ];
+
+  List<Widget> _connected(BuildContext context, AiConnection connection) {
+    final models = _models.contains(connection.model) ? _models : [connection.model, ..._models];
+    return [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.check_circle, color: Colors.green),
+        title: Text('Connected to ${connection.provider.label}'),
+        subtitle: const Text('Ask questions or type records in the assistant.'),
+      ),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: connection.model,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
+        items: [for (final m in models) DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis))],
+        onTap: _models.isEmpty && !_busy ? () => _loadModels(connection) : null,
+        onChanged: _busy
+            ? null
+            : (m) {
+                if (m != null) ref.read(aiConnectionProvider.notifier).save(connection.withModel(m));
+              },
+      ),
+      const SizedBox(height: 20),
+      OutlinedButton.icon(
+        onPressed: _busy
+            ? null
+            : () async {
+                await ref.read(aiConnectionProvider.notifier).disconnect();
+                if (mounted) setState(() => _models = const []);
+              },
+        icon: const Icon(Icons.link_off),
+        label: const Text('Disconnect and delete the key'),
+      ),
+    ];
+  }
+}
+
+class _PrivacyNote extends StatelessWidget {
+  const _PrivacyNote();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.shield_outlined),
+            const SizedBox(width: 8),
+            Text('Your data stays on this phone', style: Theme.of(context).textTheme.titleMedium),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+            'The AI only reads the message you type, to understand what you mean. '
+            'Your balances, transactions, accounts and categories are never sent. '
+            'Every number in an answer is worked out on this phone.',
+            style: style,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Your key is kept in this phone\'s secure storage. It is not in backups and is deleted with "Erase all data". '
+            'Your AI provider\'s own terms apply to the messages you send.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ]),
+      ),
+    );
+  }
+}

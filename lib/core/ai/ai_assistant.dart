@@ -1,0 +1,195 @@
+import '../agent/execution_plan.dart';
+import '../agent/planner.dart';
+import 'ai_client.dart';
+
+/// What the user's message asks for.
+sealed class AssistantIntent {
+  const AssistantIntent();
+}
+
+/// A question. [notice] is shown before the answer, for example when the AI
+/// could not be reached and the offline reader answered instead.
+class QuestionIntent extends AssistantIntent {
+  final ExecutionPlan plan;
+  final String? notice;
+  const QuestionIntent(this.plan, {this.notice});
+}
+
+/// A record to save, read by the AI. Account words are matched to the user's
+/// accounts on the phone; the category is chosen on the phone.
+class AiEntryIntent extends AssistantIntent {
+  final String type;
+  final double amount;
+  final String title;
+  final DateTime? date;
+  final String? fromAccount;
+  final String? toAccount;
+  const AiEntryIntent(
+      {required this.type, required this.amount, required this.title, this.date, this.fromAccount, this.toAccount});
+}
+
+/// Asks the user's own model what a message means. The request holds a fixed
+/// instruction, today's date and the message as typed: never balances,
+/// transactions, account or category names. Every figure in an answer is
+/// worked out on the phone from the ledger.
+class AiAssistant {
+  final AiClient client;
+  final DateTime Function() now;
+
+  AiAssistant(this.client, {DateTime Function()? now}) : now = now ?? DateTime.now;
+
+  static const answerTypes = {
+    'account_balance', 'recent_transactions', 'largest_transaction', 'category_spending',
+    'merchant_search', 'comparison', 'budget_status', 'goal_progress', 'savings_rate',
+    'income_summary', 'bills_due', 'subscription_summary', 'affordability', 'financial_review',
+  };
+
+  static const instruction = '''
+You read one message typed into a personal finance app and turn it into JSON. You never see the user's records; the app does every calculation itself. Reply with a single JSON object and nothing else.
+
+If the message records money spent, received or moved (for example "spent 100 on pani puri", "got salary 50000", "moved 2000 from HDFC to cash"), reply:
+{"kind":"entry","type":"expense|income|transfer","amount":<number as typed>,"title":"<what it was for, a few words>","date":"YYYY-MM-DD or null","from":"<account words from the message or null>","to":"<account words from the message or null>"}
+
+Otherwise it is a question about the user's money. Reply:
+{"kind":"question","answer":"<one of: account_balance, recent_transactions, largest_transaction, category_spending, merchant_search, comparison, budget_status, goal_progress, savings_rate, income_summary, bills_due, subscription_summary, affordability, financial_review>","merchant":"<shop or service named, or null>","category":"<spending kind named such as food, travel, rent, or null>","type":"expense|income|null","min":<number or null>,"max":<number or null>,"period":{"kind":"month|year|all|other","month":<1-12 or null>,"year":<number or null>},"compare":{"month":<1-12>,"year":<number>} or null,"weekend":<true|false>}
+
+Rules:
+- "comparison" is for comparing two months or asking why spending went up or down.
+- "affordability" is for "can I afford" or "should I buy".
+- period.kind is "other" when the message asks about a week, a day or a range of dates.
+- When no period is named, use the current month. Work out "last month" from today's date.
+- Amounts are rupees unless another currency is written. "2k" is 2000, "1 lakh" is 100000.''';
+
+  Future<AssistantIntent> understand(String message, {ConversationMemory? memory}) async {
+    final today = now();
+    final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
+    final reply = await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message');
+    final json = AiClient.jsonObject(reply);
+    if (json == null) throw const AiException('The AI reply could not be read.');
+    return json['kind'] == 'entry' ? _entry(json, message, today) : await _question(json, message, today);
+  }
+
+  static String _two(int v) => v.toString().padLeft(2, '0');
+
+  /// The model's amount is used only when the same amount is written in the message.
+  AiEntryIntent _entry(Map<String, dynamic> json, String message, DateTime today) {
+    final type = json['type'];
+    if (type is! String || !const {'expense', 'income', 'transfer'}.contains(type)) {
+      throw const AiException('The AI could not tell what kind of record this is.');
+    }
+    final amount = (json['amount'] as num?)?.toDouble();
+    final typed = AssistantAmounts.all(message).map((a) => (a.value * 100).round()).toSet();
+    if (amount == null || amount <= 0 || !typed.contains((amount * 100).round())) {
+      throw const AiException('The amount could not be read from your message.');
+    }
+    var title = (json['title'] as String? ?? '').trim();
+    if (title.length > 60) title = title.substring(0, 60).trim();
+    DateTime? date = DateTime.tryParse(json['date']?.toString() ?? '');
+    if (date != null && (date.isAfter(today.add(const Duration(days: 1))) ||
+        date.isBefore(DateTime(today.year - 1, today.month, today.day)))) {
+      date = null;
+    }
+    String? words(Object? v) => v is String && v.trim().isNotEmpty && v.length <= 40 ? v.trim() : null;
+    return AiEntryIntent(
+      type: type,
+      amount: amount,
+      title: title.isEmpty ? '${type[0].toUpperCase()}${type.substring(1)}' : title,
+      date: date == null ? null : DateTime(date.year, date.month, date.day),
+      fromAccount: words(json['from']),
+      toAccount: words(json['to']),
+    );
+  }
+
+  Future<QuestionIntent> _question(Map<String, dynamic> json, String message, DateTime today) async {
+    final answer = json['answer'];
+    if (answer is! String || !answerTypes.contains(answer)) {
+      throw const AiException('The AI picked an answer the app does not have.');
+    }
+    String? text(Object? v) =>
+        v is String && v.trim().isNotEmpty && v.toLowerCase() != 'null' && v.length <= 40 ? v.trim() : null;
+    double? positive(Object? v) => v is num && v > 0 ? v.toDouble() : null;
+    int? month(Object? v) => v is num && v >= 1 && v <= 12 ? v.toInt() : null;
+    int? year(Object? v) => v is num && v >= 2000 && v <= today.year + 1 ? v.toInt() : null;
+
+    var merchant = text(json['merchant']);
+    var category = text(json['category']);
+    var type = const {'expense', 'income'}.contains(json['type']) ? json['type'] as String : null;
+    var min = positive(json['min']);
+    var max = positive(json['max']);
+
+    // The same category words the offline reader knows ("coffee" is Food).
+    if (category != null) {
+      category = (await RulePlanner(now: now).plan(category, ConversationMemory())).category ?? category;
+    }
+
+    final period = json['period'] is Map ? json['period'] as Map : const <String, Object?>{};
+    final needsMonth = const {'budget_status', 'goal_progress', 'comparison'}.contains(answer);
+    var kind = period['kind'];
+    String? notice;
+    int? targetMonth = today.month;
+    int? targetYear = today.year;
+    if (kind == 'month' && month(period['month']) != null) {
+      targetMonth = month(period['month']);
+      targetYear = year(period['year']) ?? today.year;
+    } else if (kind == 'year' && !needsMonth && year(period['year']) != null) {
+      targetMonth = null;
+      targetYear = year(period['year']);
+    } else if (kind == 'all' && !needsMonth) {
+      targetMonth = null;
+      targetYear = null;
+    } else if (kind == 'other') {
+      notice = 'I can answer for a month or a year, not for a week or a range of days, so this is for the current month.';
+    }
+
+    int? compareMonth;
+    int? compareYear;
+    if (answer == 'comparison') {
+      final compare = json['compare'] is Map ? json['compare'] as Map : const <String, Object?>{};
+      final before = DateTime(targetYear!, targetMonth! - 1);
+      compareMonth = month(compare['month']) ?? before.month;
+      compareYear = year(compare['year']) ?? before.year;
+    }
+
+    // Same filter clearing as the offline reader: these answers are about all of the user's money.
+    if (const {'affordability', 'bills_due', 'income_summary', 'subscription_summary'}.contains(answer)) {
+      merchant = category = type = null;
+      if (answer == 'affordability') min = max = null;
+    }
+
+    final intent = switch (answer) {
+      'comparison' => 'compare',
+      'budget_status' || 'goal_progress' => 'budget',
+      'affordability' => 'decision',
+      'account_balance' => 'balance',
+      'merchant_search' => 'merchant_search',
+      'category_spending' => 'category_spending',
+      _ => 'search',
+    };
+
+    return QuestionIntent(
+      ExecutionPlan(
+        intent: intent,
+        responseType: answer,
+        merchant: merchant,
+        category: category,
+        minAmount: min,
+        maxAmount: max,
+        targetMonth: targetMonth,
+        targetYear: targetYear,
+        comparisonMonth: compareMonth,
+        comparisonYear: compareYear,
+        timeFilter: json['weekend'] == true ? 'weekend' : null,
+        targetType: type,
+        requiredTools: answer == 'account_balance'
+            ? ['account']
+            : ['transaction', 'budget', 'goal', 'account', 'subscription'],
+        requiredStrategies: ['comparison', 'anomaly'],
+        needsForecast: true,
+        needsDecision: intent == 'decision',
+        needsCoaching: true,
+        confidence: 1.0,
+      ),
+      notice: notice,
+    );
+  }
+}

@@ -40,6 +40,13 @@ class AssistantAmounts {
       RegExp(r'^(19|20)\d{2}$').hasMatch(m.group(2)!) &&
       _yearCue.hasMatch(text.substring(0, m.start));
 
+  /// Every amount in [text] that is not a year, with where it was found.
+  static List<({double value, int start, int end})> all(String text) => [
+        for (final m in _amount.allMatches(text))
+          if (!_isYear(text, m) && _value(m) != null)
+            (value: _value(m)!, start: m.start, end: m.end)
+      ];
+
   /// The price in a question: the first amount marked as money, otherwise the
   /// largest number, so "iPhone 15 for 80,000" is 80,000.
   static double? price(String text) {

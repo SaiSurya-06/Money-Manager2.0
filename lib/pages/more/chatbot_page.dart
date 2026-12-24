@@ -27,6 +27,20 @@ import '../../widgets/common/premium_background.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/utils/app_logger.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import '../../core/ai/ai_assistant.dart';
+import '../../core/ai/ai_client.dart';
+import '../../core/ai/ai_connection.dart';
+import '../../core/ai/entry_parser.dart';
+import '../../core/utils/ai_categorization_helper.dart';
+import '../../core/utils/category_icon_helper.dart';
+import '../../models/account.dart';
+import '../../models/category.dart';
+import '../../models/transaction.dart';
+import '../../providers/accounts_provider.dart';
+import '../../providers/categories_provider.dart';
+import '../../providers/transactions_provider.dart';
 
 /// A chart from the values saved with the answer, so it matches what was shown then.
 Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
@@ -427,7 +441,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       await _saveMessageToDb(text, true, null);
 
-      final parsedPlan = await RulePlanner().plan(text, _conversationMemory);
+      final parsedPlan = await _understand(text);
+      if (parsedPlan == null || !mounted) return;
       final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
 
       // 2. safe SQL tool registry data fetch
@@ -531,6 +546,271 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
   }
 
+  /// Saves a typed record, or works out what a question asks. Returns null
+  /// when the message was a record (saved, or explained why not), so there is
+  /// no question to answer.
+  Future<ExecutionPlan?> _understand(String text) async {
+    final accounts = ref.read(accountsProvider).orderedActiveAccounts;
+    final local = EntryParser.parse(text, accounts);
+    if (local != null) {
+      await _recordEntry(local);
+      return null;
+    }
+    final connection = ref.read(aiConnectionProvider);
+    if (connection != null) {
+      try {
+        final intent = await AiAssistant(AiClient(connection)).understand(text);
+        switch (intent) {
+          case AiEntryIntent():
+            await _recordEntry(_entryFromAi(intent, accounts));
+            return null;
+          case QuestionIntent():
+            if (intent.notice != null) await _addBotText(intent.notice!);
+            return intent.plan;
+        }
+      } on AiException catch (e) {
+        await _addBotText('${e.message} I answered on this phone instead.');
+      } catch (e) {
+        AppLogger.w('AI assistant reply could not be used', error: e, tag: 'ChatbotPage');
+        await _addBotText('The AI could not read this message, so I answered on this phone instead.');
+      }
+    }
+    if (EntryParser.looksLikeEntry(text)) {
+      await _addBotText('I could not read that record exactly, so nothing was saved. '
+          'Try "spent 100 on lunch", "got 50000 salary" or "moved 2000 from HDFC to Cash".');
+      return null;
+    }
+    return RulePlanner().plan(text, _conversationMemory);
+  }
+
+  /// An assistant line that is kept in the history. [actions] are shown only now.
+  Future<void> _addBotText(String text, {Widget? actions}) async {
+    await _saveMessageToDb(text, false, null);
+    if (!mounted) return;
+    setState(() => _messages.add(
+        ChatMessage(text: text, isMe: false, timestamp: DateTime.now(), chartWidget: actions)));
+    _scrollToBottom();
+  }
+
+  ParsedEntry _entryFromAi(AiEntryIntent e, List<Account> accounts) {
+    final from = EntryParser.matchAccount(e.fromAccount, accounts);
+    final to = EntryParser.matchAccount(e.toAccount, accounts);
+    final now = DateTime.now();
+    return ParsedEntry(
+      type: e.type,
+      amount: e.amount,
+      title: e.title,
+      date: e.date ?? DateTime(now.year, now.month, now.day),
+      accountId: e.type == 'income' ? (to ?? from) : from,
+      toAccountId: e.type == 'transfer' ? to : null,
+    );
+  }
+
+  /// The account used most recently for [type], else the first account.
+  int? _usualAccount(String type, List<Account> accounts) {
+    final ids = {for (final a in accounts) a.id};
+    Transaction? latest;
+    for (final t in ref.read(transactionsProvider).transactions) {
+      if (t.type != type || t.parentId != null || !ids.contains(t.accountId)) continue;
+      if (latest == null || t.date.isAfter(latest.date)) latest = t;
+    }
+    return latest?.accountId ?? accounts.first.id;
+  }
+
+  List<Category> _categoriesFor(String type) => ref
+      .read(categoriesProvider)
+      .selectableCategories
+      .where((c) => type == 'income'
+          ? const {'income', 'both', 'person'}.contains(c.type)
+          : const {'expense', 'both', 'person'}.contains(c.type))
+      .toList();
+
+  Transaction? _findTransaction(int id) {
+    for (final t in ref.read(transactionsProvider).transactions) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Saves [entry] through the same path as the Add Transaction form, so
+  /// balances, budgets, alerts and the duplicate check all apply.
+  Future<void> _recordEntry(ParsedEntry entry) async {
+    final accounts = ref.read(accountsProvider).orderedActiveAccounts;
+    if (accounts.isEmpty) return _addBotText('Add an account first, then I can record this.');
+    final accountId = entry.accountId ?? _usualAccount(entry.type, accounts);
+    var toAccountId = entry.toAccountId;
+    if (entry.type == 'transfer' && (toAccountId == null || toAccountId == accountId)) {
+      toAccountId = await _pickAccount(
+          'Which account did ${CoachingEngine.money(entry.amount)} go to?',
+          accounts.where((a) => a.id != accountId).toList());
+      if (toAccountId == null) return _addBotText('Not saved. Nothing was added.');
+    }
+
+    int? categoryId;
+    if (entry.type == 'transfer') {
+      // Any id: a transfer is always filed under the protected Transfer category when saved.
+      categoryId = ref.read(categoriesProvider).categories.where((c) => c.id != null).firstOrNull?.id;
+    } else {
+      final options = _categoriesFor(entry.type);
+      if (options.isEmpty) return _addBotText('Add a category first, then I can record this.');
+      final guess = AiCategorizationHelper.guess(
+          entry.title, entry.type, ref.read(transactionsProvider).transactions, options);
+      categoryId = guess.categoryId ??
+          await _pickCategory(entry.title, entry.amount, guess.candidates, options);
+    }
+    if (categoryId == null || accountId == null) return _addBotText('Not saved. Nothing was added.');
+
+    final id = await ref.read(transactionsProvider.notifier).addTransactionAndReturnId(
+          accountId: accountId,
+          categoryId: categoryId,
+          title: entry.title,
+          amount: entry.amount,
+          type: entry.type,
+          date: entry.date,
+          recurrence: 'none',
+          isPrivate: false,
+          transferToAccountId: entry.type == 'transfer' ? toAccountId : null,
+        );
+    final saved = id == null ? null : _findTransaction(id);
+    if (saved == null) {
+      return _addBotText(ref.read(transactionsProvider).errorMessage ?? 'Could not save this record.');
+    }
+    final done = ValueNotifier(false);
+    await _addBotText(_describe(saved),
+        actions: _EntryActions(
+          done: done,
+          canChangeCategory: saved.type != 'transfer',
+          onUndo: () => _undoEntry(saved.id!, done),
+          onChangeCategory: () => _changeEntryCategory(saved.id!),
+        ));
+  }
+
+  String _describe(Transaction tx) {
+    final accounts = ref.read(accountsProvider).accounts;
+    String account(int? id) => accounts.where((a) => a.id == id).firstOrNull?.name ?? 'account';
+    final category = ref.read(categoriesProvider).categories.where((c) => c.id == tx.categoryId).firstOrNull?.name;
+    final today = DateTime.now();
+    final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
+    final diff = DateTime(today.year, today.month, today.day).difference(day).inDays;
+    final when = diff == 0 ? 'today' : diff == 1 ? 'yesterday' : DateFormat('d MMM').format(tx.date);
+    final amount = CoachingEngine.money(tx.amount);
+    return switch (tx.type) {
+      'transfer' => 'Saved: $amount moved from ${account(tx.accountId)} to ${account(tx.transferToAccountId)}, $when.',
+      'income' => 'Saved: $amount income, ${tx.title}, in ${category ?? 'a category'}, to ${account(tx.accountId)}, $when.',
+      _ => 'Saved: $amount for ${tx.title}, in ${category ?? 'a category'}, from ${account(tx.accountId)}, $when.',
+    };
+  }
+
+  Future<void> _undoEntry(int id, ValueNotifier<bool> done) async {
+    final tx = _findTransaction(id);
+    if (tx == null) return _addBotText('That record is no longer in your ledger.');
+    if (await ref.read(transactionsProvider.notifier).deleteTransaction(tx)) {
+      done.value = true;
+      await _addBotText('Removed ${CoachingEngine.money(tx.amount)} ${tx.title}.');
+    }
+  }
+
+  Future<void> _changeEntryCategory(int id) async {
+    final tx = _findTransaction(id);
+    if (tx == null) return _addBotText('That record is no longer in your ledger.');
+    final options = _categoriesFor(tx.type);
+    final guess = AiCategorizationHelper.guess(
+        tx.title, tx.type, ref.read(transactionsProvider).transactions, options);
+    final picked = await _pickCategory(tx.title, tx.amount, guess.candidates, options);
+    if (picked == null || picked == tx.categoryId) return;
+    if (await ref.read(transactionsProvider.notifier).updateTransaction(tx.copyWith(categoryId: picked), tx)) {
+      final name = options.where((c) => c.id == picked).firstOrNull?.name ?? 'the new category';
+      await _addBotText('Moved ${tx.title} to $name. I will use $name for it next time.');
+    }
+  }
+
+  /// Asks which category a record belongs to. Null when the user does not pick one.
+  Future<int?> _pickCategory(String title, double amount, List<int> candidates, List<Category> options) {
+    return showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        var showAll = false;
+        return StatefulBuilder(builder: (sheetContext, setSheet) {
+          final byId = {for (final c in options) c.id: c};
+          final top = [for (final id in candidates) if (byId[id] != null) byId[id]!];
+          final shown = showAll || top.isEmpty ? options : top;
+          final theme = Theme.of(sheetContext);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Which category is this?', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text('$title · ${CoachingEngine.money(amount)}', style: theme.textTheme.bodyLarge),
+                  const SizedBox(height: 2),
+                  Text("I'll remember your choice for next time.", style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 16),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final c in shown)
+                          ActionChip(
+                            avatar: Icon(CategoryIconHelper.getIcon(c.icon), size: 18),
+                            label: Text(c.name),
+                            onPressed: () => Navigator.pop(sheetContext, c.id),
+                          ),
+                      ]),
+                    ),
+                  ),
+                  if (shown.length < options.length)
+                    TextButton.icon(
+                      onPressed: () => setSheet(() => showAll = true),
+                      icon: const Icon(Icons.expand_more),
+                      label: const Text('More categories'),
+                    ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      child: const Text("Don't save"),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  Future<int?> _pickAccount(String question, List<Account> options) {
+    if (options.isEmpty) return Future.value(null);
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(question, style: Theme.of(sheetContext).textTheme.titleMedium),
+          ),
+          Flexible(
+            child: ListView(shrinkWrap: true, children: [
+              for (final a in options)
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: Text(a.name),
+                  onTap: () => Navigator.pop(sheetContext, a.id),
+                ),
+            ]),
+          ),
+          TextButton(onPressed: () => Navigator.pop(sheetContext), child: const Text("Don't save")),
+        ]),
+      ),
+    );
+  }
+
   String _getMonthName(int month) {
     const names = [
       'January', 'February', 'March', 'April', 'May', 'June',
@@ -546,6 +826,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : const Color(0xFF1F2833);
+    final ai = ref.watch(aiConnectionProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -568,15 +849,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Container(
                   width: 6,
                   height: 6,
-                  decoration: const BoxDecoration(
-                    color: Colors.orangeAccent,
+                  decoration: BoxDecoration(
+                    color: ai == null ? Colors.orangeAccent : Colors.greenAccent,
                     shape: BoxShape.circle,
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Text(
-                  "Offline assistant",
-                  style: TextStyle(
+                Text(
+                  ai == null ? 'Works on this phone' : 'AI: ${ai.provider.label}',
+                  style: const TextStyle(
                     fontSize: 10,
                     color: Colors.grey,
                   ),
@@ -586,6 +867,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: Icon(ai == null ? Icons.key : Icons.auto_awesome, color: Colors.grey),
+            tooltip: ai == null ? 'Connect your AI' : 'AI connection',
+            onPressed: () => context.push('/ai-connection'),
+          ),
           IconButton(
             icon: const Icon(Icons.delete_sweep, color: Colors.grey),
             tooltip: "Clear Conversation History",
@@ -716,13 +1002,19 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           blur: 15,
                           color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
                           padding: const EdgeInsets.all(12),
-                          child: Text(
-                            msg.text,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
-                              height: 1.4,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                msg.text,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
+                                  height: 1.4,
+                                ),
+                              ),
+                              if (msg.chartWidget != null) msg.chartWidget!,
+                            ],
                           ),
                         ),
                       ],
@@ -1573,7 +1865,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               onSubmitted: _handleSubmitted,
               style: const TextStyle(fontSize: 13),
               decoration: InputDecoration(
-                hintText: "Ask about your finances...",
+                hintText: "Ask, or type e.g. spent 100 on pani puri",
                 hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 filled: true,
@@ -1728,4 +2020,42 @@ class ChatBarChart extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Undo and Change category for a record the assistant just saved.
+class _EntryActions extends StatelessWidget {
+  final ValueNotifier<bool> done;
+  final bool canChangeCategory;
+  final VoidCallback onUndo;
+  final VoidCallback onChangeCategory;
+
+  const _EntryActions({
+    required this.done,
+    required this.canChangeCategory,
+    required this.onUndo,
+    required this.onChangeCategory,
+  });
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: done,
+        builder: (context, isDone, _) => isDone
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(spacing: 8, children: [
+                  if (canChangeCategory)
+                    OutlinedButton.icon(
+                      onPressed: onChangeCategory,
+                      icon: const Icon(Icons.category_outlined, size: 16),
+                      label: const Text('Change category'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: onUndo,
+                    icon: const Icon(Icons.undo, size: 16),
+                    label: const Text('Undo'),
+                  ),
+                ]),
+              ),
+      );
 }

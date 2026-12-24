@@ -1,0 +1,176 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'ai_connection.dart';
+
+/// A failed call, worded for the person using the app. It never holds the key
+/// or the provider's response body (some providers echo part of the key).
+class AiException implements Exception {
+  final String message;
+  final int? status;
+  const AiException(this.message, [this.status]);
+  @override
+  String toString() => message;
+}
+
+/// One request, one reply, to the model the user connected. It sends only the
+/// text it is given: callers pass a fixed instruction and the user's own words.
+class AiClient {
+  final AiConnection connection;
+  final http.Client _http;
+  final Duration timeout;
+
+  AiClient(this.connection, {http.Client? httpClient, this.timeout = const Duration(seconds: 25)})
+      : _http = httpClient ?? http.Client();
+
+  bool get _isClaude => connection.provider.format == AiFormat.anthropic;
+  String get _base => connection.baseUrl.endsWith('/')
+      ? connection.baseUrl.substring(0, connection.baseUrl.length - 1)
+      : connection.baseUrl;
+
+  Map<String, String> get _headers => _isClaude
+      ? {
+          'x-api-key': connection.apiKey,
+          'anthropic-version': '2026-10-21',
+          'content-type': 'application/json',
+          if (_claudeFallbacks) 'anthropic-beta': 'server-side-fallback-2026-07-01',
+        }
+      : {'authorization': 'Bearer ${connection.apiKey}', 'content-type': 'application/json'};
+
+  // Effort and refusal fallbacks exist only on newer Claude models; older ones reject the fields.
+  static const _effortModels = [
+    'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5', 'claude-fable-5', 'claude-mythos-5',
+    'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6',
+  ];
+  static const _fallbackModels = ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5-5'];
+  bool get _claudeEffort => _effortModels.any(connection.model.startsWith);
+  bool get _claudeFallbacks => _fallbackModels.any(connection.model.startsWith);
+
+  /// The model's text reply to [user] under the instruction [system].
+  Future<String> complete({required String system, required String user}) async {
+    final body = _isClaude
+        ? {
+            'model': connection.model,
+            'max_tokens': 4096,
+            'system': system,
+            'messages': [
+              {'role': 'user', 'content': user}
+            ],
+            if (_claudeEffort) 'output_config': {'effort': 'low'},
+            if (_claudeFallbacks) 'fallbacks': 'default',
+          }
+        : {
+            'model': connection.model,
+            'messages': [
+              {'role': 'system', 'content': system},
+              {'role': 'user', 'content': user},
+            ],
+          };
+    final url = _isClaude ? '$_base/messages' : '$_base/chat/completions';
+    final json = await _send(() => _http.post(Uri.parse(url), headers: _headers, body: jsonEncode(body)));
+    final text = _isClaude ? _claudeText(json) : _openAiText(json);
+    if (text == null || text.trim().isEmpty) {
+      throw const AiException('The AI sent an empty reply. Try again, or pick another model.');
+    }
+    return text;
+  }
+
+  /// Model ids the key can use, for the model picker.
+  Future<List<String>> listModels() async {
+    final url = connection.provider.modelsUrl ?? '$_base/models';
+    final json = await _send(() => _http.get(Uri.parse(url), headers: _headers));
+    final data = json['data'] ?? json['models'];
+    if (data is! List) return [];
+    // Gemini lists ids as "models/<id>" but takes the bare id in requests.
+    final ids = <String>[
+      for (final m in data)
+        if (m is Map && m['id'] is String) (m['id'] as String).replaceFirst(RegExp(r'^models/'), '')
+    ];
+    // Image, speech and embedding models cannot answer text questions.
+    const notChat = ['embed', 'image', 'tts', 'whisper', 'audio', 'speech', 'moderation', 'video',
+        'dall-e', 'transcri', 'rerank', 'guard'];
+    return ids.where((id) => !notChat.any(id.toLowerCase().contains)).toList()..sort();
+  }
+
+  /// The first id matching the provider's preference list, else the first one.
+  static String? pickDefaultModel(AiProvider provider, List<String> models) {
+    for (final want in provider.preferred) {
+      final exact = models.where((m) => m == want);
+      if (exact.isNotEmpty) return exact.first;
+      final partial = models.where((m) => m.toLowerCase().contains(want));
+      if (partial.isNotEmpty) return partial.first;
+    }
+    return models.isEmpty ? null : models.first;
+  }
+
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
+    final http.Response response;
+    try {
+      response = await request().timeout(timeout);
+    } on TimeoutException {
+      throw const AiException('The AI took too long to answer. Check your connection and try again.');
+    } on SocketException {
+      throw const AiException('No internet connection. Your data is safe; the AI just could not be reached.');
+    } on http.ClientException {
+      throw const AiException('Could not reach the AI service. Check your connection and try again.');
+    }
+    final status = response.statusCode;
+    if (status != 200) throw AiException(_statusMessage(status), status);
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    throw const AiException('The AI service sent a reply the app cannot read.');
+  }
+
+  static String _statusMessage(int status) => switch (status) {
+        400 => 'The AI service refused the request. Try another model.',
+        401 || 403 => 'This API key was not accepted. Check that it is complete and still active.',
+        402 => 'Your AI account has no credit left.',
+        404 => 'This model or address was not found. Pick another model.',
+        429 => 'Too many requests or the free limit is used up. Wait a little and try again.',
+        _ when status >= 500 => 'The AI service is having trouble right now. Try again later.',
+        _ => 'The AI service answered with an error ($status).',
+      };
+
+  static String? _claudeText(Map<String, dynamic> json) {
+    final stop = json['stop_reason'];
+    if (stop == 'refusal') throw const AiException('The AI declined to answer this.');
+    final content = json['content'];
+    if (content is! List) return null;
+    // Thinking blocks can come first; only text blocks are the answer.
+    return content
+        .whereType<Map>()
+        .where((b) => b['type'] == 'text')
+        .map((b) => b['text'])
+        .whereType<String>()
+        .join();
+  }
+
+  static String? _openAiText(Map<String, dynamic> json) {
+    final choices = json['choices'];
+    if (choices is! List || choices.isEmpty || choices.first is! Map) return null;
+    final content = (choices.first as Map)['message']?['content'];
+    if (content is String) return content;
+    if (content is List) {
+      return content.whereType<Map>().map((p) => p['text']).whereType<String>().join();
+    }
+    return null;
+  }
+
+  /// The first JSON object in [text]; models sometimes wrap it in prose or a code fence.
+  static Map<String, dynamic>? jsonObject(String text) {
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final decoded = jsonDecode(text.substring(start, end + 1));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}
