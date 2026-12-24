@@ -28,6 +28,29 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   List<String> _models = const [];
 
   @override
+  void initState() {
+    super.initState();
+    _preloadModels();
+  }
+
+  /// An open Model menu keeps the items it opened with, so the list is read as the page opens.
+  /// Quietly: on a failure the menu's own tap reads it again and says why.
+  Future<void> _preloadModels() async {
+    await ref.read(aiConnectionProvider.notifier).ready;
+    if (!mounted) return;
+    final connection = ref.read(aiConnectionProvider);
+    if (connection == null) return;
+    try {
+      final models = await AiClient(connection).listModels();
+      if (!mounted) return;
+      final now = ref.read(aiConnectionProvider);
+      if (now?.apiKey == connection.apiKey && now?.baseUrl == connection.baseUrl) setState(() => _models = models);
+    } catch (_) {
+      // no banner as the page opens
+    }
+  }
+
+  @override
   void dispose() {
     _key.dispose();
     _baseUrl.dispose();
