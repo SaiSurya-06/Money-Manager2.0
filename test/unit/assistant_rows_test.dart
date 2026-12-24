@@ -614,6 +614,26 @@ void main() {
         expect((await plan('salary received from UAT_Employer')).responseType, 'income_summary');
       });
 
+      test('MISS-02 MISS-04 MISS-05 spending on a bill, on Netflix and "what did I buy" is that spending', () async {
+        final utilities = (await db.query('category', where: 'name = ?', whereArgs: ['Utilities'])).first['id'] as int;
+        await db.insert('transaction_log', {
+          'account_id': bank, 'category_id': utilities, 'title': 'UAT_Electricity', 'amount': 1850.0, 'amount_minor': 185000,
+          'type': 'expense', 'date': '2026-11-08', 'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+        });
+        await add('UAT_Netflix', 64900, 'expense', '2026-11-15');
+        await add('UAT_Amazon order', 129950, 'expense', '2026-11-20');
+        expect((await ask('How much did I spend on electricity bill last month?')).coaching.summary,
+            'You spent **₹1,850.00** on **Utilities** in November 2026.');
+        expect((await ask('How much did I pay for the internet bill in November?')).coaching.summary,
+            'You spent **₹1,850.00** on **Utilities** in November 2026.');
+        expect((await ask('How much did I spend on Netflix in November?')).coaching.summary,
+            'You spent **₹649.00** at **netflix** in November 2026, across **1** transaction.');
+        final bought = await ask('What did I buy at Amazon in November?');
+        expect(bought.plan.responseType, 'recent_transactions');
+        expect(bought.coaching.summary, startsWith('Your latest transactions in November 2026:'));
+        expect(titles(bought), ['UAT_Amazon order']);
+      });
+
       test('a raise is labelled with the period it was worked out from, not "/month"', () async {
         await add('UAT_Salary', 1000000, 'income', '2026-11-02');
         final c = await ask('What if my income increases by 10% in November?');
@@ -848,6 +868,29 @@ void main() {
       expect(next(rule('2026-06-05', 'monthly', resume: '2027-01-05')), DateTime(2027, 2, 5));
       expect(next(rule('2026-06-05', 'monthly', accountResume: '2027-01-05')), DateTime(2027, 2, 5));
       expect(next(rule('2026-06-05', 'monthly', end: '2026-12-31')), isNull);
+    });
+
+    test('MISS-02 MISS-04 MISS-05 a named bill, Netflix or "what did I buy" keeps its spending answer', () async {
+      for (final (q, type) in [
+        ('How much did I spend on electricity bill last month?', 'category_spending'),
+        ('How much did I pay for the internet bill in November?', 'category_spending'),
+        ('What did I buy at Amazon in November?', 'recent_transactions'),
+        ('What did I buy last month?', 'recent_transactions'),
+        ('How much did I spend on Netflix in November?', 'merchant_search'),
+        ('Netflix spending last month', 'merchant_search'),
+        ('How much did I pay for Spotify last month?', 'merchant_search'),
+        // Bills, purchases and subscriptions asked as such are unchanged.
+        ('Show bills due', 'bills_due'), ('Upcoming bills', 'bills_due'), ('How much are my bills?', 'bills_due'),
+        ('my electricity bill', 'bills_due'), ('When do I pay my electricity bill?', 'bills_due'),
+        ('How much is due on my electricity bill?', 'bills_due'), ('Can I buy a ₹50,000 laptop?', 'affordability'),
+        ('Should I buy a bike?', 'affordability'), ('Netflix', 'subscription_summary'),
+        ('Show my subscriptions', 'subscription_summary'), ('How much is my Netflix subscription?', 'subscription_summary'),
+      ]) {
+        expect((await plan(q)).responseType, type, reason: q);
+      }
+      final amazon = await plan('What did I buy at Amazon in November?');
+      expect((amazon.merchant, amazon.targetType, amazon.targetMonth, amazon.targetYear), ('amazon', 'expense', 11, 2026));
+      expect((await plan('How much did I spend on electricity bill last month?')).category, 'Utilities');
     });
 
     test('OFF-10 "Why did my expenses increase last month?" compares last month with the one before', () async {

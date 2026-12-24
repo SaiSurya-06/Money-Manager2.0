@@ -185,6 +185,8 @@ class RulePlanner implements Planner {
     return missedSpan || missedYear || _has(clean, 'average') || (!filtered && !_overviewWord.hasMatch(clean));
   }
 
+  static const _spendWords = 'spend|spent|spending|paid|pay|how much';
+
   static bool _has(String clean, String words) =>
       RegExp('\\b(?:$words)\\b').hasMatch(clean);
 
@@ -314,7 +316,7 @@ class RulePlanner implements Planner {
     } else if (_has(clean, 'budget|budgets')) {
       intent = 'budget';
       responseType = 'budget_status';
-    } else if (_has(clean, 'afford|buy')) {
+    } else if (_has(clean, 'afford') || (_has(clean, 'buy') && !_has(clean, 'did (?:i|we) buy'))) {
       intent = 'decision';
       responseType = 'affordability';
       // A purchase question is about all of the user's money, not about rows
@@ -360,9 +362,15 @@ class RulePlanner implements Planner {
         'net worth|networth')) {
       intent = 'balance';
       responseType = 'account_balance';
-    } else if (_has(clean, 'recent|latest|last payments|history|transaction log|past transactions|last transaction')) {
+    } else if (_has(clean, 'recent|latest|last payments|history|transaction log|past transactions|last transaction|did (?:i|we) buy')) {
       responseType = 'recent_transactions';
-    } else if (_has(clean, 'bill|bills|due|upcoming')) {
+      // What was bought is the spending only.
+      if (_has(clean, 'did (?:i|we) buy')) targetType = 'expense';
+    } else if (_has(clean, 'bill|bills|due|upcoming') &&
+        // Spending on a named utility ("spent on electricity bill") is answered as that spending.
+        !(_has(clean, 'electricity|water|gas|power|internet|wifi|recharge|utilities') &&
+            _has(clean, _spendWords) &&
+            !_has(clean, 'due|upcoming|when|next'))) {
       responseType = 'bills_due';
       merchant = category = targetType = null;
     } else if (_has(clean, 'owe|loans?|debts?|emis?') && targetType == null && merchant == null) {
@@ -377,7 +385,9 @@ class RulePlanner implements Planner {
         responseType = 'income_summary';
         merchant = category = targetType = null;
       }
-    } else if (_has(clean, 'subscription|subscriptions|netflix|spotify|recurring')) {
+    } else if (_has(clean, 'subscription|subscriptions|recurring') ||
+        // "spent on Netflix" is the Netflix spending, not the list of recurring payments.
+        (_has(clean, 'netflix|spotify') && !_has(clean, _spendWords))) {
       responseType = 'subscription_summary';
       merchant = category = targetType = null;
     } else if (merchant != null) {
