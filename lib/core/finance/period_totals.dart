@@ -38,6 +38,35 @@ class PeriodTotals {
     return PeriodTotals(income, expense);
   }
 
+  /// Money moved into and out of [accountId] by the internal rows [of] leaves out
+  /// (transfers, card bill payments, goal moves), dated from [from] to [to] both
+  /// inclusive, in paise. Income - expenses + moved in - moved out is then the
+  /// account's balance change. A goal withdrawal or refund is income on the
+  /// account it lands in.
+  static ({int inMinor, int outMinor}) movesOf(
+    Iterable<Transaction> transactions, {
+    required DateTime from,
+    required DateTime to,
+    required int accountId,
+  }) {
+    final start = _day(from), end = _day(to);
+    var movedIn = 0, movedOut = 0;
+    for (final t in transactions) {
+      if (t.parentId != null || !t.isInternal) continue;
+      final d = _day(t.date);
+      if (d.isBefore(start) || d.isAfter(end)) continue;
+      if (t.accountId == accountId) {
+        if (t.type == 'income') {
+          movedIn += t.amountMinorUnits;
+        } else {
+          movedOut += t.amountMinorUnits;
+        }
+      }
+      if (t.effectiveDestinationAccountId == accountId) movedIn += t.amountMinorUnits;
+    }
+    return (inMinor: movedIn, outMinor: movedOut);
+  }
+
   /// The calendar month containing [day].
   static PeriodTotals ofMonth(Iterable<Transaction> transactions, DateTime day, {Set<int>? accountIds}) =>
       of(transactions,

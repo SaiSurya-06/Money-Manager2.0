@@ -64,12 +64,11 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
       // Same rows as the dashboard (splits once, card payments and transfers out),
       // and the chosen end day is included (Audit v2 #6).
       final range = _selectedDateRange;
-      final totals = PeriodTotals.of(
-        txState.transactions,
-        from: range?.start ?? DateTime(now.year, now.month, 1),
-        to: range?.end ?? DateTime(now.year, now.month + 1, 0),
-        accountIds: {acc.id!},
-      );
+      final from = range?.start ?? DateTime(now.year, now.month, 1);
+      final to = range?.end ?? DateTime(now.year, now.month + 1, 0);
+      final totals = PeriodTotals.of(txState.transactions, from: from, to: to, accountIds: {acc.id!});
+      // Transfers, card bills and goal moves are not income or spending, but they move the balance.
+      final moves = PeriodTotals.movesOf(txState.transactions, from: from, to: to, accountId: acc.id!);
       final monthIncome = totals.incomeMinor / 100;
       final monthExpenses = totals.expenseMinor / 100;
 
@@ -83,8 +82,11 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
         'income': monthIncome,
         'expenses': monthExpenses,
         'net': net,
+        'movedIn': moves.inMinor / 100,
+        'movedOut': moves.outMinor / 100,
+        // What the card owes: a card in credit uses none of its limit.
         'utilization': acc.type == 'Credit Card' && acc.limitAmount != null && acc.limitAmount! > 0
-            ? (acc.balance.abs() / acc.limitAmount!).clamp(0.0, 1.0)
+            ? (acc.pendingPayment / acc.limitAmount!).clamp(0.0, 1.0)
             : 0.0,
       });
     }
@@ -313,6 +315,8 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                 final hex = '0xFF${acc.color.replaceAll("#", "")}';
                 final color = Color(int.tryParse(hex) ?? 0xFFE53935);
                 final net = m['net'] as double;
+                final movedIn = m['movedIn'] as double, movedOut = m['movedOut'] as double;
+                final change = net + movedIn - movedOut;
                 final utilization = m['utilization'] as double;
 
                 return Container(
@@ -348,6 +352,18 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                             _metricItem('Net', CurrencyFormatter.format(net, currency), isDark, valueColor: net >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
                           ],
                         ),
+                        if (movedIn > 0 || movedOut > 0) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _metricItem('Transfers in', CurrencyFormatter.format(movedIn, currency), isDark),
+                              _metricItem('Transfers out', CurrencyFormatter.format(movedOut, currency), isDark),
+                              _metricItem('Balance change', CurrencyFormatter.format(change, currency), isDark,
+                                  valueColor: change >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
+                            ],
+                          ),
+                        ],
                         if (acc.type == 'Credit Card' && acc.limitAmount != null && acc.limitAmount! > 0) ...[
                           const SizedBox(height: 12),
                           ClipRRect(
