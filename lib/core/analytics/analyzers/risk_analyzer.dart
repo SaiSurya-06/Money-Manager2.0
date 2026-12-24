@@ -41,7 +41,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
 
     // 3. DTI, on the usual income before payday (A3)
     final double debtPayments = context.snapshot.debts
-        .where((d) => d.balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6)
+        .where((d) => d.withLinkedBalance(context.snapshot.accounts).balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6); a linked one is paid off with its account (FR-2)
         .fold(0.0, (sum, d) => sum + d.monthlyPayment);
     final double dti = monthlyIncome > 0 ? debtPayments / monthlyIncome : (debtPayments > 0 ? 1.0 : 0.0);
 
