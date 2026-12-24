@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/services/blueprint_pdf_service.dart';
+import 'package:money_manager/pages/more/budget_blueprint_page.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Budgeting Blueprint checks on invented INR figures (major units).
 void main() {
@@ -22,5 +24,29 @@ void main() {
     test('figures within the shares give no warning', () {
       expect(figures(fixed: 25000, goal: 10000).shareWarnings(money), isEmpty);
     });
+  });
+
+  test('BP-2 a category moved to Savings is found with its limit for this month only', () async {
+    sqfliteFfiInit();
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    addTearDown(db.close);
+    await db.execute('''CREATE TABLE budget (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category_id INTEGER NOT NULL,
+        month TEXT NOT NULL,
+        limit_amount REAL NOT NULL,
+        limit_amount_minor INTEGER NOT NULL DEFAULT 0,
+        recurrence TEXT NOT NULL DEFAULT 'monthly',
+        group_name TEXT)''');
+    Future<void> budget(int category, String month, int minor) => db.insert('budget', {
+          'category_id': category, 'month': month, 'limit_amount': minor / 100,
+          'limit_amount_minor': minor, 'group_name': 'Wants',
+        });
+    const sip = 1, food = 2, gold = 3;
+    await budget(sip, '2026-11', 500000);
+    await budget(food, '2026-11', 800000);
+    await budget(sip, '2026-10', 400000);
+    expect(await blueprintStoredLimits(db, '2026-11', [sip, gold]), {sip: 500000});
+    expect(await blueprintStoredLimits(db, '2026-11', const []), isEmpty);
   });
 }

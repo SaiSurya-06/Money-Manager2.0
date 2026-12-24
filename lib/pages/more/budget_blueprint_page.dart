@@ -218,9 +218,16 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ));
       return;
     }
-    final saved = await budgetsNotifier.setBudgets(limits, month: currentMonth, groups: {
+    // A category moved to Savings keeps its limit this month but loses its old group,
+    // so the Money Map stops counting it as spending money.
+    final savingsRows = await blueprintStoredLimits(
+        await AppDatabase.instance.database,
+        currentMonth,
+        _categoryTypes.entries.where((e) => e.value == 'savings').map((e) => e.key));
+    final saved = await budgetsNotifier.setBudgets({...limits, ...savingsRows}, month: currentMonth, groups: {
       for (final id in needsCatIds) id: 'Needs',
       for (final id in wantsCatIds) id: 'Wants',
+      for (final id in savingsRows.keys) id: 'Savings',
     });
     messenger.showSnackBar(SnackBar(
       content: Text(saved
@@ -718,7 +725,8 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           ),
           const SizedBox(height: 4),
           const Text(
-            "Needs and Wants follow this choice. It is saved with the budgets you apply.",
+            "Needs and Wants follow this choice and are saved with the budgets you apply. "
+            "Savings is saved only for a category that already has a budget this month.",
             style: TextStyle(fontSize: 11, color: Colors.grey),
           ),
           for (final id in ids) ...[
@@ -1040,6 +1048,18 @@ Future<Map<int, String>> blueprintStoredGroups(DatabaseExecutor db) async {
     groups.putIfAbsent(row['category_id'] as int, () => row['group_name'] as String);
   }
   return groups;
+}
+
+/// Limits stored for [month] on [categoryIds], keyed by category.
+Future<Map<int, int>> blueprintStoredLimits(
+    DatabaseExecutor db, String month, Iterable<int> categoryIds) async {
+  final ids = categoryIds.toList();
+  if (ids.isEmpty) return {};
+  final rows = await db.query('budget',
+      columns: ['category_id', 'limit_amount_minor'],
+      where: 'month = ? AND category_id IN (${List.filled(ids.length, '?').join(', ')})',
+      whereArgs: [month, ...ids]);
+  return {for (final row in rows) row['category_id'] as int: row['limit_amount_minor'] as int};
 }
 
 /// 'needs', 'wants' or 'savings' for each of [categoryIds], from the group the
