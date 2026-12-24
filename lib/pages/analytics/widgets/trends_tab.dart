@@ -49,13 +49,14 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
     final List<MapEntry<String, double>> last6MonthsSpend = [];
     for (int i = 5; i >= 0; i--) {
       final date = DateTime(now.year, now.month - i, 1);
-      final monthStr = DateFormat('yyyy-MM').format(date);
       final label = DateFormat('MMM').format(date);
 
+      // Year and month, not a formatted date per row: that cost grew with the ledger (AN-15).
       final monthSpend = transactions.where((tx) =>
           tx.type == 'expense' &&
           tx.categoryId == selectedCategory.id &&
-          DateFormat('yyyy-MM').format(tx.date) == monthStr
+          tx.date.year == date.year &&
+          tx.date.month == date.month
       ).fold(0.0, (sum, tx) => sum + tx.amount);
 
       last6MonthsSpend.add(MapEntry(label, monthSpend));

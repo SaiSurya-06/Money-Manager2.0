@@ -19,15 +19,25 @@ import '../../../theme/app_theme.dart';
 /// the same stretch of an earlier one (Audit v2 #69).
 @visibleForTesting
 double lifestyleSpendIn(Iterable<Transaction> transactions, int? categoryId, DateTime now, int year, int month,
+    {required bool wholeYear}) =>
+    lifestyleSpendByCategory(transactions, now, year, month, wholeYear: wholeYear)[categoryId] ?? 0.0;
+
+/// [lifestyleSpendIn] for every category in one pass over the ledger, so a build (or a
+/// keystroke in the search box) does not scan the ledger again for each category (AN-15).
+@visibleForTesting
+Map<int, double> lifestyleSpendByCategory(Iterable<Transaction> transactions, DateTime now, int year, int month,
     {required bool wholeYear}) {
-  return transactions.where((tx) =>
-      tx.type == 'expense' &&
-      tx.categoryId == categoryId &&
-      tx.date.year == year &&
-      (wholeYear
-          ? (tx.date.month < now.month || (tx.date.month == now.month && tx.date.day <= now.day))
-          : tx.date.month == month && tx.date.day <= now.day)
-  ).fold(0.0, (sum, tx) => sum + tx.amount);
+  final totals = <int, double>{};
+  for (final tx in transactions) {
+    if (tx.type == 'expense' &&
+        tx.date.year == year &&
+        (wholeYear
+            ? (tx.date.month < now.month || (tx.date.month == now.month && tx.date.day <= now.day))
+            : tx.date.month == month && tx.date.day <= now.day)) {
+      totals[tx.categoryId] = (totals[tx.categoryId] ?? 0.0) + tx.amount;
+    }
+  }
+  return totals;
 }
 
 /// The baseline months of [months] that count: those whose compared days (the 1st up to [now]'s
@@ -113,26 +123,30 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
 
     final expenseCategories = categories.where((c) => c.type == 'expense' || c.type == 'both').toList();
 
+    // Both sides cover the same stretch of the period: the days elapsed so far, so
+    // a part-month is never set against a full month (Audit v2 #69). Each period is
+    // summed once for all categories (AN-15).
+    Map<int, double> spendIn(int year, int month, {required bool wholeYear}) =>
+        lifestyleSpendByCategory(transactions, now, year, month, wholeYear: wholeYear);
+    final monthly = _timeframe == InflationTimeframe.monthly;
+    final currentByCategory = monthly ? spendIn(now.year, now.month, wholeYear: false) : spendIn(now.year, 0, wholeYear: true);
+    // Yearly view: year to date against the same dates of the previous year.
+    final baselineByMonth = monthly
+        ? [for (final m in baselineMonths) spendIn(m.year, m.month, wholeYear: false)]
+        : [spendIn(now.year - 1, 0, wholeYear: true)];
+
     for (var cat in expenseCategories) {
       if (cat.type == 'person') continue;
-      double currentSpend = 0.0;
+      final double currentSpend = currentByCategory[cat.id] ?? 0.0;
       double baselineSpend = 0.0;
 
-      // Both sides cover the same stretch of the period: the days elapsed so far, so
-      // a part-month is never set against a full month (Audit v2 #69).
-      double spendIn(int year, int month, {required bool wholeYear}) =>
-          lifestyleSpendIn(transactions, cat.id, now, year, month, wholeYear: wholeYear);
-
-      if (_timeframe == InflationTimeframe.monthly) {
-        currentSpend = spendIn(now.year, now.month, wholeYear: false);
+      if (monthly) {
         // The average of the baseline months that have records (AN-04).
-        for (final m in baselineMonths) {
-          baselineSpend += spendIn(m.year, m.month, wholeYear: false) / baselineMonths.length;
+        for (final m in baselineByMonth) {
+          baselineSpend += (m[cat.id] ?? 0.0) / baselineMonths.length;
         }
       } else {
-        // Yearly view: year to date against the same dates of the previous year.
-        currentSpend = spendIn(now.year, 0, wholeYear: true);
-        baselineSpend = spendIn(now.year - 1, 0, wholeYear: true);
+        baselineSpend = baselineByMonth.first[cat.id] ?? 0.0;
       }
 
       final dollarChange = currentSpend - baselineSpend;

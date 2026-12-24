@@ -47,4 +47,27 @@ void main() {
     expect(lifestyleBaselineMonths(threeMonths, now, first), threeMonths);
     expect(lifestyleBaselineMonths(threeMonths, now, null), isEmpty);
   });
+
+  test('AN-15 each period is summed once for every category, with the same figures', () {
+    Transaction row(int id, int cat, double amount, DateTime date, {String type = 'expense'}) => Transaction(
+        id: id, accountId: 1, categoryId: cat, title: 'UAT_Spend$id', amount: amount, type: type,
+        date: date, isPrivate: false, createdAt: date);
+    final rows = [
+      row(1, 1, 1200, DateTime(2026, 12, 3)),
+      row(2, 1, 800, DateTime(2026, 12, 24)),
+      row(3, 1, 500, DateTime(2026, 12, 25)), // after today's day: not compared yet
+      row(4, 2, 25000, DateTime(2026, 12, 1)),
+      row(5, 2, 9000, DateTime(2026, 12, 2), type: 'income'),
+      row(6, 1, 700, DateTime(2026, 11, 20)),
+      row(7, 2, 25000, DateTime(2025, 6, 1)),
+    ];
+    final december = lifestyleSpendByCategory(rows, now, 2026, 12, wholeYear: false);
+    expect(december, {1: 2000.0, 2: 25000.0});
+    expect(lifestyleSpendByCategory(rows, now, 2026, 0, wholeYear: true), {1: 2700.0, 2: 25000.0});
+    for (final cat in [1, 2, 3]) {
+      expect(december[cat] ?? 0.0, lifestyleSpendIn(rows, cat, now, 2026, 12, wholeYear: false));
+      expect(lifestyleSpendByCategory(rows, now, 2025, 0, wholeYear: true)[cat] ?? 0.0,
+          lifestyleSpendIn(rows, cat, now, 2025, 0, wholeYear: true));
+    }
+  });
 }
