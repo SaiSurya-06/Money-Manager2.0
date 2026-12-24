@@ -60,13 +60,16 @@ class AiClient {
   bool get _claudeEffort => _effortModels.any(connection.model.startsWith);
   bool get _claudeFallbacks => _fallbackModels.contains(connection.model);
 
-  /// Less reasoning for a quicker reply, in the form each service documents. A model that
+  /// Less reasoning for a quicker reply, in the form each service documents, only for models that
+  /// reason more than that by default: the field must never turn reasoning on. A model that
   /// refuses the field is asked again without it (see [complete]).
   Map<String, Object> get _reasoning {
     final model = connection.model.toLowerCase();
     return switch (connection.providerId) {
-      'gemini' => const {'reasoning_effort': 'low'},
-      'openai' when RegExp(r'^(?:gpt-5|gpt-6|o\d)').hasMatch(model) => const {'reasoning_effort': 'low'},
+      // Flash-Lite already thinks at minimal, or not at all.
+      'gemini' when !model.contains('lite') => const {'reasoning_effort': 'low'},
+      // GPT-5.1 to 5.4 do not reason unless asked.
+      'openai' when RegExp(r'^(?:gpt-5(?!\.[1-4])|gpt-[6-9]|o\d)').hasMatch(model) => const {'reasoning_effort': 'low'},
       'groq' when model.contains('gpt-oss') => const {'reasoning_effort': 'low'},
       'openrouter' => const {
           'reasoning': {'effort': 'low'}
@@ -75,7 +78,8 @@ class AiClient {
     };
   }
 
-  // Models that refused the speed fields; they are asked without them from then on.
+  // Models asked without the speed fields: ones that refused them, and OpenRouter models whose
+  // list entry says low effort would not lower their default (see [listModels]).
   static final _plain = <String>{};
 
   /// The model's text reply to [user] under the instruction [system]. With [onText] the reply
@@ -250,16 +254,30 @@ class AiClient {
     final json = await _send(() => _http.get(Uri.parse(url), headers: _headers));
     final data = json['data'] ?? json['models'];
     if (data is! List) return [];
-    // Gemini lists ids as "models/<id>" but takes the bare id in requests.
-    final ids = <String>[
-      for (final m in data)
-        if (m is Map && m['id'] is String) (m['id'] as String).replaceFirst(RegExp(r'^models/'), '')
-    ];
+    final ids = <String>[];
+    for (final m in data) {
+      if (m is! Map || m['id'] is! String) continue;
+      // Gemini lists ids as "models/<id>" but takes the bare id in requests.
+      final id = (m['id'] as String).replaceFirst(RegExp(r'^models/'), '');
+      // shortcut: kept in memory, so after a restart these get low effort again until Connect your
+      // AI reads the list; save the flag with the connection if that matters.
+      if (connection.providerId == 'openrouter' && !_lowEffortHelps(m['reasoning'])) _plain.add('$_base $id');
+      ids.add(id);
+    }
     // Image, speech and embedding models cannot answer text questions.
     const notChat = ['embed', 'image', 'tts', 'whisper', 'audio', 'speech', 'moderation', 'video',
         'dall-e', 'transcri', 'rerank', 'guard'];
     return ids.where((id) => !notChat.any(id.toLowerCase().contains)).toList()..sort();
   }
+
+  /// Whether an OpenRouter list entry's [reasoning] says the model reasons by default, deeper than
+  /// low, and takes low: only then does low effort make it quicker instead of switching reasoning on.
+  static bool _lowEffortHelps(Object? reasoning) =>
+      reasoning is Map &&
+      (reasoning['mandatory'] == true || reasoning['default_enabled'] == true) &&
+      !const ['none', 'minimal', 'low'].contains(reasoning['default_effort']) &&
+      reasoning['supported_efforts'] is List &&
+      (reasoning['supported_efforts'] as List).contains('low');
 
   /// The first id [rankModels] gives, or null when there are none.
   static String? pickDefaultModel(AiProvider provider, List<String> models) {
@@ -275,8 +293,12 @@ class AiClient {
   /// within each the newest stable version (old versions are often retired for
   /// new keys), then everything else as listed.
   static List<String> rankModels(AiProvider provider, List<String> models) {
-    // Every number in the id, so "sonnet-5-6" is newer than "sonnet-5-5" and "sonnet-5".
-    List<int> version(String id) => [for (final m in RegExp(r'\d+').allMatches(id)) int.tryParse(m[0]!) ?? 0];
+    // Every number in the id, so "sonnet-5-6" is newer than "sonnet-5-5" and "sonnet-5". A trailing
+    // date marks a snapshot of that version, not a newer one, so "gpt-5-mini-2025-08-07" reads as 5.
+    List<int> version(String id) => [
+          for (final m in RegExp(r'\d+').allMatches(id.replaceFirst(RegExp(r'-?\d{4}-?\d{2}-?\d{2}$'), '')))
+            int.tryParse(m[0]!) ?? 0
+        ];
     int newer(List<int> a, List<int> b) {
       for (var i = 0; i < a.length && i < b.length; i++) {
         if (a[i] != b[i]) return b[i].compareTo(a[i]);
