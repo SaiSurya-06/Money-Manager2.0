@@ -24,7 +24,8 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
   Future<List<FinancialInsight>> execute(OrchestratorContext context) async {
     final List<FinancialInsight> ruleInsights = [];
 
-    final double income = context.incomeAnalysis?.totalIncome ?? 0.0;
+    // A refund before payday is not a -3900% savings rate (V1).
+    final double income = context.ratedIncome;
     final double expense = context.expenseAnalysis?.totalExpense ?? 0.0;
 
     // Rule 1: Emergency runway check

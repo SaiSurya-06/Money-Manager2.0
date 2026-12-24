@@ -21,10 +21,9 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
 
   @override
   Future<FinancialRisk> execute(OrchestratorContext context) async {
-    final incomeAnalysis = context.incomeAnalysis;
     final expenseAnalysis = context.expenseAnalysis;
 
-    final double monthlyIncome = incomeAnalysis?.totalIncome ?? 0.0;
+    final double monthlyIncome = context.ratedIncome;
     final double monthlyExpense = expenseAnalysis?.totalExpense ?? 0.0;
 
     // 1. Calculate Total Balance (excluding Credit Card debt)
@@ -35,7 +34,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     // 2. Cash Runway (in months)
     final double? runway = monthlyExpense > 0 ? totalBalance / monthlyExpense : null;
 
-    // 3. DTI
+    // 3. DTI, on the usual income before payday (A3)
     final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
     final double dti = monthlyIncome > 0 ? debtPayments / monthlyIncome : (debtPayments > 0 ? 1.0 : 0.0);
 

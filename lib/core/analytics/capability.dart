@@ -40,6 +40,15 @@ class OrchestratorContext {
   double simulatedPurchaseAmount = 0.0;
 
   OrchestratorContext(this.snapshot);
+
+  /// The income the month is rated on: what came in, or, while the month is still running and
+  /// less has come in so far, the usual month's income. A salary paid at month end then reads
+  /// as no deficit and no 100% debt ratio before payday (A3, V1).
+  double get ratedIncome {
+    final income = incomeAnalysis?.totalIncome ?? 0.0;
+    final usual = stability?.baseExpectedMonthlyIncome ?? 0.0;
+    return !snapshot.isClosedMonth && usual > income ? usual : income;
+  }
 }
 
 abstract class Intent {

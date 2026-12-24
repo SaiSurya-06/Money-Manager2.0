@@ -112,9 +112,9 @@ class SubscriptionAnalyzer implements Capability<SubscriptionAnalysis> {
       }
     }
 
-    // Warn when subscriptions take over 10% of this month's recorded income. With no
-    // income recorded there is nothing to compare against, and no fixed amount fits every currency.
-    final income = context.incomeAnalysis?.totalIncome ?? 0.0;
+    // Warn when subscriptions take over 10% of the month's income (the usual one before payday, V1).
+    // With no income recorded there is nothing to compare against, and no fixed amount fits every currency.
+    final income = context.ratedIncome;
     if (income > 0 && totalSpend > income * 0.10) {
       leaks.add('Subscription overhead is ${CurrencyFormatter.symbol}${totalSpend.toStringAsFixed(0)}/month. Consider auditing active memberships.');
     }
