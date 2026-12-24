@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../models/account.dart';
 import '../agent/execution_plan.dart';
 import '../agent/planner.dart';
 import 'ai_client.dart';
@@ -167,14 +168,17 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     return text;
   }
 
-  Future<AssistantIntent> understand(String message, {ConversationMemory? memory}) async {
+  /// [accounts] stay on the phone: their names only keep digits such as "HDFC 1234" from counting as a
+  /// typed amount.
+  Future<AssistantIntent> understand(String message,
+      {ConversationMemory? memory, List<Account> accounts = const []}) async {
     final today = now();
     final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
     final reply = await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message');
     final json = AiClient.jsonObject(reply);
     if (json == null) throw const AiException('The AI reply could not be read.');
     return switch (json['kind']) {
-      'entry' => _entry(json, message, today),
+      'entry' => _entry(json, message, today, accounts),
       'other' => const OffTopicIntent(),
       _ => await _question(json, message, today),
     };
@@ -182,8 +186,8 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
 
   static String _two(int v) => v.toString().padLeft(2, '0');
 
-  /// The model's amount is used only when the same amount is written in the message.
-  AiEntryIntent _entry(Map<String, dynamic> json, String message, DateTime today) {
+  /// The model's amount is used only when the same amount is written in the message, outside account names.
+  AiEntryIntent _entry(Map<String, dynamic> json, String message, DateTime today, List<Account> accounts) {
     final type = json['type'];
     if (type is! String || !const {'expense', 'income', 'transfer'}.contains(type)) {
       throw const AiException('The AI could not tell what kind of record this is.');
@@ -194,7 +198,9 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     // A date written in the message is read on the phone, and its numbers are not amounts.
     final written = EntryParser.readDate(message, today: today);
     if (written == null) throw const AiException('The date in your message is not a real day.');
-    final typed = EntryParser.amounts(written.rest, dropUnclear: true)?.map((a) => (a.value * 100).round()).toSet() ??
+    final typed = EntryParser.amounts(EntryParser.withoutAccountNames(written.rest, accounts), dropUnclear: true)
+            ?.map((a) => (a.value * 100).round())
+            .toSet() ??
         const <int>{};
     if (amount == null || amount <= 0 || !typed.contains((amount * 100).round())) {
       throw const AiException('The amount could not be read from your message.');

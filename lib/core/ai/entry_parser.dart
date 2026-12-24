@@ -225,13 +225,7 @@ class EntryParser {
     final lower = text.toLowerCase();
     final named = _namedAccounts(lower, accounts);
 
-    // Account names are blanked first (same length), so the digits in "HDFC 1234" are not an amount.
-    var scan = text;
-    for (final a in named) {
-      scan = scan.replaceAllMapped(RegExp('(?<![a-z0-9])${RegExp.escape(a.name)}(?![a-z0-9])', caseSensitive: false),
-          (m) => ' ' * m[0]!.length);
-    }
-    final found = amounts(scan);
+    final found = amounts(withoutAccountNames(text, accounts));
     if (found == null || found.length != 1) return null; // none, unclear, or more than one: not sure which
     final amount = found.single;
     if (amount.value <= 0) return null;
@@ -302,6 +296,17 @@ class EntryParser {
       accountId: accountId,
       toAccountId: toAccountId,
     );
+  }
+
+  /// [text] with the names of the active [accounts] it names blanked to spaces (same length, so positions
+  /// in it still match), so the digits in "HDFC 1234" are not read as an amount.
+  static String withoutAccountNames(String text, List<Account> accounts) {
+    var scan = text;
+    for (final a in _namedAccounts(text.toLowerCase(), accounts)) {
+      scan = scan.replaceAllMapped(RegExp('(?<![a-z0-9])${RegExp.escape(a.name)}(?![a-z0-9])', caseSensitive: false),
+          (m) => ' ' * m[0]!.length);
+    }
+    return scan;
   }
 
   /// Active accounts whose name appears in [lower] as whole words, in the order they appear.

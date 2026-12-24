@@ -152,7 +152,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       return null;
     }
     try {
-      final intent = await AiAssistant(AiClient(connection)).understand(text);
+      final intent = await AiAssistant(AiClient(connection)).understand(text, accounts: accounts);
       if (intent is AiEntryIntent) return _fromAi(intent, accounts);
       _show(note: _askInChat);
     } on AiException catch (e) {

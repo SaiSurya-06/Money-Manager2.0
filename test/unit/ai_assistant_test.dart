@@ -181,9 +181,9 @@ void main() {
   });
 
   group('the AI reply is checked before use', () {
-    Future<AssistantIntent> understand(Object json, String message) {
+    Future<AssistantIntent> understand(Object json, String message, {List<Account> accounts = const []}) {
       final (client, _) = fake(conn(AiProvider.openAi, 'gpt-mini'), openAiReply(json));
-      return AiAssistant(client, now: () => today).understand(message);
+      return AiAssistant(client, now: () => today).understand(message, accounts: accounts);
     }
 
     test('a comparison without a second month compares with the month before', () async {
@@ -272,6 +272,21 @@ void main() {
       await expectLater(
           understand({'kind': 'entry', 'type': 'income', 'amount': 1.2, 'title': 'Flat sale'}, 'got 1.2 cr from flat sale'),
           throwsA(isA<AiException>()));
+    });
+
+    test('digits in an account name are never the AI amount, and account names are never sent', () async {
+      Account bank(int id, String name) => Account(
+          id: id, name: name, type: 'Bank', balance: 0, icon: 'a', color: '000000', isShared: false, createdAt: DateTime(2026, 1, 1));
+      final digits = [bank(1, 'HDFC 1234'), bank(2, 'UAT_Savings')];
+      await expectLater(
+          understand({'kind': 'entry', 'type': 'expense', 'amount': 1234, 'title': 'Rent', 'from': 'HDFC 1234'},
+              'paid rent from HDFC 1234', accounts: digits),
+          throwsA(isA<AiException>()));
+      final (client, seen) = fake(conn(AiProvider.openAi, 'gpt-mini'),
+          openAiReply({'kind': 'entry', 'type': 'expense', 'amount': 15000, 'title': 'Rent', 'from': 'HDFC 1234'}));
+      final rent = await AiAssistant(client, now: () => today).understand('paid 15000 rent from HDFC 1234', accounts: digits);
+      expect((rent as AiEntryIntent).amount, 15000);
+      expect(seen.single.body, isNot(contains('UAT_Savings')));
     });
 
     test("a general advice question is answered from the user's own data only", () async {
