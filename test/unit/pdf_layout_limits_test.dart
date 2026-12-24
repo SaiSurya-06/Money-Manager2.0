@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/services/monthly_pdf_report_service.dart';
 import 'package:money_manager/core/utils/pdf_report_helper.dart';
@@ -27,6 +29,12 @@ void main() {
     final cut = PdfReportHelper.clip(longTitle);
     expect(cut, hasLength(200));
     expect(cut, endsWith('...'));
+  });
+
+  test('the Financial Summary uses the bundled Noto Sans, which draws the rupee sign (MR-10)', () async {
+    final text = latin1.decode(await summary([row(1, title: 'UAT_Domino’s – Delivery')]));
+    expect(text, contains('NotoSans'));
+    expect(text, isNot(contains('Helvetica')));
   });
 
   test('a Financial Summary of 600 entries is made', () async {

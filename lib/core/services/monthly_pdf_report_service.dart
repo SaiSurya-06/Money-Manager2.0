@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -25,20 +24,6 @@ import '../../models/category.dart';
 import '../../models/transaction.dart';
 import '../finance/ledger_rules.dart';
 import '../utils/date_helpers.dart';
-
-/// Font bytes are read on the main isolate, where assets are available, and
-/// handed to the isolate that builds the document (#70).
-typedef _ReportFonts = (ByteData regular, ByteData bold);
-
-Future<_ReportFonts> _loadReportFonts() async => (
-      await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
-      await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
-    );
-
-pw.Document _createReportDocument(_ReportFonts fonts) => pw.Document(
-      theme: pw.ThemeData.withFont(
-          base: pw.Font.ttf(fonts.$1), bold: pw.Font.ttf(fonts.$2)),
-    );
 
 class MonthlyReportRecord {
   final int? id;
@@ -583,15 +568,15 @@ class MonthlyPdfReportService {
     required List<Category> categories,
     required String currency,
   }) async {
-    final fonts = await _loadReportFonts();
+    final fonts = await PdfReportHelper.loadFonts();
     return compute(_incomeExpenseBytes,
         (fonts, monthStr, transactions, accounts, categories, currency));
   }
 
   static Future<Uint8List> _incomeExpenseBytes(
-      (_ReportFonts, String, List<Transaction>, List<Account>, List<Category>, String) job) async {
+      (ReportFonts, String, List<Transaction>, List<Account>, List<Category>, String) job) async {
     final (fonts, monthStr, transactions, accounts, categories, currency) = job;
-    final pdf = _createReportDocument(fonts);
+    final pdf = PdfReportHelper.document(fonts);
     final parts = monthStr.split('-');
     final year = int.tryParse(parts[0]) ?? DateTime.now().year;
     final month = int.tryParse(parts[1]) ?? DateTime.now().month;
@@ -805,7 +790,7 @@ class MonthlyPdfReportService {
     int plannedIncomeMinor = 0,
     int fallbackSpendingBudgetMinor = 0,
   }) async {
-    final fonts = await _loadReportFonts();
+    final fonts = await PdfReportHelper.loadFonts();
     return compute(_budgetPerformanceBytes, (
       fonts, monthStr, transactions, budgets, categories, currency,
       plannedIncomeMinor, fallbackSpendingBudgetMinor,
@@ -813,10 +798,10 @@ class MonthlyPdfReportService {
   }
 
   static Future<Uint8List> _budgetPerformanceBytes(
-      (_ReportFonts, String, List<Transaction>, List<Budget>, List<Category>, String, int, int) job) async {
+      (ReportFonts, String, List<Transaction>, List<Budget>, List<Category>, String, int, int) job) async {
     final (fonts, monthStr, transactions, budgets, categories, currency,
         plannedIncomeMinor, fallbackSpendingBudgetMinor) = job;
-    final pdf = _createReportDocument(fonts);
+    final pdf = PdfReportHelper.document(fonts);
     final parts = monthStr.split('-');
     final year = int.tryParse(parts[0]) ?? DateTime.now().year;
     final month = int.tryParse(parts[1]) ?? DateTime.now().month;

@@ -1,6 +1,7 @@
 import 'csv_safe.dart';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
@@ -12,7 +13,23 @@ import '../../models/budget.dart';
 import '../../models/category.dart';
 import 'currency_formatter.dart';
 
+/// Font bytes are read on the main isolate, where assets are available, and can be
+/// handed to an isolate that builds the document (#70).
+typedef ReportFonts = (ByteData regular, ByteData bold);
+
 class PdfReportHelper {
+  /// The bundled Noto Sans: unlike the PDF default Helvetica it draws the rupee and euro
+  /// signs, dashes and curly quotes.
+  static Future<ReportFonts> loadFonts() async => (
+        await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+        await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
+      );
+
+  static pw.Document document(ReportFonts fonts) => pw.Document(
+        theme: pw.ThemeData.withFont(
+            base: pw.Font.ttf(fonts.$1), bold: pw.Font.ttf(fonts.$2)),
+      );
+
   /// Free text cut to 200 characters for a PDF cell: a row taller than a page never
   /// finishes laying out.
   static String clip(String text) =>
@@ -55,7 +72,7 @@ class PdfReportHelper {
     required String dateRangeStr,
     String themeName = 'classic',
   }) async {
-    final pdf = pw.Document();
+    final pdf = document(await loadFonts());
 
     // Theme definition
     PdfColor primaryColor;
@@ -350,7 +367,7 @@ class PdfReportHelper {
   }
 
   static String _formatPdfCurrency(double amount, String currencyCode) {
-    return CurrencyFormatter.format(amount, currencyCode).replaceAll('₹', 'Rs.');
+    return CurrencyFormatter.format(amount, currencyCode);
   }
 
   static Future<void> generateAndShareBudgetReport({
@@ -360,7 +377,7 @@ class PdfReportHelper {
     required String monthStr,
     required String currency,
   }) async {
-    final pdf = pw.Document();
+    final pdf = document(await loadFonts());
     
     // Theme definition (Modern Blue look)
     const primaryColor = PdfColors.indigo900;
