@@ -69,7 +69,8 @@ class EntryParser {
 
   static final _asks = RegExp(
       r'\b(?:how\s+(?:much|many|long)|why|when\s+will|where\s+should|should\s+i|can\s+i|could\s+i|am\s+i|'
-      r'is\s+(?:it|that|this)\s+(?:too|enough|ok|okay|good|bad|fine|normal|high))\b',
+      r'is\s+(?:it|that|this)\s+(?:too|enough|ok|okay|good|bad|fine|normal|high)|'
+      r'kitn[aei]|kahan|kab|kyun|kya|kis|kaun|dikhao|batao)\b', // and Hindi: "500 se zyada kharcha kahan hua"
       caseSensitive: false);
 
   /// Whether [text] asks something, also when a figure comes first ("my salary is 50000 how much can
@@ -86,7 +87,7 @@ class EntryParser {
 
   // shortcut: the shared amount reader (planner.dart) does not know these words yet; once it reads
   // them, nothing follows its matches here and this can go.
-  static final _numberWord = RegExp(r'^\s*(thousand|hazaa?r|crores?)\b', caseSensitive: false);
+  static final _numberWord = RegExp(r'^\s*(thousands?|hazaa?r|crores?)\b', caseSensitive: false);
   // After an amount, "Cr" is a bank's credit mark and "L" is lakh or litres: not clear enough to save.
   static final _unclearUnit = RegExp(r'(?<![\d.,])\d[\d,]*(?:\.\d{1,2})?\s*(?:cr|l)\b', caseSensitive: false);
   static final _unclearAfter = RegExp(r'^\s*(?:cr|l)\b', caseSensitive: false);

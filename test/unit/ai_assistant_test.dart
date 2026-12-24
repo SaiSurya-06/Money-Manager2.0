@@ -536,6 +536,7 @@ void main() {
 
     test('amounts written with Indian number words are read in full; unclear units save nothing', () {
       expect(read('spent 5 thousand on shoes'), 'expense 5000.0 Shoes');
+      expect(read('spent 5 thousands on shoes'), 'expense 5000.0 Shoes');
       expect(read('spent 2 hazar on gifts'), 'expense 2000.0 Gifts');
       expect(read('got 1 crore from flat sale'), 'income 10000000.0 Flat sale');
       expect(read('paid Rs. 500/- for haircut'), 'expense 500.0 Haircut');
@@ -614,10 +615,18 @@ void main() {
         'paid 20000 rent today how much is left',
         'got a bonus of 30000 where should i keep it',
         'spent 3000 on food last month vs 2000 this month why',
+        '500 se zyada kharcha kahan hua',
+        'kharcha 2000 se zyada kis par hua',
       ]) {
         expect(EntryParser.asksSomething(q), isTrue, reason: q);
       }
-      for (final record in ['spent 100 on pani puri', 'spent 1500 on india vs pakistan tickets', 'paid 800 for rcb vs csk match']) {
+      for (final record in [
+        'spent 100 on pani puri',
+        'spent 1500 on india vs pakistan tickets',
+        'paid 800 for rcb vs csk match',
+        'chai 20 kharcha',
+        'bijli ka bill bhara 1200',
+      ]) {
         expect(EntryParser.asksSomething(record), isFalse, reason: record);
         expect(EntryParser.parse(record, accounts, today: today), isNotNull, reason: record);
       }
