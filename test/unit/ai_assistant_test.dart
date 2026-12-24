@@ -247,6 +247,13 @@ void main() {
       expect(AiConnection.fromJson('{broken'), isNull);
     });
 
+    test('Gemini starts from the newest stable flash model; retired and preview builds come later', () {
+      final r = AiClient.rankModels(AiProvider.gemini, ['aqa', 'gemini-1.5-flash', 'gemini-2.0-flash',
+          'gemini-2.0-flash-live-001', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview']);
+      expect(r.take(3), ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
+      expect(r.length, 7);
+    });
+
     test('the default model follows the service preference, else the first listed', () {
       expect(AiClient.pickDefaultModel(AiProvider.claude, ['claude-haiku-5-5', 'claude-opus-5-5']), 'claude-opus-5-5');
       expect(AiClient.pickDefaultModel(AiProvider.gemini, ['gemini-pro', 'gemini-x-flash']), 'gemini-x-flash');

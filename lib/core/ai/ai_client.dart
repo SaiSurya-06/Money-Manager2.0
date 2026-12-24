@@ -95,15 +95,35 @@ class AiClient {
     return ids.where((id) => !notChat.any(id.toLowerCase().contains)).toList()..sort();
   }
 
-  /// The first id matching the provider's preference list, else the first one.
+  /// The first id [rankModels] gives, or null when there are none.
   static String? pickDefaultModel(AiProvider provider, List<String> models) {
+    final ranked = rankModels(provider, models);
+    return ranked.isEmpty ? null : ranked.first;
+  }
+
+  // Test, preview and special-purpose builds: listed, but often not open to every key.
+  static const _special = ['preview', 'exp', 'live', 'lite', 'thinking', 'learnlm', 'aqa', 'gemma', 'tuning',
+      'computer', 'robotics', 'native', 'nano'];
+
+  /// [models] in the order to try them: the provider's preferred kinds first,
+  /// within each the newest stable version (old versions are often retired for
+  /// new keys), then everything else as listed.
+  static List<String> rankModels(AiProvider provider, List<String> models) {
+    double version(String id) => double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(id)?.group(0) ?? '') ?? 0;
+    int special(String id) => _special.any(id.toLowerCase().contains) ? 1 : 0;
+    final ranked = <String>[];
     for (final want in provider.preferred) {
-      final exact = models.where((m) => m == want);
-      if (exact.isNotEmpty) return exact.first;
-      final partial = models.where((m) => m.toLowerCase().contains(want));
-      if (partial.isNotEmpty) return partial.first;
+      final matches = models.where((m) => !ranked.contains(m) && m.toLowerCase().contains(want)).toList()
+        ..sort((a, b) {
+          if ((a == want) != (b == want)) return a == want ? -1 : 1;
+          final s = special(a).compareTo(special(b));
+          if (s != 0) return s;
+          final v = version(b).compareTo(version(a));
+          return v != 0 ? v : a.length.compareTo(b.length);
+        });
+      ranked.addAll(matches);
     }
-    return models.isEmpty ? null : models.first;
+    return [...ranked, ...models.where((m) => !ranked.contains(m))];
   }
 
   Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
@@ -130,7 +150,7 @@ class AiClient {
         400 => 'The AI service refused the request. Try another model.',
         401 || 403 => 'This API key was not accepted. Check that it is complete and still active.',
         402 => 'Your AI account has no credit left.',
-        404 => 'This model or address was not found. Pick another model.',
+        404 => 'This model or address was not found. Pick another model under Connect your AI.',
         429 => 'Too many requests or the free limit is used up. Wait a little and try again.',
         _ when status >= 500 => 'The AI service is having trouble right now. Try again later.',
         _ => 'The AI service answered with an error ($status).',

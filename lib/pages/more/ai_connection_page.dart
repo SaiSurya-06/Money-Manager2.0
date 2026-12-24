@@ -62,11 +62,28 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
     try {
       final probe = AiConnection(providerId: _provider.id, apiKey: key, model: '', baseUrl: base);
       final models = await AiClient(probe).listModels();
-      final model = AiClient.pickDefaultModel(_provider, models);
-      if (model == null) throw const AiException('No text models are available with this key.');
-      final connection = probe.withModel(model);
-      // One tiny request proves the key and the model work before anything is saved.
-      await AiClient(connection).complete(system: 'Reply with the word OK.', user: 'OK?');
+      final candidates = AiClient.rankModels(_provider, models).take(4).toList();
+      if (candidates.isEmpty) throw const AiException('No text models are available with this key.');
+      // One tiny request proves the key and a model work before anything is saved. A model the
+      // key cannot use (retired, not open to it, or out of free quota) moves on to the next one;
+      // a key problem stops at once.
+      AiConnection? connection;
+      AiException? last;
+      for (final model in candidates) {
+        try {
+          await AiClient(probe.withModel(model)).complete(system: 'Reply with the word OK.', user: 'OK?');
+          connection = probe.withModel(model);
+          break;
+        } on AiException catch (e) {
+          if (!const {400, 404, 429}.contains(e.status)) rethrow;
+          last = e;
+        }
+      }
+      if (connection == null) {
+        throw AiException(last?.status == 429
+            ? 'This key has no free requests left on its models right now. Try again later, or check its limits.'
+            : 'None of the models on this key answered. Check that the key is for ${_provider.label}.');
+      }
       await ref.read(aiConnectionProvider.notifier).save(connection);
       if (!mounted) return;
       setState(() => _models = models);
