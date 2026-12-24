@@ -70,7 +70,7 @@ class AiAssistant {
   static final _generalAdvice = RegExp(
       r'\b(?:80c|80ccd|80d|gst|itr|tds|tax (?:regime|slab|slabs|saving|savings|planning)|save (?:on )?tax|'
       r'tax[- ]saving|should i invest|(?:best|top) (?:mutual funds?|sips?|stocks?|shares?)|'
-      r'which (?:mutual funds?|sips?|stocks?|shares?)(?! (?:(?:are|is) due|did|do i|have i)))\b',
+      r'which (?:mutual funds?|sips?|stocks?|shares?) (?:should|to|(?:is|are) (?:the )?(?:best|better|good|safe|right)))\b',
       caseSensitive: false);
 
   /// Whether [text] asks for general tax or investment advice rather than about the user's records.

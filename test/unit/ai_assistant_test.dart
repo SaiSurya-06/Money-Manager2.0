@@ -298,6 +298,10 @@ void main() {
         'which sips are due this week',
         'which stocks did i buy last month',
         'which shares do i own',
+        'which sip payments are due this week',
+        'which sips were paid this month',
+        'which stocks are in my portfolio',
+        'which sip is the biggest',
       ]) {
         expect(AiAssistant.looksLikeGeneralAdvice(q), isFalse, reason: q);
       }
