@@ -122,10 +122,12 @@ class DatabaseRetriever {
       String sql = '''
         SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id, t.entry_kind,
           ${LedgerRules.amountMinorSql('t')} AS amount_minor,
-          EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts
+          EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts,
+          pt.title AS parent_title, pt.note AS parent_note
         FROM transaction_log t
         LEFT JOIN category c ON t.category_id = c.id
         LEFT JOIN account a ON t.account_id = a.id
+        LEFT JOIN transaction_log pt ON pt.id = t.parent_id
       ''';
 
       List<dynamic> args = [];
@@ -153,12 +155,13 @@ class DatabaseRetriever {
       final latest = plan.responseType == 'recent_transactions' && targetMonth == null && targetYear == null;
       if (latest) conditions.add("t.parent_id IS NULL AND substr(t.date, 1, 10) <= date('now', 'localtime')");
 
+      // A split part is as large as its split, so a split and its parts are kept or left together.
       if (plan.minAmount != null) {
-        conditions.add("t.amount >= ?");
+        conditions.add("COALESCE(pt.amount, t.amount) >= ?");
         args.add(plan.minAmount);
       }
       if (plan.maxAmount != null) {
-        conditions.add("t.amount <= ?");
+        conditions.add("COALESCE(pt.amount, t.amount) <= ?");
         args.add(plan.maxAmount);
       }
 
@@ -196,9 +199,12 @@ class DatabaseRetriever {
       }
 
       if (plan.merchant != null) {
+        // A split part is also found by its split's title or note, so the parts stand in for it.
         filtered = filtered.where((tx) =>
             _fuzzyMatch(tx['title']?.toString() ?? '', plan.merchant!) ||
             _fuzzyMatch(tx['note']?.toString() ?? '', plan.merchant!) ||
+            _fuzzyMatch(tx['parent_title']?.toString() ?? '', plan.merchant!) ||
+            _fuzzyMatch(tx['parent_note']?.toString() ?? '', plan.merchant!) ||
             _fuzzyMatch(tx['category']?.toString() ?? '', plan.merchant!)).toList();
       }
 

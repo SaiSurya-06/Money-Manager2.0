@@ -35,8 +35,10 @@ class MetricsEngine implements FinancialEngine {
         list.fold(0, (sum, r) => sum + minorOf(r));
 
     final incomeMinor = sumMinor(totalRows.where((r) => r['type'] == 'income'));
-    // A category question is answered from split parts, like category shares.
-    final expenseMinor = sumMinor(context.plan.category != null
+    // A category or merchant question is answered from split parts, like category shares, so a
+    // part found by its own note counts and a split found by its title counts once.
+    final byParts = context.plan.category != null || context.plan.merchant != null;
+    final expenseMinor = sumMinor(byParts
         ? categoryRows
         : totalRows.where((r) => r['type'] == 'expense'));
     final totalIncome = incomeMinor / 100;
@@ -78,8 +80,10 @@ class MetricsEngine implements FinancialEngine {
       'totalExpense': totalExpense,
       'averageAmount': averageAmount,
       'transactionCount': totalRows.length,
-      // Spending entries only: "N transactions at a merchant" must not count income.
-      'expenseCount': totalRows.where((r) => r['type'] == 'expense').length,
+      // Spending entries only: "N transactions at a merchant" must not count income. A split is one.
+      'expenseCount': byParts
+          ? {for (final r in categoryRows) r['parent_id'] ?? r['id']}.length
+          : totalRows.where((r) => r['type'] == 'expense').length,
       'largestTransaction': largestTransaction,
       'categoryShares': categoryShares,
       'merchantShares': merchantShares,

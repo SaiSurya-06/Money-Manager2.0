@@ -337,6 +337,51 @@ void main() {
       expect(reverse.metrics['totalExpense'], 18000.0);
     });
 
+    test('C2 C4 a split counts once, through its parts, at a merchant, on a category and within an amount bound', () async {
+      Future<int> category(String name) async {
+        final found = await db.query('category', where: 'name = ?', whereArgs: [name]);
+        return found.isEmpty
+            ? db.insert('category', {'name': name, 'icon': 'x', 'color': '000000', 'type': 'expense'})
+            : found.first['id'] as int;
+      }
+
+      final shopping = await category('Shopping'), food = await category('Food'), utilities = await category('Utilities');
+      Future<int> row(String title, int minor, int cat, String date, {int? parent, String? note}) =>
+          db.insert('transaction_log', {
+            'account_id': bank, 'category_id': cat, 'title': title, 'amount': minor / 100, 'amount_minor': minor,
+            'type': 'expense', 'date': date, 'note': note, 'parent_id': parent,
+            'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+          });
+      // 7,000.00 filed under Shopping, split into Food 4,000.00 (its own note) and Utilities 3,000.00.
+      final bazaar = await row('UAT_Big Bazaar', 700000, shopping, '2026-11-12');
+      await row('UAT_Big Bazaar (Split)', 400000, food, '2026-11-12', parent: bazaar, note: 'Zomato party order');
+      await row('UAT_Big Bazaar (Split)', 300000, utilities, '2026-11-12', parent: bazaar);
+      await row('UAT_Amazon', 349900, shopping, '2026-11-14');
+      // 6,000.00 found only by its own note, split into parts with the empty note the form saves.
+      final weekly = await row('UAT_Weekly groceries', 600000, shopping, '2026-11-16', note: 'DMart Andheri');
+      await row('UAT_Weekly groceries (Split)', 450000, food, '2026-11-16', parent: weekly, note: '');
+      await row('UAT_Weekly groceries (Split)', 150000, other, '2026-11-16', parent: weekly, note: '');
+      await add('UAT_Rent', 2200000, 'expense', '2026-11-03');
+
+      // Shopping kept only the 3,499.00; the splits' money went to their parts' categories.
+      expect((await ask('How much did I spend on shopping in November?')).coaching.summary,
+          'You spent **₹3,499.00** at **shopping** in November 2026, across **1** transaction.');
+      expect((await ask('How much did I spend at zomato in November?')).coaching.summary,
+          'You spent **₹4,000.00** at **zomato** in November 2026, across **1** transaction.');
+      expect((await ask('How much did I spend at bazaar in November?')).coaching.summary,
+          'You spent **₹7,000.00** at **bazaar** in November 2026, across **1** transaction.');
+      expect((await ask('How much did I spend at dmart in November?')).coaching.summary,
+          'You spent **₹6,000.00** at **dmart** in November 2026, across **1** transaction.');
+
+      // 22,000.00 + 7,000.00 + 6,000.00 above 5,000.00, with the pie made of the same money.
+      final above = await ask('Show my expenses above 5000 in November with category breakdown');
+      expect(above.coaching.summary, 'For November 2026, the matching transactions add up to **₹35,000.00** spent.');
+      expect(above.metrics['categoryShares'], {'Other': 23500.0, 'Food': 8500.0, 'Utilities': 3000.0});
+      final below = await ask('Show my expenses below 5000 in November with category breakdown');
+      expect(below.coaching.summary, 'For November 2026, the matching transactions add up to **₹3,499.00** spent.');
+      expect(below.metrics['categoryShares'], {'Shopping': 3499.0});
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);
