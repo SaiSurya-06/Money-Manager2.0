@@ -54,6 +54,16 @@ bool? chatBareRecord(String text, String? title) {
       !RegExp(r'(?<!\d),|,(?!\d)').hasMatch(EntryParser.readDate(text)?.rest ?? text);
 }
 
+/// Until when the chat answers on the phone without asking the AI, after the AI failed with [status] at
+/// [now]: until the connection changes for a key or model the service refuses, two minutes for a timeout,
+/// rate limit, outage or no status (no internet), and null, not at all, for any other failure.
+DateTime? chatAiPausedUntil(int? status, DateTime now) => switch (status) {
+      401 || 402 || 403 || 404 => DateTime(9999),
+      null || 408 || 429 => now.add(const Duration(minutes: 2)),
+      int s when s >= 500 => now.add(const Duration(minutes: 2)),
+      _ => null,
+    };
+
 /// A chart from the values saved with the answer, so it matches what was shown then.
 Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
   if (saved is! Map) return null;
@@ -128,6 +138,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// The AI service being asked, named while the answer has not started.
   String? _asking;
+
+  /// The connection whose AI failed, and until when it is not asked. Saving a connection makes a new
+  /// object, so a changed key or model is asked again at once.
+  ({AiConnection connection, DateTime until})? _aiPause;
+
+  void _pauseAi(AiConnection connection, AiException e) {
+    final until = chatAiPausedUntil(e.status, DateTime.now());
+    if (until != null) _aiPause = (connection: connection, until: until);
+  }
 
   @override
   void initState() {
@@ -570,6 +589,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
     await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
+    final pause = _aiPause;
+    if (connection != null && pause != null && identical(pause.connection, connection) &&
+        DateTime.now().isBefore(pause.until)) {
+      // The AI failed just now: answer at once, without the wait and the long notice again.
+      await _addBotText(_aiPausedNote);
+      return RulePlanner().plan(text, _conversationMemory);
+    }
     if (connection != null && connection.shareFigures) {
       if (await _answerWithAi(text, connection)) {
         if (bare == false) await _addBotText(_notRecorded);
@@ -596,6 +622,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             return RulePlanner().plan(text, _conversationMemory);
         }
       } on AiException catch (e) {
+        _pauseAi(connection, e);
         await _addBotText('${e.message} I answered on this phone instead.');
       } catch (e) {
         AppLogger.w('AI assistant reply could not be used', error: e, tag: 'ChatbotPage');
@@ -642,6 +669,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         await _addBotText('$shown …\n\n(${e.message})\n\n${confidence(shown, null)}${timing()}');
         return true;
       }
+      _pauseAi(connection, e);
       await _addBotText('${e.message} I answered on this phone instead.');
     } catch (e) {
       // The error only, never the request or the reply: they hold the user's figures.
@@ -687,6 +715,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   static const _ownDataOnly = "I'm your personal accountant for your own records, so I answer only from your data: "
       'spending, income, budgets, bills, goals and savings. I cannot advise on general tax, investment or legal questions.';
+
+  static const _aiPausedNote =
+      'Answered on this phone, as the AI failed just now. Tap AI connection at the top to check it.';
 
   static const _recordReply = 'To add a record, use the Quick add button on the Dashboard. I opened it here with your '
       'words: check them and tap send. Here I answer questions about your money.';
