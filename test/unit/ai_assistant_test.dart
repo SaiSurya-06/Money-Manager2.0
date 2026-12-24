@@ -264,6 +264,16 @@ void main() {
           throwsA(isA<AiException>()));
     });
 
+    test('a number before "l" or "cr" is never the AI amount, but the other typed amount still is', () async {
+      final fuel = await understand({'kind': 'entry', 'type': 'expense', 'amount': 500, 'title': 'Petrol'}, 'petrol 5 l 500');
+      expect((fuel as AiEntryIntent).amount, 500);
+      await expectLater(understand({'kind': 'entry', 'type': 'expense', 'amount': 5, 'title': 'Petrol'}, 'petrol 5 l 500'),
+          throwsA(isA<AiException>()));
+      await expectLater(
+          understand({'kind': 'entry', 'type': 'income', 'amount': 1.2, 'title': 'Flat sale'}, 'got 1.2 cr from flat sale'),
+          throwsA(isA<AiException>()));
+    });
+
     test("a general advice question is answered from the user's own data only", () async {
       expect(await understand({'kind': 'other'}, 'how much tax can I save under 80C'), isA<OffTopicIntent>());
     });

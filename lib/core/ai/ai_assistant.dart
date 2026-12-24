@@ -194,7 +194,8 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     // A date written in the message is read on the phone, and its numbers are not amounts.
     final written = EntryParser.readDate(message, today: today);
     if (written == null) throw const AiException('The date in your message is not a real day.');
-    final typed = EntryParser.amounts(written.rest)?.map((a) => (a.value * 100).round()).toSet() ?? const <int>{};
+    final typed = EntryParser.amounts(written.rest, dropUnclear: true)?.map((a) => (a.value * 100).round()).toSet() ??
+        const <int>{};
     if (amount == null || amount <= 0 || !typed.contains((amount * 100).round())) {
       throw const AiException('The amount could not be read from your message.');
     }

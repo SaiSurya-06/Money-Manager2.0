@@ -85,14 +85,17 @@ class EntryParser {
   static final _numberWord = RegExp(r'^\s*(thousand|hazaa?r|crores?)\b', caseSensitive: false);
   // After an amount, "Cr" is a bank's credit mark and "L" is lakh or litres: not clear enough to save.
   static final _unclearUnit = RegExp(r'(?<![\d.,])\d[\d,]*(?:\.\d{1,2})?\s*(?:cr|l)\b', caseSensitive: false);
+  static final _unclearAfter = RegExp(r'^\s*(?:cr|l)\b', caseSensitive: false);
 
   /// The amounts in [text] with where they were found, as [AssistantAmounts.all] reads them, and also
   /// "5 thousand", "2 hazar", "1 crore" and "Rs. 500/-". Null when an amount is not clear ("1.2 cr",
-  /// "2.5L") or has more than the 12 whole digits a form accepts.
-  static List<({double value, int start, int end})>? amounts(String text) {
-    if (_unclearUnit.hasMatch(text)) return null;
+  /// "2.5L") or has more than the 12 whole digits a form accepts. With [dropUnclear] an unclear amount
+  /// is only left out, so "petrol 5 l 500" still holds the 500 the AI's amount is checked against.
+  static List<({double value, int start, int end})>? amounts(String text, {bool dropUnclear = false}) {
+    if (!dropUnclear && _unclearUnit.hasMatch(text)) return null;
     final found = <({double value, int start, int end})>[];
     for (final a in AssistantAmounts.all(text)) {
+      if (dropUnclear && _unclearAfter.hasMatch(text.substring(a.end))) continue;
       var minor = (a.value * 100).round();
       var end = a.end;
       final word = _numberWord.firstMatch(text.substring(end));
