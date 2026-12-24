@@ -615,6 +615,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       // Compute AI/ML metrics
       final completedHistory = monthlyData.sublist(monthlyData.length - 1 - completedMonths.length, monthlyData.length - 1);
+      // The score reads finished months, so it does not sink every month until payday;
+      // in a user's first month there is only the running month (AN-01).
+      final scoredHistory = completedHistory.isEmpty ? [monthlyData.last] : completedHistory;
       final aiForecast = AiAnalyst.calculateForecast(completedHistory, categoryMonthlyHistories);
       final aiAnomalies = AiAnalyst.detectAnomalies(transactions, categoryNamesMap, currency);
 
@@ -648,7 +651,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final anomalyCount = aiAnomalies.length;
       // Entries, not split parts, and no card payments or transfers (Audit v2 #58).
       final transactionCount = LedgerRules.totalTransactions(transactions).length;
-      final last6MonthsIncome = monthlyData.map((e) => e.income).toList();
+      final last6MonthsIncome = scoredHistory.map((e) => e.income).toList();
       
       final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan");
       final debtPayments = debtData.isNotEmpty ? (debtData.first['total'] as num?)?.toDouble() ?? 0.0 : 0.0;
@@ -676,8 +679,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       // Without a single income or expense entry there is nothing to score.
       final healthScore = !txRows.any(countsTotal) ? null : FinancialHealthCalculator.calculate(
-        monthlyIncome: monthlyIncome,
-        monthlyExpense: monthlyExpenses,
+        monthlyIncome: scoredHistory.last.income,
+        monthlyExpense: scoredHistory.last.expense,
         budgetCompliance: budgetCompliance,
         debtPayments: debtPayments,
         last6MonthsIncome: last6MonthsIncome,

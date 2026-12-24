@@ -1,0 +1,94 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/analytics/ai_analyst.dart';
+import 'package:money_manager/providers/analytics_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'real_ledger_support.dart';
+
+/// The dashboard health score on the shipped ledger: it reads finished months, so it does
+/// not sink every month until payday (AN-01). Disposable INR data; amounts in paise.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late RealLedger ledger;
+  late Database db;
+  late ProviderContainer container;
+  late int bank, salary, food;
+  final now = DateTime.now();
+
+  String day(int monthsBack, int d) =>
+      DateTime(now.year, now.month - monthsBack, d).toIso8601String().substring(0, 10);
+
+  Future<int> category(String name, String type) => db.insert('category', {
+        'name': name, 'icon': 'x', 'color': '000000', 'type': type, 'is_default': 0,
+      });
+
+  Future<void> loan(String name, {required int balanceMinor, required int emiMinor}) =>
+      db.insert('debt_loan', {
+        'name': name, 'type': 'loan', 'balance': balanceMinor / 100, 'balance_minor': balanceMinor,
+        'original_amount': 500000.0, 'original_amount_minor': 50000000, 'interest_rate': 9.0,
+        'monthly_payment': emiMinor / 100, 'monthly_payment_minor': emiMinor,
+        'start_date': '2024-01-01', 'created_at': '2024-01-01',
+      });
+
+  setUp(() async {
+    ledger = await RealLedger.open();
+    db = ledger.db;
+    bank = await ledger.account('UAT_Bank');
+    salary = await category('UAT_Salary', 'income');
+    food = await category('UAT_Food', 'expense');
+    container = ProviderContainer();
+  });
+
+  tearDown(() async {
+    container.dispose();
+    // Let notifier loads that are still in flight finish before the db closes.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await ledger.dispose();
+  });
+
+  /// Rows are written first, so every completed refresh reads the same ledger.
+  Future<AnalyticsState> loaded() async {
+    container.read(analyticsProvider.notifier).refreshAnalytics();
+    for (var i = 0; i < 100 && !container.read(analyticsProvider).hasData; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    final state = container.read(analyticsProvider);
+    expect(state.hasData, isTrue, reason: 'analytics loaded');
+    expect(state.errorMessage, isNull);
+    expect(state.aiAnomalies, isEmpty, reason: 'the expected scores assume no anomalies');
+    return state;
+  }
+
+  double score({required double income, required double expense, double debt = 0, required List<double> incomes}) =>
+      FinancialHealthCalculator.calculate(
+        monthlyIncome: income,
+        monthlyExpense: expense,
+        budgetCompliance: 100,
+        debtPayments: debt,
+        last6MonthsIncome: incomes,
+        anomalyCount: 0,
+        transactionCount: 1,
+      );
+
+  test('AN-01 the score reads the last finished month, before payday and with a little income', () async {
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(1, 10)); // 1,00,000 last month
+    await ledger.entry(bank, food, 'expense', 8000000, date: day(1, 12)); // 80,000 last month
+    await ledger.entry(bank, food, 'expense', 4000000, date: day(0, 1)); // 40,000 so far, no salary yet
+    await ledger.entry(bank, salary, 'income', 5000, date: day(0, 1)); // 50 of cashback
+    await loan('UAT_HomeLoan', balanceMinor: 30000000, emiMinor: 1000000); // EMI 10,000
+
+    final state = await loaded();
+    expect(state.monthlyIncome, 50, reason: 'the dashboard still shows the running month');
+    expect(state.healthScore,
+        closeTo(score(income: 100000, expense: 80000, debt: 10000, incomes: [100000]), 1e-9));
+  });
+
+  test('AN-01 in the first month the running month is scored, and nothing throws', () async {
+    await ledger.entry(bank, salary, 'income', 5000000, date: day(0, 1)); // 50,000
+    await ledger.entry(bank, food, 'expense', 2000000, date: day(0, 1)); // 20,000
+
+    final state = await loaded();
+    expect(state.healthScore, closeTo(score(income: 50000, expense: 20000, incomes: [50000]), 1e-9));
+  });
+}
