@@ -128,9 +128,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       _show(note: 'Which day? Add it, for example on 5 nov.'); // not sent to the AI: it would pick a day
       return null;
     }
-    // "uber 230": one amount and no money word. Asking is instant, needs no key and guesses nothing.
+    // "uber 230": one amount and no money word. Asking is instant, needs no key and guesses nothing. Not
+    // when it names an account ("5000 to HDFC"): neither chip is a move, and one would reverse the way.
     final spent = EntryParser.parse('spent $text', accounts);
-    if (spent != null && mounted) {
+    if (spent != null && spent.accountId == null && spent.toAccountId == null && mounted) {
       final ways = <({int id, String label, IconData? icon})>[
         (id: 0, label: 'Spent', icon: null),
         (id: 1, label: 'Received', icon: null),
