@@ -307,8 +307,15 @@ class RulePlanner implements Planner {
       // How much of income was kept, not progress toward goals.
       responseType = 'savings_rate';
     } else if (_has(clean, 'save more|save money|spend less|cut (?:back|down)') && !_has(clean, 'goal|goals')) {
-      // How to save is about where the money goes: the month overview, not the goal list.
-      targetType = null;
+      // How to save is about where the money goes, not the goal list: the spending named, or
+      // the month overview.
+      if (merchant != null) {
+        intent = responseType = 'merchant_search';
+      } else if (category != null) {
+        intent = responseType = 'category_spending';
+      } else {
+        targetType = null;
+      }
     } else if (_has(clean, 'goal|goals|save|saving|savings(?! account)')) {
       intent = 'budget';
       responseType = 'goal_progress';

@@ -643,6 +643,15 @@ void main() {
         expect((p.responseType, p.targetType), ('financial_review', null), reason: q);
       }
       expect((await plan('how to save more for my goals')).responseType, 'goal_progress');
+      // With a category or merchant named, its spending is the answer.
+      for (final (q, type) in [
+        ('How can I spend less on food?', 'category_spending'),
+        ('How can I save more on food?', 'category_spending'),
+        ('how to cut down on swiggy', 'merchant_search'),
+        ('save money on netflix', 'merchant_search'),
+      ]) {
+        expect((await plan(q)).responseType, type, reason: q);
+      }
     });
 
     test('OFF-02 what income covers the spending, and average spending, have their own answer', () async {
