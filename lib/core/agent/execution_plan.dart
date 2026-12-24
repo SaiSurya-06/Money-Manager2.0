@@ -175,8 +175,10 @@ class ConversationMemory {
     final leavesLatest = last.responseType == 'recent_transactions' &&
         last.targetYear == null &&
         responseType != 'recent_transactions';
-    // A follow-up year ("and in 2025?") does not replace the month of an answer about one month.
+    // A follow-up year ("and in 2025?") does not replace the month of an answer about one month,
+    // and such an answer after a year answer ("and budget status?") takes its own month.
     final keepPeriod = !leavesLatest &&
+        !(last.targetMonth == null && RulePlanner.monthAnswers.contains(responseType)) &&
         (comparesLast ||
             !RulePlanner.namesPeriod(query) ||
             (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType)));

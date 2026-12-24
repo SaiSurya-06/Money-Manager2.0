@@ -695,6 +695,18 @@ void main() {
       await say('Budget status for November');
       final budget = await say('and in 2025?');
       expect((budget.responseType, budget.targetMonth, budget.targetYear), ('budget_status', 11, 2026));
+      // After a year answer, an answer about one month takes this month, and a comparison the month before.
+      for (final next in ['and budget status?', 'what about my budgets?']) {
+        await say('Total spending this year');
+        final budgets = await say(next);
+        expect((budgets.responseType, budgets.targetMonth, budgets.targetYear), ('budget_status', 12, 2026), reason: next);
+      }
+      for (final first in ['Total spending this year', 'How much did I spend in 2025?']) {
+        await say(first);
+        final why = await say('and why did it increase?');
+        expect((why.responseType, (why.targetMonth, why.targetYear, why.comparisonMonth, why.comparisonYear)),
+            ('comparison', (12, 2026, 11, 2026)), reason: first);
+      }
     });
 
     test('OFF-14 the next day a recurring payment is recorded follows the posting rules', () {
