@@ -270,8 +270,9 @@ void main() {
     final sheet = find.byType(QuickAddSheet);
     await settle(tester, () => sheet.evaluate().isNotEmpty);
 
-    expect(find.descendant(of: sheet, matching: find.text(record)), findsOneWidget,
-        reason: 'the words are in the box; nothing is saved until send is tapped there');
+    // The box itself: the record is also one of the sheet's example chips.
+    expect(tester.widget<TextField>(find.descendant(of: sheet, matching: find.byType(TextField))).controller!.text,
+        record, reason: 'the words are in the box; nothing is saved until send is tapped there');
     expect(find.textContaining('To add a record, use the Quick add button on the Dashboard.'), findsOneWidget);
     expect(find.textContaining('the small one above +'), findsNothing);
     expect(analytics.calls, 0, reason: 'a record is not answered');
