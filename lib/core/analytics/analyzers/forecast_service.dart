@@ -2,6 +2,7 @@ import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../explainable_value.dart';
 import '../models/monthly_forecast.dart';
+import '../month_end_projection.dart';
 import 'income_predictor.dart';
 import 'cash_flow_predictor.dart';
 import 'goal_predictor.dart';
@@ -35,13 +36,17 @@ class ForecastService implements Capability<MonthlyForecast> {
     final int totalDays = DateTime(now.year, now.month + 1, 0).day;
     final int elapsedDays = now.day > 0 ? now.day : 1;
 
-    // 1. Spending Forecast
-    final double projectedSpend = (spentSoFar / elapsedDays) * totalDays;
+    // 1. Spending Forecast: what earlier months spent on the days still to come, or the pace so
+    // far when there is no earlier month (A1).
+    final int? usualMinor = monthEndSpendMinor(spendingRows(context.snapshot.transactions), now);
+    final double projectedSpend = usualMinor != null ? usualMinor / 100 : (spentSoFar / elapsedDays) * totalDays;
     final double spendConfidence = elapsedDays >= 20 ? 0.95 : (elapsedDays >= 10 ? 0.80 : 0.60);
-    
+
     final predictedMonthEndSpend = ExplainableValue<double>(
       value: projectedSpend,
-      reason: 'Extrapolated from spending burn rate of ${CurrencyFormatter.symbol}${(spentSoFar / elapsedDays).toStringAsFixed(0)}/day over $elapsedDays days.',
+      reason: usualMinor != null
+          ? 'Spent so far plus what up to three earlier months spent on the days still to come.'
+          : 'Extrapolated from spending burn rate of ${CurrencyFormatter.symbol}${(spentSoFar / elapsedDays).toStringAsFixed(0)}/day over $elapsedDays days.',
       confidence: spendConfidence,
       dataUsed: 'Spent: ${CurrencyFormatter.symbol}${spentSoFar.toStringAsFixed(0)}, Month Days: $totalDays',
     );

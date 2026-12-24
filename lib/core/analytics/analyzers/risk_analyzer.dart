@@ -1,5 +1,6 @@
 import '../capability.dart';
 import '../models/financial_risk.dart';
+import '../month_end_projection.dart';
 
 class RiskAnalyzer implements Capability<FinancialRisk> {
   @override
@@ -31,8 +32,12 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
         .where((acc) => acc.type != 'Credit Card')
         .fold(0.0, (sum, acc) => sum + acc.balance);
 
-    // 2. Cash Runway (in months)
-    final double? runway = monthlyExpense > 0 ? totalBalance / monthlyExpense : null;
+    // 2. Cash Runway (in months), against a whole month of spending: so far plus what earlier
+    // months spent on the days still to come. With no earlier month, against the spending so
+    // far, so a new user's day-1 rent is not read as a month 31 times over (A3).
+    final int? usualMinor = monthEndSpendMinor(spendingRows(context.snapshot.transactions), context.snapshot.selectedDate);
+    final double monthSpend = usualMinor != null ? usualMinor / 100 : monthlyExpense;
+    final double? runway = monthSpend > 0 ? totalBalance / monthSpend : null;
 
     // 3. DTI, on the usual income before payday (A3)
     final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);

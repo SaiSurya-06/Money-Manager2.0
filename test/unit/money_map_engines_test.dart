@@ -2,13 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/analytics/financial_snapshot.dart';
 import 'package:money_manager/core/analytics/models/money_intelligence_report.dart';
 import 'package:money_manager/core/analytics/money_intelligence_engine.dart';
+import 'package:money_manager/core/analytics/month_end_projection.dart';
 import 'package:money_manager/models/account.dart';
+import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/debt_loan.dart';
 import 'package:money_manager/models/transaction.dart';
 
 /// The Money Map engines behind the Budgets advice, alerts and purchase check, run end to end
-/// on invented INR data with fixed dates (engines pass 1: A3, V1).
+/// on invented INR data with fixed dates (engines pass 1: A1, A3, V1).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const salary = 1, rent = 2, food = 3, refunds = 5;
@@ -38,10 +40,25 @@ void main() {
         ],
       ];
 
+  /// Three finished months before December 2026: rent of 20,000 on the 1st and 24,000 more
+  /// spent over the month, 44,000 in all.
+  List<Transaction> rentOnTheFirst() => [
+        for (var month = 9; month <= 11; month++) ...[
+          tx('income', salary, 80000, DateTime(2026, month, 1)),
+          tx('expense', rent, 20000, DateTime(2026, month, 1)),
+          for (var day = 3; day <= 24; day += 3) tx('expense', food, 3000, DateTime(2026, month, day)),
+        ],
+      ];
+  // 40,000 of budgets: Rent 20,000 and Food 20,000.
+  final budgets = [
+    const Budget(id: 1, categoryId: rent, month: '2026-12', limitAmount: 20000),
+    const Budget(id: 2, categoryId: food, month: '2026-12', limitAmount: 20000),
+  ];
+
   Future<MoneyIntelligenceReport> run(List<Transaction> rows, DateTime day,
-          {List<DebtLoan> debts = const [], double cash = 200000}) =>
+          {List<DebtLoan> debts = const [], double cash = 200000, List<Budget> budgets = const []}) =>
       MoneyIntelligenceOrchestrator.instance.orchestrate(FinancialSnapshot(
-        transactions: rows, categories: categories, budgets: const [], goals: const [], debts: debts,
+        transactions: rows, categories: categories, budgets: budgets, goals: const [], debts: debts,
         accounts: [bank(cash)], selectedMonth: '2026-12', selectedDate: day,
       ));
 
@@ -78,6 +95,64 @@ void main() {
       ));
       expect(closed.risk.debtToIncomeRatio, closeTo(5000 / 500, 1e-9),
           reason: 'a month that is over is rated on what came in');
+    });
+  });
+
+  group('A1 A3 month-end spending is spent so far plus what earlier months spent on the days left', () {
+    ({DateTime date, int minor}) spend(DateTime date, int minor) => (date: date, minor: minor);
+
+    test('a rent paid on the 1st counts once, and nothing earlier means no projection', () {
+      final history = [
+        for (final month in [9, 10, 11]) ...[spend(DateTime(2026, month, 1), 2000000), spend(DateTime(2026, month, 20), 2400000)],
+      ];
+      final today = DateTime(2026, 12, 1);
+      expect(monthEndSpendMinor([...history, spend(today, 2000000)], today), 4400000);
+      expect(monthEndSpendMinor([spend(today, 2000000)], today), isNull);
+    });
+
+    test('the last day adds nothing, even after longer months, and a bill entered ahead counts once', () {
+      final january = [spend(DateTime(2027, 1, 30), 500000)];
+      expect(monthEndSpendMinor([...january, spend(DateTime(2027, 2, 3), 100000)], DateTime(2027, 2, 28)), 100000,
+          reason: 'January 30 is not a February day still to come');
+      final rentOn28th = [for (final month in [9, 10, 11]) spend(DateTime(2026, month, 28), 2000000)];
+      expect(monthEndSpendMinor([...rentOn28th, spend(DateTime(2026, 12, 28), 2000000)], DateTime(2026, 12, 10)),
+          2000000, reason: 'this month\'s rent is already entered, so the usual rent is not added again');
+    });
+
+    test('day 1 after rent: the usual month, not 31 rents, against the budgets', () async {
+      final day1 = DateTime(2026, 12, 1);
+      final report = await run(
+          [...rentOnTheFirst(), tx('income', salary, 80000, day1), tx('expense', rent, 20000, day1)], day1,
+          cash: 60000, budgets: budgets);
+      expect(report.forecast.predictedMonthEndSpend.value, closeTo(44000, 0.01));
+      final drift = report.insights.singleWhere((i) => i.title.startsWith('Drift Warning'));
+      expect(drift.impactAmount, closeTo(4000, 0.01), reason: 'the usual 44,000 is over the 40,000 of budgets');
+      expect(report.risk.cashRunwayMonths, closeTo(60000 / 44000, 1e-9));
+    });
+
+    test('with no earlier month, no drift warning from the first days and runway on spending so far', () async {
+      final day1 = DateTime(2026, 12, 1);
+      final first = await run([tx('income', salary, 80000, day1), tx('expense', rent, 20000, day1)], day1,
+          cash: 60000, budgets: budgets);
+      expect(titles(first), isNot(contains('Drift Warning: Monthly Cap Risk')));
+      expect(titles(first), isNot(contains('Emergency Fund Critical')));
+      expect(first.risk.cashRunwayMonths, closeTo(3, 1e-9));
+
+      final day8 = await run([tx('income', salary, 80000, day1), tx('expense', food, 20000, DateTime(2026, 12, 4))],
+          DateTime(2026, 12, 8), cash: 60000, budgets: budgets);
+      expect(day8.insights.singleWhere((i) => i.title.startsWith('Drift Warning')).impactAmount,
+          closeTo(20000 / 8 * 31 - 40000, 0.01), reason: 'from day 7 the pace so far is projected');
+    });
+
+    test('on day 3 a usual 45,000 month makes 60,000 of cash a short runway', () async {
+      final report = await run([
+        for (var month = 9; month <= 11; month++)
+          for (var day = 3; day <= 27; day += 3) tx('expense', food, 5000, DateTime(2026, month, day)),
+        tx('income', salary, 80000, DateTime(2026, 12, 1)),
+        tx('expense', food, 3000, DateTime(2026, 12, 2)),
+      ], DateTime(2026, 12, 3), cash: 60000);
+      expect(report.risk.cashRunwayMonths, closeTo(60000 / 43000, 1e-9));
+      expect(titles(report), contains('Low Cash Runway'));
     });
   });
 }

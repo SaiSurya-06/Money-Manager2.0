@@ -151,18 +151,25 @@ int budgetSpentMinor(List<Transaction> transactions, int categoryId, String mont
 
 /// The same figure by day of the month (day number -> paise), for the burn-down chart.
 Map<int, int> budgetSpentByDay(List<Transaction> transactions, int categoryId, String month) {
-  final byId = {for (final tx in transactions) if (tx.id != null) tx.id!: tx};
-  final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
   final days = <int, int>{};
-  for (final tx in transactions) {
-    if (splitParents.contains(tx.id) || tx.categoryId != categoryId) continue;
-    final owner = byId[tx.parentId] ?? tx;
-    if (owner.type != 'expense' || !owner.isBudgetIncluded ||
-        owner.isInternal ||
-        !owner.date.toIso8601String().startsWith(month)) {
-      continue;
-    }
-    days[owner.date.day] = (days[owner.date.day] ?? 0) + tx.amountMinorUnits;
+  for (final s in budgetSpends(transactions, {categoryId})) {
+    if (!s.date.toIso8601String().startsWith(month)) continue;
+    days[s.date.day] = (days[s.date.day] ?? 0) + s.minor;
   }
   return days;
+}
+
+/// Budget-eligible spending of [categoryIds] in every month: the date and paise of each row.
+/// Split parts count instead of their parent, under the parent's date and flag.
+List<({DateTime date, int minor})> budgetSpends(List<Transaction> transactions, Set<int> categoryIds) {
+  final byId = {for (final tx in transactions) if (tx.id != null) tx.id!: tx};
+  final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+  final spends = <({DateTime date, int minor})>[];
+  for (final tx in transactions) {
+    if (splitParents.contains(tx.id) || !categoryIds.contains(tx.categoryId)) continue;
+    final owner = byId[tx.parentId] ?? tx;
+    if (owner.type != 'expense' || !owner.isBudgetIncluded || owner.isInternal) continue;
+    spends.add((date: owner.date, minor: tx.amountMinorUnits));
+  }
+  return spends;
 }
