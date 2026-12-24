@@ -25,12 +25,13 @@ void main() {
       await ledger.entry(bank, category, 'expense', 3750000, date: '$year-12-20');
     }
     await ledger.entry(bank, category, 'expense', 750000, date: '2026-12-05');
+    await ledger.entry(bank, category, 'expense', 2000000, date: '2026-12-28'); // rent entered ahead
 
     final running = await AdvancedAnalyticsQueries.yearOnYear(ledger.db, 2026, 12, today: DateTime(2026, 12, 5));
-    expect(spent(running), [750000, 750000, 750000]);
+    expect(spent(running), [750000, 750000, 750000], reason: 'this year is counted to today too');
 
     final over = await AdvancedAnalyticsQueries.yearOnYear(ledger.db, 2026, 12, today: DateTime(2027, 1, 2));
-    expect(spent(over), [4500000, 4500000, 750000], reason: 'a month that is over is compared whole');
+    expect(spent(over), [4500000, 4500000, 2750000], reason: 'a month that is over is compared whole');
   });
 
   test('on 29 February an earlier February is counted to its last day', () async {

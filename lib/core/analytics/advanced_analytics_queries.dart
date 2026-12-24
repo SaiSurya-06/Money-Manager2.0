@@ -32,9 +32,9 @@ class AdvancedAnalyticsQueries {
 
   /// Year-on-year tab: income and spending of [month] (1-12) for [year] and the two years before,
   /// oldest first. Totals match the dashboard (person categories included, as there). While that
-  /// month is still running on [today], the earlier years count only the same days, up to
-  /// today's day of the month, so 1-5 December is not set against whole Decembers (AN-03). This
-  /// year's figure stays the month as recorded, as on the dashboard.
+  /// month is still running on [today], every year counts only the same days, up to today's day
+  /// of the month, so 1-5 December is not set against whole Decembers and a bill entered ahead
+  /// is not set against a year without it (AN-03), as on the Trend Analytics card.
   static Future<List<Map<String, dynamic>>> yearOnYear(DatabaseExecutor db, int year, int month,
       {DateTime? today}) async {
     final now = today ?? DateTime.now();
@@ -43,7 +43,7 @@ class AdvancedAnalyticsQueries {
     for (var offset = 2; offset >= 0; offset--) {
       final y = year - offset;
       final range = DateHelpers.monthRange('$y-${month.toString().padLeft(2, '0')}');
-      if (running && offset > 0) {
+      if (running) {
         // The day after today's day in that year, or the 1st of the next month when it is shorter.
         final next = DateTime(y, month, now.day + 1);
         final end = next.month == month ? next : DateTime(y, month + 1);
