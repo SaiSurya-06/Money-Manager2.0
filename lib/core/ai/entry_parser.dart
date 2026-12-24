@@ -238,7 +238,7 @@ class EntryParser {
     }
     final verbs = {..._expenseVerbs, ..._incomeVerbs, ..._transferVerbs};
     final tokens = rest
-        .replaceAll(RegExp(r'[₹,.!]'), ' ')
+        .replaceAll(RegExp(r'(?:₹|[,.!])'), ' ')
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty && !verbs.contains(t.toLowerCase()))
         .toList();

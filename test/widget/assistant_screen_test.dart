@@ -206,8 +206,10 @@ void main() {
 
   testWidgets('105 the welcome message groups digits and shows cash flow to the paisa', (tester) async {
     await open(tester, welcome);
-    expect(find.textContaining('- **Net Worth**: **₹0.00**'), findsOneWidget);
-    expect(find.textContaining('- **Cash Flow**: Income ₹0.00 / Expenses ₹0.00'), findsOneWidget);
+    // The **marks** in the saved text show as bold, not as stars.
+    expect(find.textContaining('- Net Worth: ₹0.00'), findsOneWidget);
+    expect(find.textContaining('- Cash Flow: Income ₹0.00 / Expenses ₹0.00'), findsOneWidget);
+    expect(find.textContaining('**'), findsNothing);
   });
 
   testWidgets('105 Clear History asks first: Cancel keeps everything, Clear deletes it', (tester) async {

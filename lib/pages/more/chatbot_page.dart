@@ -700,7 +700,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  ai == null ? 'Works on this phone' : 'AI: ${ai.provider.label}',
+                  ai == null ? 'Offline assistant' : 'AI: ${ai.provider.label}',
                   style: const TextStyle(
                     fontSize: 10,
                     color: Colors.grey,
