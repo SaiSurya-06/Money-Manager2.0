@@ -141,9 +141,9 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     child: _buildValueCard(
                       title: 'Safe to Spend Today',
                       value: CurrencyFormatter.format(derivedValues.safeToSpendToday, currency),
-                      subtitle: 'Keep budget compliance',
+                      subtitle: derivedValues.safeToSpendToday < 0 ? "Over today's allowance" : 'Keep budget compliance',
                       isDark: isDark,
-                      highlightColor: Colors.green,
+                      highlightColor: derivedValues.safeToSpendToday < 0 ? AppColors.expense : Colors.green,
                     ),
                   ),
                 ],

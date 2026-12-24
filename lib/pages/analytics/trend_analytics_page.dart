@@ -276,8 +276,11 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     monthlyBudgetMinor: thisMonth?.limitMinor ?? 0,
     transactions: transactions,
   ).today;
-  final double safeToSpendToday =
-      today == null || today.remainingMinor < 0 ? 0.0 : today.remainingMinor / 100;
+  // An overspent day stays negative, as on the Money Map (MISS-3); with no limit set there is
+  // no allowance to be over, so it stays 0.
+  final double safeToSpendToday = today == null || (thisMonth?.limitMinor ?? 0) <= 0
+      ? 0.0
+      : today.remainingMinor / 100;
 
   // Velocity and acceleration set each month's 1st up to today's day against the same days of
   // the months before; a part month against whole ones read as falling spending (AN-03).

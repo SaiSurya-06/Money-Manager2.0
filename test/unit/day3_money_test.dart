@@ -804,8 +804,31 @@ void main() {
         transactions: container.read(transactionsProvider).transactions,
       ).today!.remainingMinor;
       expect(container.read(budgetsProvider).selectedMonth, '2001-01');
-      expect(container.read(derivedAnalyticsProvider).safeToSpendToday,
-          expected < 0 ? 0 : expected / 100);
+      // An overspent day shows as negative, as on the Money Map (MISS-3).
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
+    });
+
+    test('MISS-3 an overspent day shows how far over it is; with no limit it stays 0', () async {
+      // Rs 1,50,000 spent today against a Rs 31,000 month: well past any day's allowance.
+      await dao.insertTransaction(entry(150000, date: DateTime(now.year, now.month, now.day)));
+      await container.read(transactionsProvider.notifier).loadTransactions();
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      await eventually(() => container.read(currentMonthBudgetsProvider).hasValue, 'no budgets loaded');
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday, 0, reason: 'no limit set');
+
+      await budget(food, 3100000);
+      container.invalidate(currentMonthBudgetsProvider);
+      await eventually(
+          () => container.read(currentMonthBudgetsProvider).valueOrNull?.limitMinor == 3100000,
+          'current month budget');
+      final expected = DailySpendingCalculator.calculate(
+        year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
+        transactions: container.read(transactionsProvider).transactions,
+      ).today!.remainingMinor;
+      expect(expected, lessThan(0));
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
+      await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     });
 
     test('#68 with only a plan, the limit is this month\'s plan share on any selected month', () async {
