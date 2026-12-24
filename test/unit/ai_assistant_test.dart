@@ -511,6 +511,20 @@ void main() {
       expect(read('sent 500 to meera'), 'expense 500.0 Meera');
     });
 
+    test('a card bill paid is a move into the card; a purchase on the card stays spending', () {
+      final withCard = [account(1, 'HDFC'), account(3, 'SBI Card').copyWith(type: 'Credit Card')];
+      ParsedEntry? card(String text) => EntryParser.parse(text, withCard, today: today);
+      final bill = card('paid 12000 sbi card bill')!;
+      expect((bill.type, bill.accountId, bill.toAccountId), ('transfer', null, 3), reason: 'the quick-add box picks the source');
+      final named = card('paid 12000 to SBI Card from HDFC')!;
+      expect((named.type, named.accountId, named.toAccountId), ('transfer', 1, 3));
+      for (final purchase in ['paid 999 for netflix from sbi card', 'paid 1500 electricity bill on sbi card', 'paid jio bill 299 with sbi card']) {
+        final e = card(purchase)!;
+        expect((e.type, e.accountId), ('expense', 3), reason: purchase);
+      }
+      expect(card('paid 12000 credit card bill'), isNull, reason: 'which card is not named');
+    });
+
     test('questions and unclear records are never saved', () {
       expect(EntryParser.parse('how much did I spend on food', accounts), isNull);
       expect(EntryParser.parse('spent 100?', accounts), isNull);

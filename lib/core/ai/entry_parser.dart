@@ -39,6 +39,9 @@ class EntryParser {
   // Someone else paid the user: "ravi paid me 500", "mom gave me 2000", "ravi transferred 500 to me".
   static final _toMe = RegExp(r'\b(?:paid|pay|gave|sent|send|transferred|transfer)\s+me\b|\bto\s+me\b');
   static final _gotPaid = RegExp(r'\b(?:got|get)\s+paid\b');
+  // A card's bill right after its name ("sbi card bill", "sbi credit card dues"), or a card bill unnamed.
+  static final _billAfter = RegExp(r'^\s+(?:credit\s+)?(?:card\s+)?(?:bill|due|dues|payment)\b');
+  static final _cardBill = RegExp(r'\bcard\s+(?:bill|due|dues|payment)\b');
   static const _questionStarts = {
     'how', 'what', 'why', 'when', 'where', 'which', 'who', 'show', 'list', 'compare', 'did', 'do',
     'does', 'can', 'could', 'should', 'is', 'are', 'am', 'will', 'tell', 'give', 'find', 'total',
@@ -215,8 +218,23 @@ class EntryParser {
 
     int? accountId;
     int? toAccountId;
+    if (type == 'expense') {
+      // A card bill paid ("paid 12000 to SBI Card", "paid sbi card bill") moves money into the card: it is
+      // not spending. "paid 1500 electricity bill on sbi card" stays a purchase on the card.
+      final cards = {for (final a in accounts) if (a.type == 'Credit Card') a.id};
+      toAccountId = named
+          .where((a) => cards.contains(a.id) &&
+              (_after(lower, 'to', [a]) != null || _billAfter.hasMatch(lower.substring(a.at + a.name.length))))
+          .firstOrNull
+          ?.id;
+      if (toAccountId != null) {
+        type = 'transfer';
+      } else if (_cardBill.hasMatch(lower) && !named.any((a) => cards.contains(a.id))) {
+        return null; // "paid 12000 credit card bill": a card bill, but not which card
+      }
+    }
     if (type == 'transfer') {
-      toAccountId = _after(lower, 'to', named) ?? (named.length >= 2 ? named[1].id : null);
+      toAccountId ??= _after(lower, 'to', named) ?? (named.length >= 2 ? named[1].id : null);
       accountId = _after(lower, 'from', named) ??
           named.map<int?>((a) => a.id).firstWhere((id) => id != toAccountId, orElse: () => null);
       if (toAccountId != null && toAccountId == accountId) return null;

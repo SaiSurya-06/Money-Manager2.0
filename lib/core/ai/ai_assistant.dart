@@ -87,6 +87,7 @@ Otherwise it is a question about the user's money. Reply:
 {"kind":"question","answer":"<one of: account_balance, recent_transactions, largest_transaction, category_spending, merchant_search, comparison, budget_status, goal_progress, savings_rate, income_summary, bills_due, subscription_summary, affordability, financial_review>","merchant":"<shop or service named, or null>","category":"<spending kind named such as food, travel, rent, or null>","type":"expense|income|null","min":<number or null>,"max":<number or null>,"period":{"kind":"month|year|all|other","month":<1-12 or null>,"year":<number or null>},"compare":{"month":<1-12>,"year":<number>} or null,"weekend":<true|false>}
 
 Rules:
+- Paying a credit card bill is a transfer: the card words go in "to" and the paying account in "from".
 - "comparison" is for comparing two months or asking why spending went up or down.
 - "affordability" is for "can I afford" or "should I buy".
 - Asking how to save more, or where the money goes, is a question about the user's money: use "financial_review".

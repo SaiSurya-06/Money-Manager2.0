@@ -10,6 +10,7 @@ import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection_store.dart';
 import '../../core/ai/entry_parser.dart';
+import '../../core/database/category_rules.dart';
 import '../../core/utils/ai_categorization_helper.dart';
 import '../../core/utils/app_logger.dart';
 import '../../core/utils/category_icon_helper.dart';
@@ -164,9 +165,11 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     return latest?.accountId ?? accounts.first.id;
   }
 
+  // A card bill paid is a move into the card ("paid 12000 to SBI Card"), never a category chip.
   List<({int id, String label, IconData? icon})> _categoryOptions(String type) => [
         for (final c in ref.read(categoriesProvider).selectableCategories)
           if (c.id != null &&
+              !CategoryRules.isCardPayment(c) &&
               (type == 'income'
                   ? const {'income', 'both', 'person'}.contains(c.type)
                   : const {'expense', 'both', 'person'}.contains(c.type)))
