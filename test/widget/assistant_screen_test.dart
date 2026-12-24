@@ -319,6 +319,26 @@ void main() {
     expect((await savedRows(tester)).length, 3, reason: 'welcome, question, answer: the fresh figures are not saved');
   });
 
+  testWidgets('M2 an answer the AI wrote shows the phone\'s chart under it again when the chat reopens',
+      (tester) async {
+    await open(tester, welcome);
+    // As the AI path saves it: the question, then the AI's plain text with the phone's chart type.
+    await tester.runAsync(() async {
+      final db = await AppDatabase.instance.database;
+      final at = DateTime.now().toIso8601String();
+      await db.insert('chatbot_message',
+          {'text': 'Compare November vs October', 'is_me': 1, 'timestamp': at, 'chart_type': null});
+      await db.insert('chatbot_message',
+          {'text': 'UAT_AI answer about both months', 'is_me': 0, 'timestamp': at, 'chart_type': 'bar'});
+    });
+
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, find.textContaining('UAT_AI answer'));
+    await settle(tester, () => find.byType(ChatBarChart).evaluate().isNotEmpty);
+    expect(find.byType(ChatBarChart), findsOneWidget);
+    expect(find.textContaining('UAT_AI answer'), findsOneWidget, reason: 'the AI text stays a plain bubble');
+  });
+
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {
     await open(tester, welcome);
     expect(find.text('Offline assistant'), findsOneWidget);

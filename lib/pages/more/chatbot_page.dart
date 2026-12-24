@@ -530,30 +530,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final parsedPlan = await _understand(text, bare);
       if (parsedPlan == null || !mounted) return;
       final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
-
-      // 2. safe SQL tool registry data fetch
-      final fetched = await DatabaseRetriever.retrieve(mergedPlan);
-      if (!mounted) return;
-
-      // 3. Orchestrated Engine Pipeline (with Scenario Engine added)
-      final healthScore = await ref.read(analyticsProvider.notifier).loadHealthScore();
-      final orchestrator = AgentOrchestrator(
-        engines: [
-          MetricsEngine(),
-          InsightEngine(),
-          ScoreEngine(healthScore: healthScore),
-          InvestigationEngine(),
-          PredictionEngine(),
-          DecisionEngine(),
-          ScenarioEngine(),
-          EvaluationEngine(),
-          CoachingEngine(),
-        ],
-      );
-
-      final initialContext = FinancialContext.initial(text, mergedPlan, fetched);
-      final finalContext = await orchestrator.orchestrate(initialContext);
-      if (!mounted) return;
+      final finalContext = await _workOut(text, mergedPlan);
+      if (finalContext == null || !mounted) return;
 
       final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
       final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
@@ -566,21 +544,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       }
 
       // The chart values are saved with the answer, so history shows what was said then (#73).
-      Map<String, dynamic>? chartSpec;
-      if (finalContext.coaching.chartType == 'PIE' && finalContext.metrics['categoryShares'] != null) {
-        chartSpec = {
-          'type': 'pie',
-          'shares': Map<String, double>.from(finalContext.metrics['categoryShares'] as Map),
-        };
-      } else if (finalContext.coaching.chartType == 'BAR' && mergedPlan.comparisonMonth != null) {
-        chartSpec = {
-          'type': 'bar',
-          'val1': (finalContext.metrics['totalExpense'] as num).toDouble(),
-          'val2': (finalContext.metrics['totalExpense'] as num).toDouble() - finalContext.investigation.absoluteIncrease,
-          'label1': _getMonthName(mergedPlan.targetMonth ?? DateTime.now().month),
-          'label2': _getMonthName(mergedPlan.comparisonMonth!),
-        };
-      }
+      final chartSpec = _chartSpec(finalContext);
       final Widget? chartWidget = chatChartFromSaved(chartSpec, currencySymbol);
 
       // Persist structured widget package
@@ -634,6 +598,65 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         setState(() => _isTyping = false);
         _scrollToBottom();
       }
+    }
+  }
+
+  /// The phone's own answer to [text] read as [plan]: the records, then every engine. Null when the
+  /// screen closed meanwhile.
+  Future<FinancialContext?> _workOut(String text, ExecutionPlan plan) async {
+    final fetched = await DatabaseRetriever.retrieve(plan);
+    if (!mounted) return null;
+    final healthScore = await ref.read(analyticsProvider.notifier).loadHealthScore();
+    final orchestrator = AgentOrchestrator(
+      engines: [
+        MetricsEngine(),
+        InsightEngine(),
+        ScoreEngine(healthScore: healthScore),
+        InvestigationEngine(),
+        PredictionEngine(),
+        DecisionEngine(),
+        ScenarioEngine(),
+        EvaluationEngine(),
+        CoachingEngine(),
+      ],
+    );
+    return orchestrator.orchestrate(FinancialContext.initial(text, plan, fetched));
+  }
+
+  /// The values of the chart a worked-out answer shows, or null when it shows none.
+  Map<String, dynamic>? _chartSpec(FinancialContext c) {
+    if (c.coaching.chartType == 'PIE' && c.metrics['categoryShares'] != null) {
+      return {
+        'type': 'pie',
+        'shares': Map<String, double>.from(c.metrics['categoryShares'] as Map),
+      };
+    }
+    if (c.coaching.chartType == 'BAR' && c.plan.comparisonMonth != null) {
+      return {
+        'type': 'bar',
+        'val1': (c.metrics['totalExpense'] as num).toDouble(),
+        'val2': (c.metrics['totalExpense'] as num).toDouble() - c.investigation.absoluteIncrease,
+        'label1': _getMonthName(c.plan.targetMonth ?? DateTime.now().month),
+        'label2': _getMonthName(c.plan.comparisonMonth!),
+      };
+    }
+    return null;
+  }
+
+  /// The chart the phone's own answer to [text] shows, for an answer the AI wrote. Null when it shows none
+  /// or could not be worked out: the AI's answer is then shown alone.
+  Future<({Widget chart, String type})?> _phoneChart(String text) async {
+    try {
+      final c = await _workOut(text, await RulePlanner().plan(text, _conversationMemory));
+      if (c == null || !mounted) return null;
+      final spec = _chartSpec(c);
+      final symbol = CurrencyFormatter.getSymbol(ref.read(authProvider).profile?.preferredCurrency ?? 'USD');
+      final chart = chatChartFromSaved(spec, symbol);
+      return chart == null ? null : (chart: chart, type: spec!['type'] as String);
+    } catch (e) {
+      // The error type only: the message can hold the user's figures.
+      AppLogger.w('Chart for an AI answer could not be worked out: ${e.runtimeType}', tag: 'ChatbotPage');
+      return null;
     }
   }
 
@@ -727,7 +750,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           if (follow) _jumpToBottom();
         });
       });
-      await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}');
+      // The phone's chart for the question stays under the AI's words, and is redrawn when the chat reopens.
+      final chart = await _phoneChart(text);
+      await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}',
+          chart: chart?.chart, chartType: chart?.type);
       return true;
     } on ChatStopped {
       if (shown.isNotEmpty) {
@@ -806,13 +832,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     if (mounted) unawaited(showQuickAddSheet(context, text: text));
   }
 
-  /// An assistant line that is kept in the history.
-  Future<void> _addBotText(String text) async {
-    await _saveMessageToDb(text, false, null);
+  /// An assistant line that is kept in the history, with the [chart] of [chartType] under it.
+  Future<void> _addBotText(String text, {Widget? chart, String? chartType}) async {
+    await _saveMessageToDb(text, false, chartType);
     if (!mounted) return;
     setState(() {
       _streaming = null; // a finished answer takes the place of the one being written
-      _messages.add(ChatMessage(text: text, isMe: false, timestamp: DateTime.now()));
+      _messages.add(ChatMessage(text: text, isMe: false, timestamp: DateTime.now(), chartWidget: chart));
     });
     _scrollToBottom();
   }
@@ -1021,6 +1047,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                             ),
                           ),
                         ),
+                        if (msg.chartWidget != null) ...[
+                          const SizedBox(height: 8),
+                          _renderUiComponent(UiComponent(type: UiComponentType.chart, data: {}), msg.chartWidget),
+                        ],
                       ],
               ),
             ),
