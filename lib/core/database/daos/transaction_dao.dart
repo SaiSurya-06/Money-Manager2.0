@@ -406,6 +406,15 @@ class TransactionDao {
     if (!mapEquals(saved.toMap(), Transaction.fromMap(oldTx.toMap()).toMap())) {
       throw StateError('This transaction changed. Reopen it before editing.');
     }
+    // As on insert and bulk change: Credit Card Payment only on a payment into a card. An
+    // older row that already breaks this can still be edited in other ways.
+    final destination = _balanceDestination(newTx);
+    if (destination == null &&
+        (newTx.categoryId != saved.categoryId || newTx.type != saved.type ||
+            _balanceDestination(saved) != null) &&
+        await CategoryRules.isCardPaymentId(txn, newTx.categoryId)) {
+      throw StateError('Credit Card Payment is only for card payments; use the card payment flow.');
+    }
 
     await _validateAccounts(txn, newTx, previous: saved);
     final updates = newTx.toMap();
