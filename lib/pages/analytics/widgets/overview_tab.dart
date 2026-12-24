@@ -9,6 +9,18 @@ import '../../dashboard/widgets/summary_cards.dart' show healthScoreBand;
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
+/// The line and colour under Safe to Spend Today ([left]), worded as on the Money Map: [capped] when spending
+/// recorded for later this month leaves less than today's own allowance. Zero is not good news, so only a
+/// figure above zero is green.
+({String subtitle, Color? color}) safeTodayNote(double left, {required bool hasLimit, required bool capped}) {
+  if (!hasLimit) return (subtitle: 'Set a budget or plan to see this', color: null);
+  if (left > 0) return (subtitle: 'Keep budget compliance', color: Colors.green);
+  if (left < 0 && capped) {
+    return (subtitle: 'Spending recorded for later this month uses the rest of this month’s budget', color: AppColors.expense);
+  }
+  return (subtitle: 'Nothing left to spend today', color: left < 0 ? AppColors.expense : null);
+}
+
 class OverviewTab extends ConsumerStatefulWidget {
   const OverviewTab({super.key});
 
@@ -22,6 +34,8 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
   @override
   Widget build(BuildContext context) {
     final derivedValues = ref.watch(derivedAnalyticsProvider);
+    final safeToday = safeTodayNote(derivedValues.safeToSpendToday,
+        hasLimit: derivedValues.hasSpendingLimit, capped: derivedValues.safeToSpendCapped);
     final analyticsState = ref.watch(analyticsProvider);
     final authState = ref.watch(authProvider);
 
@@ -141,9 +155,9 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     child: _buildValueCard(
                       title: 'Safe to Spend Today',
                       value: CurrencyFormatter.format(derivedValues.safeToSpendToday, currency),
-                      subtitle: derivedValues.safeToSpendToday < 0 ? 'Nothing left to spend today' : 'Keep budget compliance',
+                      subtitle: safeToday.subtitle,
                       isDark: isDark,
-                      highlightColor: derivedValues.safeToSpendToday < 0 ? AppColors.expense : Colors.green,
+                      highlightColor: safeToday.color,
                     ),
                   ),
                 ],

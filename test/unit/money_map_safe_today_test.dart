@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/analytics/daily_budget_calculator.dart';
 import 'package:money_manager/models/transaction.dart';
+import 'package:money_manager/pages/analytics/widgets/overview_tab.dart';
+import 'package:money_manager/theme/app_theme.dart';
 
 /// MAP-2: Safe to Spend Today never offers more than the month has left once
 /// spending recorded for later this month is counted. INR, figures in paise.
@@ -37,5 +40,15 @@ void main() {
       transactions: const [], referenceDate: DateTime(2026, 11, 15),
     );
     expect(summary.safeTodayMinor, isNull);
+  });
+
+  test('Trend Analytics words Safe to Spend Today as the Money Map does, and zero is not green', () {
+    expect(safeTodayNote(0, hasLimit: false, capped: false), (subtitle: 'Set a budget or plan to see this', color: null));
+    expect(safeTodayNote(0, hasLimit: true, capped: false), (subtitle: 'Nothing left to spend today', color: null));
+    expect(safeTodayNote(354.84, hasLimit: true, capped: true), (subtitle: 'Keep budget compliance', color: Colors.green));
+    expect(safeTodayNote(-1000, hasLimit: true, capped: false),
+        (subtitle: 'Nothing left to spend today', color: AppColors.expense));
+    expect(safeTodayNote(-1000, hasLimit: true, capped: true),
+        (subtitle: 'Spending recorded for later this month uses the rest of this month’s budget', color: AppColors.expense));
   });
 }

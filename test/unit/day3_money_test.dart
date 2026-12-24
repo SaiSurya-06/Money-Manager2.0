@@ -815,6 +815,7 @@ void main() {
       container.listen(derivedAnalyticsProvider, (_, __) {});
       await eventually(() => container.read(currentMonthBudgetsProvider).hasValue, 'no budgets loaded');
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday, 0, reason: 'no limit set');
+      expect(container.read(derivedAnalyticsProvider).hasSpendingLimit, isFalse);
 
       await budget(food, 3100000);
       container.invalidate(currentMonthBudgetsProvider);
@@ -848,6 +849,8 @@ void main() {
       );
       expect(summary.safeTodayMinor, -100000);
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday, -1000.0);
+      // On the last day the rent is today's own spending, so nothing later caps it.
+      expect(container.read(derivedAnalyticsProvider).safeToSpendCapped, now.day != lastDay.day);
       await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });

@@ -43,6 +43,10 @@ class DerivedAnalyticsValues {
   final double projectedMonthEndBalance;
   final double runwayDays;
   final double safeToSpendToday;
+  /// Whether a budget or plan sets this month's limit, and whether [safeToSpendToday] is below today's own
+  /// allowance because of spending recorded for later this month.
+  final bool hasSpendingLimit;
+  final bool safeToSpendCapped;
   final double velocity;
   final double acceleration;
   final String velocityTrendText;
@@ -77,6 +81,8 @@ class DerivedAnalyticsValues {
     required this.projectedMonthEndBalance,
     required this.runwayDays,
     required this.safeToSpendToday,
+    required this.hasSpendingLimit,
+    required this.safeToSpendCapped,
     required this.velocity,
     required this.acceleration,
     required this.velocityTrendText,
@@ -318,6 +324,8 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     projectedMonthEndBalance: projectedMonthEndBalance,
     runwayDays: runwayDays,
     safeToSpendToday: safeToSpendToday,
+    hasSpendingLimit: (thisMonth?.limitMinor ?? 0) > 0,
+    safeToSpendCapped: daySummary.today != null && daySummary.safeTodayMinor! < daySummary.today!.remainingMinor,
     velocity: velocity,
     acceleration: acceleration,
     velocityTrendText: velocityTrendText,
