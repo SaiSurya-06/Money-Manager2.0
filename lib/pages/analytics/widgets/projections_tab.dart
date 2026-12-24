@@ -46,10 +46,10 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final currentCategorySpends = derivedValues.currentCategorySpends;
 
     // 1. Calculate locally cached Monte Carlo simulations
-    final mData = analyticsState.monthlyData;
     final thisMonthSavings = monthlyIncome - monthlyExpense;
 
-    final monthlySavings = mData.map((d) => d.income - d.expense).toList();
+    // Finished months only; in a user's first month GoalOdds uses this month (AN-04).
+    final monthlySavings = analyticsState.completedHistory.map((d) => d.income - d.expense).toList();
     final inputsKey = GoalOdds.inputsKey(goals, monthlySavings, thisMonthSavings);
     if (_localMonteCarloCache == null || inputsKey != _lastInputsKey) {
       _localMonteCarloCache = GoalOdds.simulate(goals, monthlySavings, thisMonthSavings, now: DateTime.now());

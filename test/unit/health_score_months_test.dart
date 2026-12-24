@@ -31,6 +31,12 @@ void main() {
         'start_date': '2024-01-01', 'created_at': '2024-01-01',
       });
 
+  Future<void> goal(String name, int targetMinor) => db.insert('savings_goal', {
+        'name': name, 'target_amount': targetMinor / 100, 'target_amount_minor': targetMinor,
+        'current_amount': 0.0, 'current_amount_minor': 0,
+        'color': '000000', 'icon': 'x', 'created_at': now.toIso8601String(),
+      });
+
   setUp(() async {
     ledger = await RealLedger.open();
     db = ledger.db;
@@ -90,5 +96,29 @@ void main() {
 
     final state = await loaded();
     expect(state.healthScore, closeTo(score(income: 50000, expense: 20000, incomes: [50000]), 1e-9));
+  });
+
+  test('AN-04 goal timelines use finished months, and a reload keeps them', () async {
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(1, 10)); // 1,00,000 last month
+    await ledger.entry(bank, food, 'expense', 8000000, date: day(1, 12)); // saved 20,000
+    await ledger.entry(bank, food, 'expense', 10000000, date: day(0, 1)); // 1,00,000 so far, no salary yet
+    await goal('UAT_Bike', 12000000); // 1,20,000
+
+    final state = await loaded();
+    expect([for (final m in state.completedHistory) (m.income, m.expense)], [(100000.0, 80000.0)]);
+    final bike = state.aiGoalProjections.single;
+    expect(bike.status, 'No target date', reason: 'not Needs Savings from the unfinished month');
+    expect(bike.monthsRemaining, closeTo(6, 1e-9), reason: '1,20,000 at 20,000 a month');
+    expect(state.withStatus(isLoading: true).completedHistory, same(state.completedHistory));
+  });
+
+  test('AN-04 in the first month goal timelines use the running month', () async {
+    await ledger.entry(bank, salary, 'income', 5000000, date: day(0, 1)); // 50,000
+    await ledger.entry(bank, food, 'expense', 2000000, date: day(0, 1)); // saved 30,000
+    await goal('UAT_Bike', 12000000);
+
+    final state = await loaded();
+    expect(state.completedHistory, isEmpty);
+    expect(state.aiGoalProjections.single.monthsRemaining, closeTo(4, 1e-9));
   });
 }

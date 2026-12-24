@@ -64,6 +64,9 @@ class CategoryTrend {
 
 class AnalyticsState {
   final List<MonthlyComparison> monthlyData;
+  /// The finished months of [monthlyData] from the first month with records, oldest
+  /// first; empty in a user's first month (AN-04).
+  final List<MonthlyComparison> completedHistory;
   final List<CategorySpending> categoryData;
   final List<CategorySpending> incomeCategoryData;
   final List<CategorySpending> personCategoryData;
@@ -94,6 +97,7 @@ class AnalyticsState {
 
   AnalyticsState({
     required this.monthlyData,
+    this.completedHistory = const [],
     required this.categoryData,
     this.incomeCategoryData = const [],
     this.personCategoryData = const [],
@@ -125,6 +129,7 @@ class AnalyticsState {
 
   AnalyticsState withStatus({required bool isLoading, String? errorMessage}) => AnalyticsState(
         monthlyData: monthlyData,
+        completedHistory: completedHistory,
         categoryData: categoryData,
         incomeCategoryData: incomeCategoryData,
         personCategoryData: personCategoryData,
@@ -624,20 +629,11 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final List<Map<String, dynamic>> goalsData = await db.query('savings_goal');
       final List<SavingsGoal> goalsList = goalsData.map((map) => SavingsGoal.fromMap(map)).toList();
 
-      double averageSavingsVelocity = 0.0;
-      if (monthlyData.isNotEmpty) {
-        int count = 0;
-        double savingsSum = 0.0;
-        for (int i = monthlyData.length - 1; i >= 0 && count < 3; i--) {
-          savingsSum += (monthlyData[i].income - monthlyData[i].expense);
-          count++;
-        }
-        if (count > 0) {
-          averageSavingsVelocity = savingsSum / count;
-        }
-      }
-      
-      final List<double> monthlySavingsHistory = monthlyData.map((e) => e.income - e.expense).toList();
+      // Goal timelines read finished months too: months before the first record and the
+      // unfinished month are not savings of zero (AN-04).
+      final List<double> monthlySavingsHistory = scoredHistory.map((e) => e.income - e.expense).toList();
+      final recentSavings = monthlySavingsHistory.reversed.take(3);
+      final averageSavingsVelocity = recentSavings.reduce((a, b) => a + b) / recentSavings.length;
       final aiGoalProjections = AiAnalyst.projectSavingsTimeline(goalsList, averageSavingsVelocity, monthlySavingsHistory);
 
       final aiRecommendations = AiAnalyst.generateRecommendations(
@@ -694,6 +690,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       state = AnalyticsState(
         monthlyData: monthlyData,
+        completedHistory: completedHistory,
         categoryData: categoryData,
         incomeCategoryData: incomeCategoryData,
         personCategoryData: personCategoryData,
