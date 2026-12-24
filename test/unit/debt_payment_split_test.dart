@@ -133,6 +133,16 @@ void main() {
     expect(await minor('debt_loan', debt), 0);
   });
 
+  test('VER-4 a payment keeps the day it was debited and is still saved now', () async {
+    final debt = await newDebt(50000000);
+    await debts.recordPayment(
+        debtId: debt, fromAccountId: bank, amountMinor: 1062352, interestMinor: 416667,
+        date: DateTime(2026, 10, 31), now: day);
+    final rows = await db.query('transaction_log', orderBy: 'id');
+    expect(rows.map((r) => r['date']), ['2026-10-31', '2026-10-31']);
+    expect(rows.map((r) => r['created_at']), [day.toIso8601String(), day.toIso8601String()]);
+  });
+
   test('the screens show a linked debt at its account balance and prefill one month of interest', () {
     final card = Account(
         id: 3, name: 'UAT_Card', type: 'Credit Card', balance: -60000, icon: 'x',

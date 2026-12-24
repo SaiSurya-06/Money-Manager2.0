@@ -61,12 +61,14 @@ class DebtLoanDao {
   /// A debt linked to an active account owes what that account owes, and the
   /// payment credits that account (a transfer, not spending). For any other debt
   /// [interestMinor] of the payment is the month's interest: it is saved as its
-  /// own expense and only the rest lowers the debt.
+  /// own expense and only the rest lowers the debt. [date] is the day the entries
+  /// are dated, today when it is not given.
   Future<void> recordPayment(
       {required int debtId,
       required int fromAccountId,
       required int amountMinor,
       int interestMinor = 0,
+      DateTime? date,
       DateTime? now}) async {
     final db = await _dbProvider.database;
     await db.transaction((txn) async {
@@ -104,6 +106,7 @@ class DebtLoanDao {
         }
       }
       final at = now ?? DateTime.now();
+      final day = (date ?? at).toIso8601String().substring(0, 10);
       // A plain expense, so it is not tied to the debt: Undo of the payment keeps
       // it, and it can be edited or deleted like any other expense.
       if (interestMinor > 0) {
@@ -114,7 +117,7 @@ class DebtLoanDao {
           'amount': interestMinor / 100,
           'amount_minor': interestMinor,
           'type': 'expense',
-          'date': at.toIso8601String().substring(0, 10),
+          'date': day,
           'note': 'Interest on debt/loan "${owed.name}".',
           'recurrence': 'none',
           'is_private': 0,
@@ -131,7 +134,7 @@ class DebtLoanDao {
         'amount': principal / 100,
         'amount_minor': principal,
         'type': target == null ? 'expense' : 'transfer',
-        'date': at.toIso8601String().substring(0, 10),
+        'date': day,
         'note': 'Payment towards debt/loan "${owed.name}".',
         'recurrence': 'none',
         'is_private': 0,

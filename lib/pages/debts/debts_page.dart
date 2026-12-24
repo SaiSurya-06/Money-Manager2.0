@@ -10,6 +10,7 @@ import '../../models/debt_loan.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/owned_entries_sheet.dart';
+import '../../widgets/common/picker_theme.dart';
 import '../../models/account.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
@@ -918,6 +919,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
   final _interestController = TextEditingController();
   int? _accountId;
   bool _saving = false;
+  DateTime? _date; // null: today, when the payment is saved
 
   /// A debt linked to an active account follows that account's balance, so only
   /// the other debts split a payment into interest and principal.
@@ -941,6 +943,19 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
   }
 
   int get _amountMinor => Money.fromMajorUnits(double.tryParse(_amountController.text) ?? 0.0).minorUnits;
+
+  /// An EMI debited on the 31st and recorded on the 1st keeps the 31st.
+  Future<void> _pickDate() async {
+    final current = _date ?? DateTime.now();
+    final limits = InputRules.dateLimits(current);
+    final picked = await showDatePicker(
+        context: context,
+        initialDate: current,
+        firstDate: limits.first,
+        lastDate: limits.last,
+        builder: pickerTheme);
+    if (picked != null && mounted) setState(() => _date = picked);
+  }
 
   /// The interest part in paise: 0 when left empty, -1 when it is not a number.
   int get _interestMinor {
@@ -988,7 +1003,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
     setState(() => _saving = true);
     final success = await ref
         .read(debtsProvider.notifier)
-        .recordPayment(debt.id!, amt, selected.id!, interestMinor: interest);
+        .recordPayment(debt.id!, amt, selected.id!, interestMinor: interest, date: _date);
     if (!mounted) return;
     setState(() => _saving = false);
     if (success) {
@@ -1067,6 +1082,17 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
               ),
             ],
           ],
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: _saving ? null : _pickDate,
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Payment date',
+                prefixIcon: Icon(Icons.calendar_today),
+              ),
+              child: Text(DateFormat('MMMM dd, yyyy').format(_date ?? DateTime.now())),
+            ),
+          ),
         ],
       ),
       actions: [
