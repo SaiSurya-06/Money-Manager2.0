@@ -9,27 +9,34 @@ import 'package:money_manager/widgets/common/analytics_load_guard.dart';
 
 import 'ledger_widget_support.dart';
 
-class _Failed extends AnalyticsNotifier {
-  _Failed(super.ref) {
-    state = AnalyticsState(
-      monthlyData: const [],
-      categoryData: const [],
-      netWorthData: const [],
-      errorMessage: 'Your figures could not be loaded.',
-    );
+class _Fixed extends AnalyticsNotifier {
+  _Fixed(super.ref, AnalyticsState fixed) {
+    state = fixed;
   }
 
   @override
   void refreshAnalytics() {}
 }
 
+/// Loaded figures (a null score then means no records), or a failed first load.
+AnalyticsState _figures({bool failed = false}) => AnalyticsState(
+      monthlyData: const [],
+      categoryData: const [],
+      netWorthData: const [],
+      hasData: !failed,
+      errorMessage: failed ? 'Your figures could not be loaded.' : null,
+    );
+
 void main() {
-  Future<void> dashboardCard(WidgetTester tester, double? score) async {
+  Future<void> dashboardCard(WidgetTester tester, double? score, {bool failed = false}) async {
     tester.view.physicalSize = const Size(1400, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
-      overrides: [authProvider.overrideWith((ref) => TestAuth())],
+      overrides: [
+        authProvider.overrideWith((ref) => TestAuth()),
+        analyticsProvider.overrideWith((ref) => _Fixed(ref, _figures(failed: failed))),
+      ],
       child: MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
@@ -44,9 +51,19 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  testWidgets('the dashboard card says Unavailable without a score', (tester) async {
-    await dashboardCard(tester, null);
+  testWidgets('the dashboard card says Unavailable when the figures failed to load', (tester) async {
+    await dashboardCard(tester, null, failed: true);
     expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('--'), findsOneWidget);
+    for (final invented in ['100', '0', 'Excellent', 'Critical']) {
+      expect(find.text(invented), findsNothing);
+    }
+  });
+
+  testWidgets('with no records the dashboard card asks for them instead of an error (AN-14)', (tester) async {
+    await dashboardCard(tester, null);
+    expect(find.text('Add income and spending to get a score'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNothing);
     expect(find.text('--'), findsOneWidget);
     for (final invented in ['100', '0', 'Excellent', 'Critical']) {
       expect(find.text(invented), findsNothing);
@@ -62,7 +79,7 @@ void main() {
 
   testWidgets('a failed first load says the score is unavailable', (tester) async {
     await tester.pumpWidget(ProviderScope(
-      overrides: [analyticsProvider.overrideWith((ref) => _Failed(ref))],
+      overrides: [analyticsProvider.overrideWith((ref) => _Fixed(ref, _figures(failed: true)))],
       child: const MaterialApp(
         home: Scaffold(body: AnalyticsLoadGuard(child: Text('figures'))),
       ),

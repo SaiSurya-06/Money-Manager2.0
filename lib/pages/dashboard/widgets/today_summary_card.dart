@@ -83,7 +83,8 @@ class TodaySummaryCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          hasTransactions ? "Active Today" : "No Activity",
+                          // A transfer or card bill alone is activity, but not spending (AN-14).
+                          hasTransactions ? "Active Today" : "Nothing Spent",
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
@@ -105,7 +106,7 @@ class TodaySummaryCard extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 16.0),
                     child: Text(
-                      "No transactions logged today.",
+                      "No income or spending today.",
                       style: TextStyle(
                         fontSize: 13,
                         color: Colors.grey,

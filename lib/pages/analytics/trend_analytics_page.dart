@@ -351,7 +351,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
 
     if (isLoading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Advanced Analytics')),
+        appBar: AppBar(title: const Text('Trend Analytics')),
         body: const Center(
           child: CircularProgressIndicator(color: AppColors.expense),
         ),
@@ -364,7 +364,8 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
           children: [
             Image.asset('assets/logo.png', height: 26, width: 26),
             const SizedBox(width: 8),
-            const Text('Advanced Analytics'),
+            // Opened as Trend Analytics; Advanced Analytics is the other screen (AN-14).
+            const Text('Trend Analytics'),
           ],
         ),
       ),

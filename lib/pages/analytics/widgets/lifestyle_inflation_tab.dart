@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/money.dart';
 import '../../../core/utils/category_icon_helper.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/categories_provider.dart';
@@ -546,16 +547,10 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                               reservedSize: 40,
                               getTitlesWidget: (value, meta) {
                                 if (value < 0) return const SizedBox();
-                                String text;
-                                if (value >= 1000000) {
-                                  text = '${(value / 1000000).toStringAsFixed(1)}M';
-                                } else if (value >= 1000) {
-                                  text = '${(value / 1000).toStringAsFixed(1)}k';
-                                } else {
-                                  text = value.toStringAsFixed(0);
-                                }
+                                // In the user's currency; rupees use K, L and Cr (AN-14).
                                 return Text(
-                                  text,
+                                  CurrencyFormatter.formatCompactMinorUnits(
+                                      Money.fromMajorUnits(value, currency).minorUnits, currency),
                                   style: TextStyle(
                                     fontSize: 10,
                                     color: isDark ? Colors.white54 : Colors.black54,

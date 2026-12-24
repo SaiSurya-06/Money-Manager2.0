@@ -8,6 +8,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/accounts_provider.dart';
+import '../../../providers/analytics_provider.dart';
 import '../../../models/category.dart';
 import '../../../core/utils/category_icon_helper.dart';
 import '../../transactions/transaction_form.dart';
@@ -127,6 +128,9 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
 
   @override
   Widget build(BuildContext context) {
+    // Figures that loaded without a score mean there are no records yet, not a failure (AN-14).
+    final loaded = ref.watch(analyticsProvider.select((s) => s.hasData && s.errorMessage == null));
+    final noRecords = widget.healthScore == null && loaded;
     if (widget.isLoading) {
       return const Column(
         children: [
@@ -290,13 +294,19 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       // Circular Score indicator
                       _buildHealthScoreGauge(widget.healthScore),
                       
-                      Text(
-                        healthScoreBand(widget.healthScore).label,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: healthScoreBand(widget.healthScore).color,
-                          ),
+                      // Flexible and capped: the longer sentence must never overflow the card.
+                      Flexible(
+                        child: Text(
+                          noRecords ? 'Add income and spending to get a score' : healthScoreBand(widget.healthScore).label,
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: healthScoreBand(widget.healthScore).color,
+                            ),
+                        ),
                       ),
                     ],
                   ),

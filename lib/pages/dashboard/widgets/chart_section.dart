@@ -6,6 +6,7 @@ import '../../../widgets/common/skeleton_loader.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/money.dart';
 import '../../../theme/app_theme.dart';
 
 /// Axis limits that always contain the whole line, also when every value is negative (#106).
@@ -157,15 +158,9 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     }
   }
 
-  // Helper to format compact currency amounts for Y-axis ticks
-  String _formatCompactAmount(double value, String currency) {
-    if (value.abs() >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    } else if (value.abs() >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}k';
-    }
-    return value.toStringAsFixed(0);
-  }
+  // Y-axis ticks in the user's currency; rupees use K, L and Cr (AN-14).
+  String _formatCompactAmount(double value, String currency) => CurrencyFormatter.formatCompactMinorUnits(
+      Money.fromMajorUnits(value, currency).minorUnits, currency);
 
   // 1. Net Worth Trend (Line Chart)
   Widget _buildLineChart() {
