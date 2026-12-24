@@ -791,6 +791,14 @@ void main() {
         expect(bought.plan.responseType, 'recent_transactions');
         expect(bought.coaching.summary, startsWith('Your latest transactions in November 2026:'));
         expect(titles(bought), ['UAT_Amazon order']);
+        // A card bill is a move to the card, not something bought.
+        final card = await account('UAT_Card', 'Credit Card', 0);
+        await db.insert('transaction_log', {
+          'account_id': bank, 'category_id': other, 'title': 'UAT_Card bill', 'transfer_to_account_id': card,
+          'amount': 12000.0, 'amount_minor': 1200000, 'type': 'expense', 'date': '2026-11-25',
+          'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+        });
+        expect(titles(await ask('What did I buy last month?')), ['UAT_Amazon order', 'UAT_Netflix', 'UAT_Electricity']);
       });
 
       test('a raise is labelled with the period it was worked out from, not "/month"', () async {

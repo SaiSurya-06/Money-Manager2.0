@@ -175,6 +175,10 @@ class DatabaseRetriever {
         conditions.add("t.type = ?");
         args.add(plan.targetType);
       }
+      // Spending listed as such ("What did I buy?") leaves out card bills and goal moves, judged by the split.
+      if (plan.responseType == 'recent_transactions' && plan.targetType == 'expense') {
+        conditions.add('COALESCE(t.parent_id, t.id) IN (SELECT r.id FROM ${LedgerRules.totalRows} r WHERE r.is_internal = 0)');
+      }
 
       if (plan.timeFilter != null) {
         final tf = plan.timeFilter!.toLowerCase();
