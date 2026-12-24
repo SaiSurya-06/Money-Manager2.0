@@ -287,17 +287,19 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     );
 
     sheet.appendRow([TextCellValue('Personal Budgeting Blueprint Report')]);
-    sheet.appendRow([]);
+    sheet.appendRow([TextCellValue('')]); // an empty list adds no row
     sheet.appendRow([TextCellValue('Property'), TextCellValue('Value')]);
     sheet.appendRow([TextCellValue('Strategy'), TextCellValue(_selectedStrategy)]);
     sheet.appendRow([TextCellValue('Monthly Net Income ($currencySymbol)'), DoubleCellValue(_income)]);
     sheet.appendRow([TextCellValue('Estimated Fixed Expenses ($currencySymbol)'), DoubleCellValue(_fixedExpenses)]);
     sheet.appendRow([TextCellValue('Savings Goal Target ($currencySymbol)'), DoubleCellValue(_savingsGoal)]);
-    sheet.appendRow([]);
+    sheet.appendRow([TextCellValue('')]); // an empty list adds no row
 
     final headers = ['Group', 'Target Amount ($currencySymbol)', 'Actual Monthly Average ($currencySymbol)'];
+    // Read once: each header cell written adds a row to maxRows.
+    final headerRow = sheet.maxRows;
     for (int col = 0; col < headers.length; col++) {
-      final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: sheet.maxRows));
+      final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: headerRow));
       cell.value = TextCellValue(headers[col]);
       cell.cellStyle = headerStyle;
     }
