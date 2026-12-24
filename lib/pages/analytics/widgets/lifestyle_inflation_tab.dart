@@ -12,7 +12,6 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../models/category.dart';
 import '../../../models/transaction.dart';
-import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
 /// Spending of one category in [year]'s [month] (or in all of [year] with [wholeYear]), counting
@@ -87,12 +86,12 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final categories = ref.watch(categoriesProvider).categories;
-    final derivedValues = ref.watch(derivedAnalyticsProvider);
-    final transactions = LedgerRules.categoryTransactions(derivedValues.filteredTransactions);
+    // The whole ledger: a date range would empty the baseline or this period (AN-02).
+    final ledger = ref.watch(transactionsProvider.select((s) => s.transactions));
+    final transactions = LedgerRules.categoryTransactions(ledger);
 
     final now = DateTime.now();
     // Baseline months before the ledger's first entry are left out, not read as no spending (AN-04).
-    final ledger = ref.watch(transactionsProvider.select((s) => s.transactions));
     final baselineMonths = lifestyleBaselineMonths(
         _timeframe == InflationTimeframe.yearly
             ? [DateTime(now.year - 1, now.month)]

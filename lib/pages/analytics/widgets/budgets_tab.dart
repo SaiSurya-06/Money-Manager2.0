@@ -26,7 +26,6 @@ class BudgetsTab extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
 
-    final transactions = derivedValues.filteredTransactions;
     final categoryMap = derivedValues.categoryMap;
     final daysInMonth = derivedValues.daysInMonth;
 
@@ -34,14 +33,15 @@ class BudgetsTab extends ConsumerWidget {
     final currentYear = now.year;
     final currentMonth = now.month;
 
-    // Calculate category spends for MoM Delta (current vs last month)
-    final thisMonthTxs = LedgerRules.categoryTransactions(transactions).where((tx) =>
+    // Calculate category spends for MoM Delta (current vs last month), from the whole ledger:
+    // the date range would empty either month (AN-02).
+    final thisMonthTxs = LedgerRules.categoryTransactions(ledger).where((tx) =>
         tx.date.year == currentYear && tx.date.month == currentMonth).toList();
 
     final prevMonth = currentMonth == 1 ? 12 : currentMonth - 1;
     final prevYear = currentMonth == 1 ? currentYear - 1 : currentYear;
-    
-    final prevMonthTxs = LedgerRules.categoryTransactions(transactions).where((tx) =>
+
+    final prevMonthTxs = LedgerRules.categoryTransactions(ledger).where((tx) =>
         tx.date.year == prevYear && tx.date.month == prevMonth).toList();
 
     final Map<int, double> thisMonthCatSpend = {};

@@ -51,6 +51,7 @@ class DerivedAnalyticsValues {
   final double spendThisYearMonth;
   final double spendLastYearMonth;
   final double spendTwoYearsAgoMonth;
+  /// The ledger within the chosen date range. Only Merchants & Tags and Trends read it (AN-02).
   final List<Transaction> filteredTransactions;
   final List<Transaction> thisMonthTxs;
   final Map<int, Category> categoryMap;
@@ -154,8 +155,8 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
         tx.date.isBefore(selectedRange.end.add(const Duration(days: 1)))).toList();
   }
 
-  // Filter transactions for this month
-  final thisMonthTxs = displayTransactions.where((tx) =>
+  // This month's figures never follow the range: only Merchants & Tags and Trends do (AN-02).
+  final thisMonthTxs = transactions.where((tx) =>
       tx.date.year == currentYear && tx.date.month == currentMonth).toList();
 
   double monthlyIncome = 0.0;
@@ -393,10 +394,19 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
                    children: [
                      FilterChip(
                        avatar: Icon(Icons.date_range, size: 16, color: selectedRange != null ? Colors.white : Colors.grey),
-                       label: Text(
-                         selectedRange == null 
-                             ? "Filter by Date Range" 
-                             : "${DateFormat('MMM dd, yyyy').format(selectedRange.start)} - ${DateFormat('MMM dd, yyyy').format(selectedRange.end)}",
+                       // The other tabs show this month and its comparisons, so say what the range filters (AN-02).
+                       label: Text.rich(
+                         TextSpan(
+                           text: selectedRange == null
+                               ? "Filter by Date Range"
+                               : "${DateFormat('MMM dd, yyyy').format(selectedRange.start)} - ${DateFormat('MMM dd, yyyy').format(selectedRange.end)}",
+                           children: const [
+                             TextSpan(
+                               text: '\nMerchants & Tags and Trends only',
+                               style: TextStyle(fontSize: 9, fontWeight: FontWeight.normal),
+                             ),
+                           ],
+                         ),
                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                        ),
                        onSelected: (_) => _selectCustomDateRange(),

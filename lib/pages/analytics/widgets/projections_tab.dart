@@ -7,6 +7,7 @@ import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/savings_goals_provider.dart';
 import '../../../providers/categories_provider.dart';
+import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
@@ -35,7 +36,8 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
-    final transactions = derivedValues.filteredTransactions;
+    // The whole ledger: a date range would drop rules and history (AN-02).
+    final transactions = ref.watch(transactionsProvider.select((s) => s.transactions));
     final goals = goalsState.goals;
     final categories = categoriesState.categories;
     final cashBalance = derivedValues.cashBalance;

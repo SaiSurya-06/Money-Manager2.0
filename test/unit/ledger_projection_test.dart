@@ -14,6 +14,7 @@ import 'package:money_manager/core/analytics/models/spending_velocity.dart';
 import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/models/category.dart';
+import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
@@ -26,7 +27,8 @@ import 'package:money_manager/providers/transactions_provider.dart' hide DateTim
 import '../widget/ledger_widget_support.dart';
 
 /// Audit v2 No. 63, 93, 97: projections do not count money twice, suggestions respect their cap
-/// after rounding, and Trend Analytics follows the date range the chip shows. Fixed dates, INR.
+/// after rounding, and Trend Analytics follows the date range the chip shows, in the tabs that
+/// say so (AN-02). Disposable INR data.
 class _Debts extends DebtsNotifier {
   _Debts(super.ref);
 
@@ -126,25 +128,31 @@ void main() {
     });
   });
 
+  /// Trend Analytics over [rows], kept in memory.
+  ProviderContainer trendAnalytics(List<Transaction> rows) {
+    final container = ProviderContainer(overrides: [
+      accountsProvider.overrideWith((_) => TestAccounts([testBank()])),
+      categoriesProvider.overrideWith((ref) => TestCategories(ref, [testFood])),
+      authProvider.overrideWith((_) => TestAuth()),
+      transactionsProvider.overrideWith((ref) => TestTransactions(ref, rows)),
+      debtsProvider.overrideWith((ref) => _Debts(ref)),
+      savingsGoalsProvider.overrideWith((ref) => _Goals(ref)),
+      analyticsProvider.overrideWith((ref) => _Analytics(ref)),
+      currentMonthBudgetsProvider
+          .overrideWith((ref) async => (budgets: <Budget>[], limitMinor: 0)),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(derivedAnalyticsProvider, (_, __) {});
+    return container;
+  }
+
   group('#63 the date range the chip shows is the range that is applied', () {
     test('filtered transactions follow the shared range and clear with it', () {
       final rows = [
         testExpense(1, 'January row', date: DateTime(2027, 1, 15), amount: 100),
         testExpense(2, 'February row', date: DateTime(2027, 2, 15), amount: 200),
       ];
-      final container = ProviderContainer(overrides: [
-        accountsProvider.overrideWith((_) => TestAccounts([testBank()])),
-        categoriesProvider.overrideWith((ref) => TestCategories(ref, [testFood])),
-        authProvider.overrideWith((_) => TestAuth()),
-        transactionsProvider.overrideWith((ref) => TestTransactions(ref, rows)),
-        debtsProvider.overrideWith((ref) => _Debts(ref)),
-        savingsGoalsProvider.overrideWith((ref) => _Goals(ref)),
-        analyticsProvider.overrideWith((ref) => _Analytics(ref)),
-        currentMonthBudgetsProvider
-            .overrideWith((ref) async => (budgets: <Budget>[], limitMinor: 0)),
-      ]);
-      addTearDown(container.dispose);
-      container.listen(derivedAnalyticsProvider, (_, __) {});
+      final container = trendAnalytics(rows);
       List<String> titles() =>
           container.read(derivedAnalyticsProvider).filteredTransactions.map((t) => t.title).toList();
 
@@ -156,6 +164,23 @@ void main() {
           reason: 'what the chip reads');
       container.read(analyticsDateRangeProvider.notifier).state = null;
       expect(titles(), ['January row', 'February row']);
+    });
+
+    test('AN-02 a range that leaves out this month does not empty this month\'s figures', () {
+      final now = DateTime.now();
+      final container = trendAnalytics([
+        testExpense(1, 'UAT_Rent this month', date: DateTime(now.year, now.month, 1), amount: 25000),
+        testExpense(2, 'UAT_Groceries last year', date: DateTime(now.year - 1, 1, 15), amount: 2000),
+      ]);
+      container.read(analyticsDateRangeProvider.notifier).state =
+          DateTimeRange(start: DateTime(now.year - 1, 1, 1), end: DateTime(now.year - 1, 1, 31));
+
+      final v = container.read(derivedAnalyticsProvider);
+      expect(v.filteredTransactions.map((t) => t.title), ['UAT_Groceries last year'],
+          reason: 'Merchants & Tags and Trends follow the range');
+      expect(v.thisMonthTxs.map((t) => t.title), ['UAT_Rent this month']);
+      expect(v.monthlyExpense, 25000, reason: 'not 0 for a range in another month');
+      expect(v.currentCategorySpends, {1: 25000.0}, reason: 'Food, the rows\' category');
     });
   });
 }
