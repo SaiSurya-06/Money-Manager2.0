@@ -442,6 +442,7 @@ class RulePlanner implements Planner {
     // "How am I doing today?" means now: the month overview answers it.
     if (day?[1] != null &&
         responseType == 'financial_review' &&
+        targetType == null &&
         _overviewWord.hasMatch(clean) &&
         !_has(clean, '$_spendWords|bought|buy|income|earn|earned|earning|earnings|salary|money go')) {
       day = null;

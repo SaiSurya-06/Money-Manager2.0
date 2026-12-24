@@ -995,7 +995,7 @@ void main() {
         expect((p.responseType, p.targetMonth, p.targetYear, p.timeFilter), ('financial_review', 12, 2026, null), reason: q);
         expect(RulePlanner.unmatched(q, p), isTrue, reason: q);
       }
-      for (final q in ['Where did my money go today?', 'Spending summary today']) {
+      for (final q in ['Where did my money go today?', 'Spending summary today', 'Expense summary today']) {
         expect((await plan(q)).timeFilter, 'today', reason: q);
       }
 
