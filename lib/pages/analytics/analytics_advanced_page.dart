@@ -687,6 +687,8 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                                     bottomTitles: AxisTitles(
                                       sideTitles: SideTitles(
                                         showTitles: true,
+                                        // One label per month; a fractional step repeated each month's name (AN-10).
+                                        interval: 1,
                                         getTitlesWidget: (val, meta) {
                                           final idx = val.toInt();
                                           if (idx < months.length) {

@@ -163,6 +163,8 @@ class _TrendsTabState extends ConsumerState<TrendsTab> {
                       bottomTitles: AxisTitles(
                         sideTitles: SideTitles(
                           showTitles: true,
+                          // One label per month; a fractional step repeated each month's name (AN-10).
+                          interval: 1,
                           getTitlesWidget: (value, meta) {
                             final index = value.toInt();
                             if (index >= 0 && index < last6MonthsSpend.length) {
