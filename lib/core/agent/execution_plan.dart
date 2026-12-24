@@ -171,10 +171,15 @@ class ConversationMemory {
         last.targetMonth != null &&
         last.targetYear != null;
     final responseType = newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType;
+    // After the latest entries of all dates, a follow-up of another kind ("and food?") takes its own month.
+    final leavesLatest = last.responseType == 'recent_transactions' &&
+        last.targetYear == null &&
+        responseType != 'recent_transactions';
     // A follow-up year ("and in 2025?") does not replace the month of an answer about one month.
-    final keepPeriod = comparesLast ||
-        !RulePlanner.namesPeriod(query) ||
-        (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType));
+    final keepPeriod = !leavesLatest &&
+        (comparesLast ||
+            !RulePlanner.namesPeriod(query) ||
+            (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType)));
     final targetMonth = keepPeriod ? last.targetMonth : newPlan.targetMonth;
     final targetYear = keepPeriod ? last.targetYear : newPlan.targetYear;
     // A comparison follow-up with no second month ("and last month?") keeps the same pair when

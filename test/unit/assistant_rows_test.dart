@@ -189,6 +189,53 @@ void main() {
       expect((await ask('How much did I spend this month?')).rawData.budgets, hasLength(1));
     });
 
+    test('OFF-13 "Recent transactions" with no month lists the latest entries of all dates', () async {
+      expect((await ask('Recent transactions')).coaching.summary, 'No transactions are recorded yet.');
+
+      // Nothing recorded yet this month: the latest are November's.
+      await add('Swiggy order', 45000, 'expense', '2026-11-02');
+      await add('UAT_Rent', 1800000, 'expense', '2026-11-05');
+      await add('UAT_Tea', 2000, 'expense', '2026-11-20');
+      await add('UAT_Bus', 3000, 'expense', '2026-11-21');
+      final shop = await add('UAT_Shop', 90000, 'expense', '2026-11-22');
+      await db.insert('transaction_log', {
+        'account_id': bank, 'category_id': other, 'title': 'UAT_Shop part', 'parent_id': shop,
+        'amount': 900.0, 'amount_minor': 90000, 'type': 'expense', 'date': '2026-11-22',
+        'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+      });
+      await add('UAT_Book', 50000, 'expense', '2026-11-23');
+
+      final c = await ask('Recent transactions');
+      expect((c.plan.targetMonth, c.plan.targetYear), (null, null));
+      // Only the five shown are read, and a split part is not one of them.
+      expect(titles(c), ['UAT_Book', 'UAT_Shop', 'UAT_Bus', 'UAT_Tea', 'UAT_Rent']);
+      expect(c.coaching.summary,
+          'Your latest transactions:\n\n'
+          '• ₹500.00 on Other (UAT_Book) - 2026-11-23\n'
+          '• ₹900.00 on Other (UAT_Shop) - 2026-11-22\n'
+          '• ₹30.00 on Other (UAT_Bus) - 2026-11-21\n'
+          '• ₹20.00 on Other (UAT_Tea) - 2026-11-20\n'
+          '• ₹18,000.00 on Other (UAT_Rent) - 2026-11-05');
+      // A merchant is matched after the read, so it is found beyond the latest five.
+      expect((await ask('recent swiggy transactions')).coaching.summary,
+          'Your latest transactions:\n\n• ₹450.00 on Other (Swiggy order) - 2026-11-02');
+      // A named month is still that month.
+      expect((await ask('Recent transactions in December')).coaching.summary,
+          'No transactions are recorded for December 2026.');
+
+      // A follow-up of another kind takes its own month; one that filters the list keeps all dates.
+      final memory = ConversationMemory();
+      Future<ExecutionPlan> say(String q) async =>
+          memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+      await say('Recent transactions');
+      final food = await say('and food?');
+      expect((food.responseType, food.targetMonth, food.targetYear), ('category_spending', 12, 2026));
+      await say('Recent transactions');
+      final above = await say('only above 500');
+      expect((above.responseType, above.targetMonth, above.targetYear, above.minAmount),
+          ('recent_transactions', null, null, 500.0));
+    });
+
     test('OFF-09 a month still running is compared with the same days of the month before', () async {
       Future<FinancialContext> onDay(DateTime day, String q) async {
         final p = await RulePlanner(now: () => day).plan(q, ConversationMemory());

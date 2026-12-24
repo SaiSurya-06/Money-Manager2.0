@@ -229,12 +229,15 @@ class CoachingEngine implements FinancialEngine {
 
     if (context.scenario.isScenarioQuery) return say(context.scenario.scenarioSummary);
 
+    // The latest entries of all dates name no period.
+    final allDates = data.activeMonth == null && data.activeYear == null;
     if (data.transactions.isEmpty) {
       final what = plan.merchant ?? plan.category;
+      final when = allDates ? 'yet' : 'for $period';
       return say(
         what == null
-            ? 'No transactions are recorded for $period.'
-            : 'No transactions matching **$what** are recorded for $period.',
+            ? 'No transactions are recorded $when.'
+            : 'No transactions matching **$what** are recorded $when.',
         followUps: ['What about last month?', 'Recent transactions'],
       );
     }
@@ -246,7 +249,7 @@ class CoachingEngine implements FinancialEngine {
             .take(5)
             .map((t) => '• ${money(t['amount'] as num? ?? 0)} on ${t['category'] ?? 'Other'} (${t['title'] ?? 'Purchase'}) - ${t['date']}')
             .join('\n');
-        return say('Your latest transactions in $period:\n\n$lines');
+        return say('Your latest transactions${allDates ? '' : ' in $period'}:\n\n$lines');
 
       case 'merchant_search':
         return say(

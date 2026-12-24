@@ -290,6 +290,8 @@ class RulePlanner implements Planner {
             !monthAnswers.contains(responseType)
         ? _yearWord.firstMatch(clean)
         : null;
+    // The latest entries are the latest of all, so a month just begun still shows the last ones.
+    final allDates = responseType == 'recent_transactions' && !namesPeriod(query);
 
     return ExecutionPlan(
       intent: intent,
@@ -298,12 +300,14 @@ class RulePlanner implements Planner {
       category: category,
       minAmount: minAmount,
       maxAmount: maxAmount,
-      targetMonth: year == null ? targetMonth : null,
-      targetYear: year == null
-          ? targetYear
-          : year[2] != null
-              ? int.parse(year[2]!)
-              : today.year - (year[1] == 'last' ? 1 : 0),
+      targetMonth: year == null && !allDates ? targetMonth : null,
+      targetYear: allDates
+          ? null
+          : year == null
+              ? targetYear
+              : year[2] != null
+                  ? int.parse(year[2]!)
+                  : today.year - (year[1] == 'last' ? 1 : 0),
       comparisonMonth: comparisonMonth,
       comparisonYear: comparisonYear,
       paymentMethod: paymentMethod,

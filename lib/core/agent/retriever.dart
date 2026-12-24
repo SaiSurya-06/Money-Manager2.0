@@ -109,6 +109,10 @@ class DatabaseRetriever {
         conditions.add('t.date >= ? AND t.date < ?');
         args.addAll(['$targetYear-01-01', '${targetYear + 1}-01-01']);
       }
+      // The latest entries over all dates: whole entries only, and only the five shown when
+      // no filter is applied after the query.
+      final latest = plan.responseType == 'recent_transactions' && targetMonth == null && targetYear == null;
+      if (latest) conditions.add('t.parent_id IS NULL');
 
       if (plan.minAmount != null) {
         conditions.add("t.amount >= ?");
@@ -136,6 +140,7 @@ class DatabaseRetriever {
       }
 
       sql += " ORDER BY t.date DESC, t.id DESC";
+      if (latest && plan.merchant == null && plan.category == null && plan.paymentMethod == null) sql += ' LIMIT 5';
 
       final rawRows = await db.rawQuery(sql, args);
 
