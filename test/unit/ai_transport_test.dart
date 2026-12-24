@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +108,26 @@ void main() {
       expect(body['fallbacks'], fallback ? 'default' : isNull, reason: model);
       expect(seen.single.headers['anthropic-beta'], fallback ? 'server-side-fallback-2026-07-01' : isNull, reason: model);
       expect(body['output_config'], {'effort': 'low'}, reason: model);
+    }
+  });
+
+  test('a request that takes too long is cancelled, so it stops running on the service', () async {
+    final sent = <http.BaseRequest>[];
+    final client = AiClient(conn(AiProvider.claude, 'claude-sonnet-5-5'),
+        httpClient: MockClient.streaming((request, _) {
+          sent.add(request);
+          return Completer<http.StreamedResponse>().future; // never answers
+        }),
+        timeout: const Duration(milliseconds: 20));
+    final slow = isA<AiException>()
+        .having((e) => e.status, 'status', 408)
+        .having((e) => e.message, 'message', 'The AI took too long to answer. Try again, or pick a faster model.');
+    await expectLater(client.complete(system: 'S', user: 'U'), throwsA(slow));
+    await expectLater(client.complete(system: 'S', user: 'U', onText: (_) {}), throwsA(slow));
+    await expectLater(client.listModels(), throwsA(slow));
+    expect(sent, hasLength(3));
+    for (final request in sent) {
+      await (request as http.Abortable).abortTrigger!.timeout(const Duration(seconds: 1));
     }
   });
 

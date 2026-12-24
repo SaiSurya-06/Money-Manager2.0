@@ -130,7 +130,7 @@ class AiClient {
     final url = Uri.parse(_isClaude ? '$_base/messages' : '$_base/chat/completions');
     final text = withoutThinking(stream
             ? await _stream(url, body, onText)
-            : _replyText(await _send(() => _http.post(url, headers: _headers, body: body))) ?? '')
+            : _replyText(await _send('POST', url, body)) ?? '')
         .trim();
     if (text.isEmpty && !allowEmpty) {
       throw const AiException('The AI sent an empty reply. Try again, or pick another model.');
@@ -166,8 +166,10 @@ class AiClient {
     }
   }
 
-  Future<String> _streamOnce(Uri url, String body, void Function(String) onText) => _guard(() async {
-        final request = http.Request('POST', url)
+  Future<String> _streamOnce(Uri url, String body, void Function(String) onText) {
+    final abort = Completer<void>();
+    return _guard(() async {
+        final request = http.AbortableRequest('POST', url, abortTrigger: abort.future)
           ..headers.addAll(_headers)
           ..body = body;
         final response = await _http.send(request).timeout(timeout);
@@ -245,15 +247,19 @@ class AiClient {
         }
         if (cut != null || !done) throw AiException(cut ?? 'The answer was cut off. Ask again to get all of it.');
         return text.toString();
-      });
+      }, abort);
+  }
 
   static const _tooLong = 'The answer was longer than the AI may write at once. Ask for a shorter answer.';
+
+  // 408 marks a timeout, so connecting can move on to a quicker model.
+  static const _tooSlow = AiException('The AI took too long to answer. Try again, or pick a faster model.', 408);
 
   /// Model ids the key can use, for the model picker.
   Future<List<String>> listModels() async {
     // Claude lists 20 models a page unless asked for more.
     final url = connection.provider.modelsUrl ?? (_isClaude ? '$_base/models?limit=1000' : '$_base/models');
-    final json = await _send(() => _http.get(Uri.parse(url), headers: _headers));
+    final json = await _send('GET', Uri.parse(url));
     final data = json['data'] ?? json['models'];
     if (data is! List) return [];
     final ids = <String>[];
@@ -342,11 +348,19 @@ class AiClient {
   // answers a moment later.
   static const _busy = {500, 502, 503, 504, 529};
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
-    var response = await _guard(() => request().timeout(timeout));
+  Future<Map<String, dynamic>> _send(String method, Uri url, [String? body]) async {
+    // A sent request cannot be sent again, so each try builds its own.
+    Future<http.Response> once() {
+      final abort = Completer<void>();
+      final request = http.AbortableRequest(method, url, abortTrigger: abort.future)..headers.addAll(_headers);
+      if (body != null) request.body = body;
+      return _guard(() => _http.send(request).then(http.Response.fromStream).timeout(timeout), abort);
+    }
+
+    var response = await once();
     if (_busy.contains(response.statusCode)) {
       await Future<void>.delayed(retryDelay);
-      response = await _guard(() => request().timeout(timeout));
+      response = await once();
     }
     if (response.statusCode != 200) throw _failure(response.statusCode, response.bodyBytes);
     return _decode(response.bodyBytes);
@@ -383,14 +397,18 @@ class AiClient {
         _ => 502,
       };
 
-  Future<T> _guard<T>(Future<T> Function() call) async {
+  /// [call], with its failures worded for the user. On a timeout [abort] cancels the request, so
+  /// the service stops working (and billing) on an answer the app no longer waits for.
+  Future<T> _guard<T>(Future<T> Function() call, [Completer<void>? abort]) async {
     try {
       return await call();
     } on TimeoutException {
-      // 408 marks a timeout, so connecting can move on to a quicker model.
-      throw const AiException('The AI took too long to answer. Try again, or pick a faster model.', 408);
+      abort?.complete();
+      throw _tooSlow;
     } on SocketException {
       throw const AiException('No internet connection. Your data is safe; the AI just could not be reached.');
+    } on http.RequestAbortedException {
+      throw _tooSlow; // only a timeout cancels a request
     } on http.ClientException {
       throw const AiException('Could not reach the AI service. Check your connection and try again.');
     }
