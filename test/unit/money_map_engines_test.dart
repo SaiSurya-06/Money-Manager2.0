@@ -158,6 +158,28 @@ void main() {
     });
   });
 
+  test('A6 a paid-off loan keeps its EMI on the record but is no monthly debt', () async {
+    final report = await run([...paidAtMonthEnd(), tx('income', salary, 60000, DateTime(2026, 12, 1))],
+        DateTime(2026, 12, 10), debts: [carLoan(0, 15000)]);
+    expect(report.risk.debtToIncomeRatio, 0);
+    expect(report.health.positiveFactors, contains(startsWith('\u2714 No Debt')));
+
+    final owing = await run([...paidAtMonthEnd(), tx('income', salary, 60000, DateTime(2026, 12, 1))],
+        DateTime(2026, 12, 10), debts: [carLoan(100000, 15000)]);
+    expect(owing.risk.debtToIncomeRatio, closeTo(15000 / 80000, 1e-9), reason: 'on the usual 80,000 before payday');
+  });
+
+  test('A7 the pace against a Food budget leaves out unbudgeted rent', () async {
+    final day1 = DateTime(2026, 12, 1);
+    final report = await run([
+      tx('income', salary, 80000, day1), tx('expense', rent, 20000, day1), tx('expense', food, 100, day1),
+    ], day1, budgets: [const Budget(id: 1, categoryId: food, month: '2026-12', limitAmount: 6200)]);
+    expect(report.velocity.paceDriftPercentage, closeTo(-50, 1e-9), reason: '100 a day against 200 a day');
+    expect(report.velocity.isAheadOfPace, isFalse);
+    expect(report.velocity.dailyBurnRate, 20100, reason: 'the burn rate still counts all spending');
+    expect(report.risk.overspendingProbability, lessThan(0.8));
+  });
+
   group('A2 C3 the purchase check counts spendable cash, and goal money only for a shortfall', () {
     final emergency = SavingsGoal(id: 1, name: 'UAT_Emergency Fund', targetAmount: 100000, currentAmount: 50000,
         color: 'FFFFFF', icon: 'x', createdAt: DateTime(2026, 1, 1));

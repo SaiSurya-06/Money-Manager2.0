@@ -40,21 +40,25 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     final double? runway = monthSpend > 0 ? totalBalance / monthSpend : null;
 
     // 3. DTI, on the usual income before payday (A3)
-    final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
+    final double debtPayments = context.snapshot.debts
+        .where((d) => d.balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6)
+        .fold(0.0, (sum, d) => sum + d.monthlyPayment);
     final double dti = monthlyIncome > 0 ? debtPayments / monthlyIncome : (debtPayments > 0 ? 1.0 : 0.0);
 
-    // 4. Overspending Probability (using budget limits vs actuals)
+    // 4. Overspending Probability (using budget limits vs what their own categories spent, A7)
     final double limits = context.totalBudgetLimits ?? 0.0;
+    final double budgetedSpent =
+        context.budget?.categoryStatuses.fold<double>(0.0, (sum, s) => sum + s.spent) ?? monthlyExpense;
     double overspendProb = 0.0;
     if (limits > 0) {
-      if (monthlyExpense > limits) {
+      if (budgetedSpent > limits) {
         overspendProb = 1.0;
       } else {
         // Extrapolate daily burn rate to month end
         final now = context.snapshot.selectedDate;
         final totalDays = DateTime(now.year, now.month + 1, 0).day;
         final elapsedDays = now.day > 0 ? now.day : 1;
-        final projected = (monthlyExpense / elapsedDays) * totalDays;
+        final projected = (budgetedSpent / elapsedDays) * totalDays;
         
         if (projected > limits) {
           overspendProb = ((projected - limits) / limits * 2.0).clamp(0.1, 0.95);
@@ -70,7 +74,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
       collapseProb = 1.0;
     } else {
       // Remaining budget to spend vs cash on hand
-      final double remainingBudget = limits > monthlyExpense ? limits - monthlyExpense : 0.0;
+      final double remainingBudget = limits > budgetedSpent ? limits - budgetedSpent : 0.0;
       if (remainingBudget > totalBalance) {
         collapseProb = ((remainingBudget - totalBalance) / totalBalance).clamp(0.2, 0.95);
       }

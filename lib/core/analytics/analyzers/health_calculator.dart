@@ -56,7 +56,9 @@ class HealthCalculator implements Capability<BudgetHealth> {
     final double budgetComplianceScore = budgetCompliance.clamp(0.0, 100.0);
 
     // 3. Debt to Income Ratio Score (20%)
-    final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
+    final double debtPayments = context.snapshot.debts
+        .where((d) => d.balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6)
+        .fold(0.0, (sum, d) => sum + d.monthlyPayment);
     double dtiScore = 100.0;
     if (monthlyIncome > 0) {
       final dti = debtPayments / monthlyIncome;
