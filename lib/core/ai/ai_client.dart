@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'ai_connection.dart';
 
@@ -24,10 +25,15 @@ class AiException implements Exception {
 class AiClient {
   final AiConnection connection;
   final http.Client _http;
+
+  /// The longest wait for a reply to start, and between parts of a streamed reply.
   final Duration timeout;
 
+  // One client for the app, so a call reuses a warm connection instead of a new handshake.
+  static final http.Client _shared = IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15));
+
   AiClient(this.connection, {http.Client? httpClient, this.timeout = const Duration(seconds: 45)})
-      : _http = httpClient ?? http.Client();
+      : _http = httpClient ?? _shared;
 
   bool get _isClaude => connection.provider.format == AiFormat.anthropic;
   String get _base => connection.baseUrl.endsWith('/')
@@ -46,15 +52,54 @@ class AiClient {
   // Effort and refusal fallbacks exist only on newer Claude models; older ones reject the fields.
   static const _effortModels = [
     'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5', 'claude-fable-5', 'claude-mythos-5',
-    'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6',
+    'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5',
   ];
-  static const _fallbackModels = ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5-5'];
+  static const _fallbackModels = {
+    'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2',
+  };
   bool get _claudeEffort => _effortModels.any(connection.model.startsWith);
-  bool get _claudeFallbacks => _fallbackModels.any(connection.model.startsWith);
+  bool get _claudeFallbacks => _fallbackModels.contains(connection.model);
 
-  /// The model's text reply to [user] under the instruction [system].
-  Future<String> complete({required String system, required String user}) async {
-    final body = _isClaude
+  /// Less reasoning for a quicker reply, in the form each service documents. A model that
+  /// refuses the field is asked again without it (see [complete]).
+  Map<String, Object> get _reasoning {
+    final model = connection.model.toLowerCase();
+    return switch (connection.providerId) {
+      'gemini' => const {'reasoning_effort': 'low'},
+      'openai' when RegExp(r'^(?:gpt-5|gpt-6|o\d)').hasMatch(model) => const {'reasoning_effort': 'low'},
+      'groq' when model.contains('gpt-oss') => const {'reasoning_effort': 'low'},
+      'openrouter' => const {
+          'reasoning': {'effort': 'low'}
+        },
+      _ => const {},
+    };
+  }
+
+  // Models that refused the speed fields; they are asked without them from then on.
+  static final _plain = <String>{};
+
+  /// The model's text reply to [user] under the instruction [system]. With [onText] the reply
+  /// streams, and [onText] gets the text so far each time more arrives. [allowEmpty] takes an
+  /// empty reply as an answer: the connection check needs only a reply.
+  Future<String> complete(
+      {required String system, required String user, void Function(String soFar)? onText, bool allowEmpty = false}) async {
+    final id = '$_base ${connection.model}';
+    final extras = !_plain.contains(id) && (_isClaude ? _claudeEffort || _claudeFallbacks : _reasoning.isNotEmpty);
+    try {
+      return await _complete(system, user, onText, allowEmpty, extras: extras);
+    } on AiException catch (e) {
+      // A model that does not take a speed field answers 400 or 422; it is asked once more without.
+      if (!extras || !const {400, 422}.contains(e.status)) rethrow;
+      final text = await _complete(system, user, onText, allowEmpty, extras: false);
+      _plain.add(id);
+      return text;
+    }
+  }
+
+  Future<String> _complete(String system, String user, void Function(String)? onText, bool allowEmpty,
+      {required bool extras}) async {
+    final stream = onText != null;
+    final body = jsonEncode(_isClaude
         ? {
             'model': connection.model,
             'max_tokens': 4096,
@@ -62,8 +107,9 @@ class AiClient {
             'messages': [
               {'role': 'user', 'content': user}
             ],
-            if (_claudeEffort) 'output_config': {'effort': 'low'},
-            if (_claudeFallbacks) 'fallbacks': 'default',
+            if (stream) 'stream': true,
+            if (extras && _claudeEffort) 'output_config': {'effort': 'low'},
+            if (extras && _claudeFallbacks) 'fallbacks': 'default',
           }
         : {
             'model': connection.model,
@@ -71,15 +117,122 @@ class AiClient {
               {'role': 'system', 'content': system},
               {'role': 'user', 'content': user},
             ],
-          };
-    final url = _isClaude ? '$_base/messages' : '$_base/chat/completions';
-    final json = await _send(() => _http.post(Uri.parse(url), headers: _headers, body: jsonEncode(body)));
-    final text = _isClaude ? _claudeText(json) : _openAiText(json);
-    if (text == null || text.trim().isEmpty) {
+            // Said both ways: some NVIDIA models stream unless told not to.
+            'stream': stream,
+            if (extras) ..._reasoning,
+          });
+    final url = Uri.parse(_isClaude ? '$_base/messages' : '$_base/chat/completions');
+    final text = stream
+        ? await _stream(url, body, onText)
+        : _replyText(await _send(() => _http.post(url, headers: _headers, body: body)));
+    if ((text == null || text.trim().isEmpty) && !allowEmpty) {
       throw const AiException('The AI sent an empty reply. Try again, or pick another model.');
     }
-    return text;
+    return text ?? '';
   }
+
+  String? _replyText(Map<String, dynamic> json) => _isClaude ? _claudeText(json) : _openAiText(json);
+
+  /// Sends a streaming request; [onText] gets the text so far as it arrives.
+  Future<String> _stream(Uri url, String body, void Function(String) onText) async {
+    var shown = '';
+    void show(String text) {
+      shown = text;
+      onText(text);
+    }
+
+    try {
+      return await _streamOnce(url, body, show);
+    } on AiException catch (e) {
+      // A busy server is asked once more, as in [_send], unless words were already shown.
+      if (shown.isNotEmpty || !_busy.contains(e.status)) rethrow;
+      await Future<void>.delayed(retryDelay);
+      return _streamOnce(url, body, show);
+    }
+  }
+
+  Future<String> _streamOnce(Uri url, String body, void Function(String) onText) => _guard(() async {
+        final request = http.Request('POST', url)
+          ..headers.addAll(_headers)
+          ..body = body;
+        final response = await _http.send(request).timeout(timeout);
+        if (response.statusCode != 200) {
+          throw _failure(response.statusCode, await response.stream.toBytes().timeout(timeout));
+        }
+        // A server that does not stream sends the whole reply at once.
+        if (!(response.headers['content-type'] ?? '').contains('text/event-stream')) {
+          final text = _replyText(_decode(await response.stream.toBytes().timeout(timeout))) ?? '';
+          onText(text);
+          return text;
+        }
+        final text = StringBuffer();
+        var done = false;
+        String? cut;
+        // One "data:" line of the stream: a JSON object, or [DONE]. Every listed service sends
+        // each object on one line, and some leave out the blank line between events.
+        void handle(String payload) {
+          if (payload == '[DONE]') {
+            done = true;
+            return;
+          }
+          Object? json;
+          try {
+            json = jsonDecode(payload);
+          } catch (_) {
+            return;
+          }
+          if (json is! Map<String, dynamic>) return;
+          if (json['error'] != null) throw _failure(_errorCode(json['error']), utf8.encode(payload));
+          void add(Object? part) {
+            if (part is! String || part.isEmpty) return;
+            text.write(part);
+            onText(text.toString());
+          }
+
+          if (_isClaude) {
+            final delta = json['delta'];
+            switch (json['type']) {
+              case 'content_block_delta' when delta is Map && delta['type'] == 'text_delta':
+                add(delta['text']);
+              case 'message_delta' when delta is Map:
+                if (delta['stop_reason'] == 'refusal') {
+                  onText(''); // a declined answer is not kept, even in part
+                  throw const AiException('The AI declined to answer this.');
+                }
+                if (delta['stop_reason'] == 'max_tokens') cut = _tooLong;
+              case 'message_stop':
+                done = true;
+            }
+            return;
+          }
+          final choices = json['choices'];
+          if (choices is! List || choices.isEmpty || choices.first is! Map) return;
+          final choice = choices.first as Map;
+          if (choice['delta'] is Map) add((choice['delta'] as Map)['content']);
+          switch (choice['finish_reason']) {
+            case null:
+              break;
+            case 'content_filter':
+              onText('');
+              throw const AiException('The AI declined to answer this.');
+            case 'length':
+              cut = _tooLong;
+              done = true;
+            default:
+              done = true;
+          }
+        }
+
+        final lines = response.stream.transform(utf8.decoder).transform(const LineSplitter()).timeout(timeout);
+        await for (final line in lines) {
+          // "event:" names are also inside each JSON object; ":" lines only keep the connection open.
+          if (line.startsWith('data:')) handle(line.substring(5).trim());
+        }
+        if (cut != null || !done) throw AiException(cut ?? 'The answer was cut off. Ask again to get all of it.');
+        return text.toString();
+      });
+
+  static const _tooLong = 'The answer was longer than the AI may write at once. Ask for a shorter answer.';
 
   /// Model ids the key can use, for the model picker.
   Future<List<String>> listModels() async {
@@ -112,8 +265,18 @@ class AiClient {
   /// within each the newest stable version (old versions are often retired for
   /// new keys), then everything else as listed.
   static List<String> rankModels(AiProvider provider, List<String> models) {
-    double version(String id) => double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(id)?.group(0) ?? '') ?? 0;
-    int special(String id) => _special.any(id.toLowerCase().contains) ? 1 : 0;
+    // Every number in the id, so "sonnet-5-6" is newer than "sonnet-5-5" and "sonnet-5".
+    List<int> version(String id) => [for (final m in RegExp(r'\d+').allMatches(id)) int.tryParse(m[0]!) ?? 0];
+    int newer(List<int> a, List<int> b) {
+      for (var i = 0; i < a.length && i < b.length; i++) {
+        if (a[i] != b[i]) return b[i].compareTo(a[i]);
+      }
+      return b.length.compareTo(a.length);
+    }
+
+    // OpenCode's free models answer only inside OpenCode itself.
+    int special(String id) =>
+        _special.any(id.toLowerCase().contains) || (provider == AiProvider.openCode && id.endsWith('-free')) ? 1 : 0;
     final ranked = <String>[];
     for (final want in provider.preferred) {
       final matches = models.where((m) => !ranked.contains(m) && m.toLowerCase().contains(want)).toList()
@@ -121,7 +284,7 @@ class AiClient {
           if ((a == want) != (b == want)) return a == want ? -1 : 1;
           final s = special(a).compareTo(special(b));
           if (s != 0) return s;
-          final v = version(b).compareTo(version(a));
+          final v = newer(version(a), version(b));
           return v != 0 ? v : a.length.compareTo(b.length);
         });
       ranked.addAll(matches);
@@ -132,34 +295,54 @@ class AiClient {
   /// Wait before the one retry of a busy-server answer.
   static Duration retryDelay = const Duration(milliseconds: 1500);
 
+  // A busy or briefly failing server (Gemini's "model is overloaded" is a 503, Claude's 529) often
+  // answers a moment later.
+  static const _busy = {500, 502, 503, 504, 529};
+
   Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
-    var response = await _once(request);
-    // A busy or briefly failing server (Gemini's "model is overloaded" is a 503) often answers a moment later.
-    if (const {500, 502, 503, 504}.contains(response.statusCode)) {
+    var response = await _guard(() => request().timeout(timeout));
+    if (_busy.contains(response.statusCode)) {
       await Future<void>.delayed(retryDelay);
-      response = await _once(request);
+      response = await _guard(() => request().timeout(timeout));
     }
-    final status = response.statusCode;
-    if (status != 200) {
-      // Key errors stay generic: their bodies are where providers echo the key.
-      final said = const {401, 403}.contains(status) ? null : _serviceSaid(response.bodyBytes);
-      // Claude reports an empty credit balance as 400; no other model on the key will answer either.
-      final code = status == 400 && said != null && RegExp('credit|billing', caseSensitive: false).hasMatch(said)
-          ? 402
-          : status;
-      throw AiException(
-          '${_statusMessage(code)} (error $status)${said == null ? '' : ' The service said: "$said"'}', code, said);
-    }
-    try {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
-    throw const AiException('The AI service sent a reply the app cannot read.');
+    if (response.statusCode != 200) throw _failure(response.statusCode, response.bodyBytes);
+    return _decode(response.bodyBytes);
   }
 
-  Future<http.Response> _once(Future<http.Response> Function() request) async {
+  /// A reply body as JSON. Some gateways (OpenRouter) send a failure with status 200.
+  Map<String, dynamic> _decode(List<int> bytes) {
+    Object? decoded;
     try {
-      return await request().timeout(timeout);
+      decoded = jsonDecode(utf8.decode(bytes));
+    } catch (_) {}
+    if (decoded is! Map<String, dynamic>) throw const AiException('The AI service sent a reply the app cannot read.');
+    if (decoded['error'] != null) throw _failure(_errorCode(decoded['error']), bytes);
+    return decoded;
+  }
+
+  /// The error for a failed reply with [status] and [bytes] as its body.
+  AiException _failure(int status, List<int> bytes) {
+    // Key errors stay generic: their bodies are where providers echo the key.
+    final said = const {401, 403}.contains(status) ? null : _serviceSaid(bytes);
+    // Claude reports an empty credit balance as 400; no other model on the key will answer either.
+    final code =
+        status == 400 && said != null && RegExp('credit|billing', caseSensitive: false).hasMatch(said) ? 402 : status;
+    return AiException(
+        '${_statusMessage(code)} (error $status)${said == null ? '' : ' The service said: "$said"'}', code, said);
+  }
+
+  /// The status that matches an error sent inside a reply.
+  static int _errorCode(Object? error) => switch (error) {
+        {'code': int code} when code >= 400 => code,
+        {'type': 'overloaded_error'} => 529,
+        {'type': 'rate_limit_error'} => 429,
+        {'type': 'api_error'} => 500,
+        _ => 502,
+      };
+
+  Future<T> _guard<T>(Future<T> Function() call) async {
+    try {
+      return await call();
     } on TimeoutException {
       // 408 marks a timeout, so connecting can move on to a quicker model.
       throw const AiException('The AI took too long to answer. Try again, or pick a faster model.', 408);

@@ -49,7 +49,8 @@ void main() {
       expect(r.headers['authorization'], 'Bearer $key');
       expect(r.url.toString(), isNot(contains(key)));
       final body = jsonDecode(r.body) as Map<String, dynamic>;
-      expect(body.keys.toSet(), {'model', 'messages'});
+      expect(body.keys.toSet(), {'model', 'messages', 'stream', 'reasoning_effort'});
+      expect((body['stream'], body['reasoning_effort']), (false, 'low'));
       expect(body['messages'], [
         {'role': 'system', 'content': AiAssistant.instruction},
         {'role': 'user', 'content': 'Today is 2026-12-24.\nMessage: how much is in my accounts'},
@@ -289,6 +290,105 @@ void main() {
     });
   });
 
+  group('answers stream as they are written', () {
+    /// A client whose reply is [body], sent as an event stream in small pieces.
+    (AiClient, List<Map<String, dynamic>>) streamed(AiConnection c, String body) {
+      final seen = <Map<String, dynamic>>[];
+      final client = AiClient(c, httpClient: MockClient.streaming((request, bytes) async {
+        seen.add(jsonDecode(await bytes.bytesToString()) as Map<String, dynamic>);
+        final all = utf8.encode(body);
+        return http.StreamedResponse(
+            Stream.fromIterable([for (var i = 0; i < all.length; i += 9) all.sublist(i, i + 9 > all.length ? all.length : i + 9)]),
+            200,
+            headers: {'content-type': 'text/event-stream'});
+      }));
+      return (client, seen);
+    }
+
+    String claudeEvents(List<Map<String, Object?>> events) =>
+        events.map((e) => 'event: ${e['type']}\ndata: ${jsonEncode(e)}\n\n').join();
+
+    test('Claude: text parts are joined, and the text so far is given as it comes', () async {
+      final (client, seen) = streamed(
+          conn(AiProvider.claude, 'claude-sonnet-5-5'),
+          'event: ping\ndata: {"type": "ping"}\n\n${claudeEvents([
+                {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}},
+                {'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': 'You spent '}},
+                {'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': '4,500 on food.'}},
+                {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}},
+                {'type': 'message_stop'},
+              ])}');
+      final parts = <String>[];
+      expect(await client.complete(system: 'S', user: 'U', onText: parts.add), 'You spent 4,500 on food.');
+      expect(parts, ['You spent ', 'You spent 4,500 on food.']);
+      expect((seen.single['stream'], seen.single['fallbacks']), (true, 'default'));
+    });
+
+    test('OpenAI style: keep-alive lines are skipped and [DONE] ends the answer', () async {
+      final (client, _) = streamed(
+          conn(AiProvider.openRouter, 'google/gemini-flash'),
+          ': PROCESSING\n'
+          'data: {"choices":[{"delta":{"content":"Net worth "},"finish_reason":null}]}\n'
+          'data: {"choices":[{"delta":{"content":"1,20,000."},"finish_reason":"stop"}]}\n'
+          'data: [DONE]\n');
+      expect(await client.complete(system: 'S', user: 'U', onText: (_) {}), 'Net worth 1,20,000.');
+    });
+
+    test('a refusal clears the words shown; a stream that stops early is reported', () async {
+      var shown = '';
+      final (refused, _) = streamed(conn(AiProvider.claude, 'claude-sonnet-5-5'), claudeEvents([
+        {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': 'Some words'}},
+        {'type': 'message_delta', 'delta': {'stop_reason': 'refusal'}},
+        {'type': 'message_stop'},
+      ]));
+      await expectLater(refused.complete(system: 'S', user: 'U', onText: (t) => shown = t), throwsA(isA<AiException>()));
+      expect(shown, isEmpty);
+
+      final (cut, _) = streamed(conn(AiProvider.claude, 'claude-sonnet-5-5'), claudeEvents([
+        {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': 'Part'}},
+      ]));
+      await expectLater(cut.complete(system: 'S', user: 'U', onText: (t) => shown = t),
+          throwsA(isA<AiException>().having((e) => e.message, 'message', contains('cut off'))));
+      expect(shown, 'Part', reason: 'the caller keeps the words that came');
+    });
+
+    test('a model that refuses the speed field is asked once more without it, and then always without', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final client = AiClient(conn(AiProvider.gemini, 'gemma-3-27b-it'), httpClient: MockClient((r) async {
+        bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+        return bodies.length == 1
+            ? http.Response('{"error":{"message":"reasoning_effort is not supported"}}', 400)
+            : http.Response(jsonEncode(openAiReply('OK')), 200);
+      }));
+      expect(await client.complete(system: 'S', user: 'U'), 'OK');
+      expect(await client.complete(system: 'S', user: 'U'), 'OK');
+      expect([for (final b in bodies) b.containsKey('reasoning_effort')], [true, false, false]);
+    });
+
+    test('an error sent with status 200 is an error', () async {
+      final (client, _) =
+          fake(conn(AiProvider.openRouter, 'x/y'), '{"error":{"code":429,"message":"Rate limit exceeded upstream"}}');
+      await expectLater(client.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>().having((e) => e.status, 'status', 429)));
+    });
+
+    test('the answer and its rating are read from plain text, or from JSON as before', () {
+      final plain = AiAssistant.parseAnswer('You can save **5,000**.\n\nCONFIDENCE: 85');
+      expect((plain.text, plain.rating), ('You can save **5,000**.', 85));
+      final json = AiAssistant.parseAnswer('{"answer":"Old style","confidence":64}');
+      expect((json.text, json.rating), ('Old style', 64));
+      final none = AiAssistant.parseAnswer('No rating here.');
+      expect((none.text, none.rating), ('No rating here.', null));
+    });
+
+    test('while an answer is written, JSON, the rating line and half a bold figure stay hidden', () {
+      expect(AiAssistant.visibleText('{"answer": "x'), '');
+      expect(AiAssistant.visibleText('Line one\nCONFIDEN'), 'Line one');
+      expect(AiAssistant.visibleText('Spent **4,5'), 'Spent');
+      expect(AiAssistant.visibleText('Spent **4,500** on food'), 'Spent **4,500** on food');
+    });
+  });
+
   group('connection setup', () {
     test('keys with a unique prefix pick their service; a bare sk- key does not', () {
       expect(AiProvider.detect('sk-ant-abc'), AiProvider.claude);
@@ -321,8 +421,15 @@ void main() {
       expect(r.length, 7);
     });
 
+    test('every number of a version counts, so the newest comes first', () {
+      const sonnet = AiProvider('t', 'T', AiFormat.openAi, '', preferred: ['sonnet']);
+      expect(AiClient.rankModels(sonnet, ['claude-sonnet-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6']),
+          ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5']);
+    });
+
     test('the default model follows the service preference, else the first listed', () {
       expect(AiClient.pickDefaultModel(AiProvider.claude, ['claude-haiku-5-5', 'claude-opus-5-5']), 'claude-opus-5-5');
+      expect(AiClient.pickDefaultModel(AiProvider.claude, ['claude-opus-5-5', 'claude-sonnet-5-5']), 'claude-sonnet-5-5');
       expect(AiClient.pickDefaultModel(AiProvider.gemini, ['gemini-pro', 'gemini-x-flash']), 'gemini-x-flash');
       expect(AiClient.pickDefaultModel(AiProvider.custom, ['b', 'a']), 'b');
       expect(AiClient.pickDefaultModel(AiProvider.custom, []), isNull);

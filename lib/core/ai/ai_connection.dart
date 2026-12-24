@@ -23,7 +23,8 @@ class AiProvider {
 
   static const claude = AiProvider('claude', 'Claude (Anthropic)', AiFormat.anthropic,
       'https://api.anthropic.com/v1',
-      preferred: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+      // Sonnet first: the owner's choice of quality and speed for answers.
+      preferred: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']);
   static const openAi = AiProvider('openai', 'ChatGPT (OpenAI)', AiFormat.openAi,
       'https://api.openai.com/v1', preferred: ['mini', 'gpt']);
   static const gemini = AiProvider('gemini', 'Gemini (Google)', AiFormat.openAi,

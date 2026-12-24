@@ -180,7 +180,9 @@ void main() {
       final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
       final messages = body['messages'] as List;
       expect((answer.text, answer.rating), ('You need **₹65,000** a month.', 88));
-      expect(body.keys.toSet(), {'model', 'messages'});
+      // Besides the words, only how to reply: whole, with little reasoning.
+      expect(body.keys.toSet(), {'model', 'messages', 'stream', 'reasoning_effort'});
+      expect((body['stream'], body['reasoning_effort']), (false, 'low'));
       expect(messages[0]['content'], AiAssistant.accountantInstruction);
       expect(
           messages[1]['content'],

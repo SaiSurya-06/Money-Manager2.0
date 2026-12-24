@@ -21,6 +21,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   bool _detected = false;
   bool _busy = false;
   bool _hidden = true;
+  String _step = '';
   String? _error;
   List<String> _models = const [];
 
@@ -57,6 +58,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
     }
     setState(() {
       _busy = true;
+      _step = 'Checking your key…';
       _error = null;
     });
     try {
@@ -64,26 +66,31 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       final models = await AiClient(probe).listModels();
       final candidates = AiClient.rankModels(_provider, models).take(3).toList();
       if (candidates.isEmpty) throw const AiException('No text models are available with this key.');
-      // One tiny request proves the key and a model work before anything is saved. A model the
-      // key cannot use (retired, not open to it, or out of free quota) moves on to the next one;
-      // a key problem stops at once.
+      if (mounted) setState(() => _step = 'Trying its models…');
+      // One tiny request proves the key and a model work before anything is saved. The top
+      // models are asked at once, and the best-ranked one that answers is kept. A model the key
+      // cannot use (retired, not open to it, or out of free quota) gives way to the next; a key
+      // problem stops at once.
+      final tries = [for (final model in candidates) _answers(probe.withModel(model))];
       AiConnection? connection;
       AiException? last;
-      for (final model in candidates) {
-        try {
-          await AiClient(probe.withModel(model)).complete(system: 'Reply with the word OK.', user: 'OK?');
-          connection = probe.withModel(model);
-          break;
-        } on AiException catch (e) {
-          // Key problems (401, 403) and no credit (402) stop; anything about this one model moves on.
-          if (const {401, 402, 403}.contains(e.status) || e.status == null) rethrow;
-          last = e;
+      for (var i = 0; i < candidates.length && connection == null; i++) {
+        final failure = await tries[i];
+        if (failure == null) {
+          connection = probe.withModel(candidates[i]);
+        } else if (const {401, 402}.contains(failure.status) || failure.status == null) {
+          // A refused key (401), no credit (402) or no internet: no other model will answer either.
+          throw failure;
+        } else {
+          last = failure;
         }
       }
       if (connection == null) {
         final code = last?.status;
         final said = last?.detail == null ? '' : ' ${_provider.label} said: "${last!.detail}"';
         throw AiException(switch (code) {
+          403 => 'The key was accepted, but it may not use these models. Check its permissions or plan with '
+              '${_provider.label}. (error 403)',
           408 => '${_provider.label} is answering too slowly right now. Try again in a minute.',
           429 => 'This key has no free requests left on its models right now. Try again later, or check its limits. (error 429)',
           final int c when c >= 500 =>
@@ -101,6 +108,19 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       if (mounted) setState(() => _error = 'Could not connect. Check the key and your internet connection.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Null when the model of [c] answers a one-word request, else why it did not.
+  Future<AiException?> _answers(AiConnection c) async {
+    try {
+      await AiClient(c, timeout: const Duration(seconds: 30))
+          .complete(system: 'Reply with the word OK.', user: 'OK?', allowEmpty: true);
+      return null;
+    } on AiException catch (e) {
+      return e;
+    } catch (_) {
+      return const AiException('Could not reach the AI service. Check your connection and try again.');
     }
   }
 
@@ -188,7 +208,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
           icon: _busy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.link),
-          label: Text(_busy ? 'Connecting…' : 'Connect'),
+          label: Text(_busy ? _step : 'Connect'),
         ),
         const SizedBox(height: 12),
         Text(

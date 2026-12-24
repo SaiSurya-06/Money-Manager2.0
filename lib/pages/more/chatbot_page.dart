@@ -2,6 +2,7 @@ import 'dart:async';
 import 'widgets/health_score_component.dart';
 import '../../providers/analytics_provider.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -106,6 +107,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   final ConversationMemory _conversationMemory = ConversationMemory();
   bool _isTyping = false;
 
+  /// The AI's answer while it is being written; null when none is.
+  String? _streaming;
+
   @override
   void initState() {
     super.initState();
@@ -130,6 +134,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       }
     });
   }
+
+  /// Whether the newest message is in view, so a growing answer may keep it there.
+  bool get _atBottom => !_scrollController.hasClients || _scrollController.position.extentAfter < 120;
+
+  void _jumpToBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      });
 
   Future<void> _saveMessageToDb(String text, bool isMe, String? chartType, {Map<String, dynamic>? structuredData}) async {
     try {
@@ -593,25 +604,46 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// The user's AI answers from their figures, worked out on the phone. False
   /// when it could not answer, so the phone answers instead.
   Future<bool> _answerWithAi(String text, AiConnection connection) async {
+    final started = DateTime.now();
+    Map<String, Object?> facts = const {};
+    var shown = '';
+    String confidence(String answer, int? aiRating) => AnswerConfidence.rate(
+          fullMonths: (facts['summary'] as Map<String, Object?>?)?['full_months_of_records'] as int? ?? 0,
+          answer: answer,
+          facts: facts,
+          aiRating: aiRating,
+        ).line;
+    // Test builds show which model answered and how long it took.
+    String timing() => kDebugMode
+        ? '\n${connection.model} · ${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s'
+        : '';
     try {
       final db = await AppDatabase.instance.database;
-      final facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
-      final reply = await AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges());
-      final summary = facts['summary'] as Map<String, Object?>;
-      final confidence = AnswerConfidence.rate(
-        fullMonths: summary['full_months_of_records'] as int? ?? 0,
-        answer: reply.text,
-        facts: facts,
-        aiRating: reply.rating,
-      );
-      await _addBotText('${reply.text}\n\n${confidence.line}');
+      facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
+      final reply = await AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
+          onText: (soFar) {
+        final visible = AiAssistant.visibleText(soFar);
+        if (visible == shown || !mounted) return;
+        final follow = _atBottom;
+        shown = visible;
+        setState(() => _streaming = visible.isEmpty ? null : visible);
+        if (follow) _jumpToBottom();
+      });
+      await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}');
       return true;
     } on AiException catch (e) {
+      if (shown.isNotEmpty) {
+        // The words already shown stay, marked as unfinished.
+        await _addBotText('$shown …\n\n(${e.message})\n\n${confidence(shown, null)}${timing()}');
+        return true;
+      }
       await _addBotText('${e.message} I answered on this phone instead.');
     } catch (e) {
       // The error only, never the request or the reply: they hold the user's figures.
       AppLogger.w('AI answer could not be used: ${e.runtimeType}', tag: 'ChatbotPage');
       await _addBotText('The AI could not answer this, so I answered on this phone instead.');
+    } finally {
+      if (mounted && _streaming != null) setState(() => _streaming = null);
     }
     return false;
   }
@@ -651,7 +683,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   Future<void> _addBotText(String text) async {
     await _saveMessageToDb(text, false, null);
     if (!mounted) return;
-    setState(() => _messages.add(ChatMessage(text: text, isMe: false, timestamp: DateTime.now())));
+    setState(() {
+      _streaming = null; // a finished answer takes the place of the one being written
+      _messages.add(ChatMessage(text: text, isMe: false, timestamp: DateTime.now()));
+    });
     _scrollToBottom();
   }
 
@@ -754,7 +789,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 child: ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.all(16),
-                  itemCount: _messages.length + (_hasEarlier ? 1 : 0),
+                  itemCount: _messages.length + (_hasEarlier ? 1 : 0) + (_streaming == null ? 0 : 1),
                   itemBuilder: (context, index) {
                     if (_hasEarlier && index == 0) {
                       return Center(
@@ -764,12 +799,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         ),
                       );
                     }
-                    final msg = _messages[_hasEarlier ? index - 1 : index];
-                    return _buildMessageBubble(msg);
+                    final i = _hasEarlier ? index - 1 : index;
+                    if (i == _messages.length) {
+                      return _buildMessageBubble(ChatMessage(text: _streaming!, isMe: false, timestamp: DateTime.now()));
+                    }
+                    return _buildMessageBubble(_messages[i]);
                   },
                 ),
               ),
-              if (_isTyping) _buildTypingIndicator(),
+              if (_isTyping && _streaming == null) _buildTypingIndicator(),
               _buildSuggestionsRow(),
               _buildInputArea(),
             ],
