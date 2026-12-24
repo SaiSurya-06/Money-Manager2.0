@@ -21,6 +21,16 @@ class BlueprintFigures {
   final double income, fixedExpenses, savingsGoal;
   final double targetNeeds, targetWants, targetSavings;
   final double actualNeedsAvg, actualWantsAvg;
+
+  /// The user's own fixed costs and savings goal against this plan's shares,
+  /// for the screen and the PDF alike.
+  List<String> shareWarnings(String Function(double) money) => [
+        if (fixedExpenses > targetNeeds)
+          "Your fixed costs (${money(fixedExpenses)}) are above this plan's Needs share (${money(targetNeeds)}). "
+              "Try a strategy with a larger Needs share or a Custom split.",
+        if (savingsGoal > targetSavings)
+          "Your savings goal (${money(savingsGoal)}) is above this plan's Savings share (${money(targetSavings)}).",
+      ];
 }
 
 class BlueprintPdfService {
@@ -83,6 +93,7 @@ class BlueprintPdfService {
             pw.Bullet(
                 text:
                     'Warning: Fixed expenses and savings goals exceed your total monthly income. Consider decreasing your savings target slightly to maintain liquidity.'),
+          for (final warning in f.shareWarnings(money)) pw.Bullet(text: warning),
         ],
       ),
     );

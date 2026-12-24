@@ -169,11 +169,13 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   }
 
   Future<void> _applyBudgets() async {
+    final noNeeds = !_categoryTypes.containsValue('needs');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Apply Budgets"),
-        content: Text("This will update or create category budgets for the current month based on the $_selectedStrategy blueprint. Proceed?"),
+        content: Text("This will update or create category budgets for the current month based on the $_selectedStrategy blueprint."
+            "${noNeeds ? ' No category is marked as Needs, so every budget comes from the Wants share.' : ''} Proceed?"),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -229,23 +231,22 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     if (saved && mounted) Navigator.pop(context);
   }
 
+  BlueprintFigures get _figures => BlueprintFigures(
+        strategy: _selectedStrategy,
+        income: _income,
+        fixedExpenses: _fixedExpenses,
+        savingsGoal: _savingsGoal,
+        targetNeeds: _targetNeeds,
+        targetWants: _targetWants,
+        targetSavings: _targetSavings,
+        actualNeedsAvg: _actualNeedsAvg,
+        actualWantsAvg: _actualWantsAvg,
+      );
+
   Future<void> _exportToPDF(String currencySymbol) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final bytes = await BlueprintPdfService.build(
-        BlueprintFigures(
-          strategy: _selectedStrategy,
-          income: _income,
-          fixedExpenses: _fixedExpenses,
-          savingsGoal: _savingsGoal,
-          targetNeeds: _targetNeeds,
-          targetWants: _targetWants,
-          targetSavings: _targetSavings,
-          actualNeedsAvg: _actualNeedsAvg,
-          actualWantsAvg: _actualWantsAvg,
-        ),
-        currencySymbol,
-      );
+      final bytes = await BlueprintPdfService.build(_figures, currencySymbol);
       final tempDir = await getTemporaryDirectory();
       final file = File('${tempDir.path}/Budgeting_Blueprint.pdf');
       await file.writeAsBytes(bytes);
@@ -846,12 +847,23 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         color: AppColors.expense,
         text: "Your average Needs spending ($currencySymbol${_actualNeedsAvg.toStringAsFixed(0)}) is higher than the recommended $currencySymbol${_targetNeeds.toStringAsFixed(0)}. Review bills or contracts to see where you can trim fixed costs.",
       ));
+    } else if (!_categoryTypes.containsValue('needs') && _categorySpendAverages.values.any((v) => v > 0)) {
+      // Unmarked categories count as Wants, so a Needs total of 0 is not praise-worthy.
+      list.add(_buildRecommendationRow(
+        icon: Icons.info_outline,
+        color: Colors.blueAccent,
+        text: "No category is marked as Needs yet. Mark rent, bills, EMIs and groceries as Needs under Classify your categories.",
+      ));
     } else {
       list.add(_buildRecommendationRow(
         icon: Icons.check_circle_outline,
         color: Colors.green,
         text: "Your Needs spending is well within limits! This creates a great margin for savings.",
       ));
+    }
+
+    for (final warning in _figures.shareWarnings((v) => "$currencySymbol${v.toStringAsFixed(0)}")) {
+      list.add(_buildRecommendationRow(icon: Icons.warning_amber_rounded, color: AppColors.expense, text: warning));
     }
 
     if (_actualWantsAvg > _targetWants) {
