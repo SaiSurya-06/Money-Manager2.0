@@ -81,22 +81,24 @@ class MonthlyReportGenerator {
     final dateGenerated = DateTime(year, month + 1, 1);
 
     // 1. Calculate Income, Expense, and Savings
-    final List<Map<String, dynamic>> totalsQuery = await db.rawQuery('''
-      SELECT r.type, SUM(r.amount_minor) / 100.0 as total
+    // One pass over the report month and the five before it, in paise; a month with no
+    // entries has no row.
+    final monthTotals = <String, Map<String, int>>{};
+    for (final row in await db.rawQuery('''
+      SELECT substr(r.date, 1, 7) AS month, r.type, SUM(r.amount_minor) AS total
       FROM ${LedgerRules.totalRows} r
       WHERE r.is_internal = 0 AND r.date >= ? AND r.date < ?
-      GROUP BY r.type
-    ''', DateHelpers.monthRange(monthStr));
-
-    double income = 0.0;
-    double expense = 0.0;
-    for (var row in totalsQuery) {
-      if (row['type'] == 'income') {
-        income = (row['total'] as num).toDouble();
-      } else if (row['type'] == 'expense') {
-        expense = (row['total'] as num).toDouble();
-      }
+      GROUP BY month, r.type
+    ''', [
+      DateHelpers.monthRange(DateFormat('yyyy-MM').format(DateTime(year, month - 5))).first,
+      DateHelpers.monthRange(monthStr).last,
+    ])) {
+      (monthTotals[row['month'] as String] ??= {})[row['type'] as String] = (row['total'] as num).toInt();
     }
+    double total(String yyyyMM, String type) => (monthTotals[yyyyMM]?[type] ?? 0) / 100.0;
+
+    final double income = total(monthStr, 'income');
+    final double expense = total(monthStr, 'expense');
 
     final double savings = income - expense;
     final double savingsRate = income > 0 ? (savings / income) * 100 : 0.0;
@@ -164,24 +166,8 @@ class MonthlyReportGenerator {
       final target = DateTime(year, month - i, 1);
       final targetStr = DateFormat('yyyy-MM').format(target);
       final label = DateFormat('MMM').format(target);
-
-      final List<Map<String, dynamic>> rowSum = await db.rawQuery('''
-        SELECT r.type, SUM(r.amount_minor) / 100.0 as total
-        FROM ${LedgerRules.totalRows} r
-        WHERE r.is_internal = 0 AND r.date >= ? AND r.date < ?
-        GROUP BY r.type
-      ''', DateHelpers.monthRange(targetStr));
-
-      double inc = 0.0;
-      double exp = 0.0;
-      for (var row in rowSum) {
-        if (row['type'] == 'income') {
-          inc = (row['total'] as num).toDouble();
-        } else if (row['type'] == 'expense') {
-          exp = (row['total'] as num).toDouble();
-        }
-      }
-      history.add(MonthlyComparison(month: label, income: inc, expense: exp));
+      history.add(MonthlyComparison(
+          month: label, income: total(targetStr, 'income'), expense: total(targetStr, 'expense')));
     }
     final List<Map<String, dynamic>> monthlyCategoryHistory = await db.rawQuery('''
       SELECT r.category_id, strftime('%Y-%m', r.date) as month, SUM(r.amount_minor) / 100.0 as total
