@@ -253,8 +253,11 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           for (final a in accounts)
             if (a.id != null && a.id != id) (id: a.id!, label: a.name, icon: Icons.account_balance_wallet_outlined),
         ];
-    if (type == 'transfer' && toAccountId != null && toAccountId == accountId) {
-      // The typed target is also the usual source: ask where it came from, and keep the target.
+    // A card bill with no paying account typed: the latest transfer's source would only be a guess.
+    final cardBill = entry.accountId == null && accounts.any((a) => a.id == toAccountId && a.type == 'Credit Card');
+    if (type == 'transfer' && toAccountId != null && (toAccountId == accountId || cardBill)) {
+      // The typed target is also the usual source, or a card was paid from an account not typed: ask
+      // where it came from, and keep the target.
       final sources = accountsBut(toAccountId);
       if (sources.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
       accountId = await _ask(_Choice('Which account did $money come from?',

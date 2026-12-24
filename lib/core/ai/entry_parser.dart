@@ -43,16 +43,18 @@ class EntryParser {
   static final _toMe = RegExp(
       r'\b(?:paid|pay|gave|sent|send|transferred|transfer|to)\s+(me|us(?!\s+(?!(?:in|into|for|on|via|by|from|rs|inr)\b)[a-z]))\b');
   static final _gotPaid = RegExp(r'\b(?:got|get)\s+paid\b');
-  // A card's bill right after its name ("sbi card bill", "sbi credit card dues"), or a card bill unnamed.
-  static final _billAfter = RegExp(r'^\s+(?:credit\s+)?(?:card\s+)?(?:bill|due|dues|payment)\b');
-  static final _cardBill = RegExp(r'\bcard\s+(?:bill|due|dues|payment)\b');
+  // A card's bill right after its name ("sbi card bill", "sbi cc dues"), or a card bill unnamed. A bare
+  // "card payment" is how a purchase was paid ("lunch 500 by card payment"), not a bill.
+  static final _billAfter = RegExp(r'^\s+(?:credit\s+)?(?:card\s+|cc\s+)?(?:bill|due|dues|payment)\b');
+  static final _cardBill = RegExp(r'\b(?:card|cc)\s+(?:bill|due|dues)\b|\b(?:credit\s+card|cc)\s+payment\b');
+  static const _toWords = {'to', 'into', 'towards'};
   static const _questionStarts = {
     'how', 'what', 'why', 'when', 'where', 'which', 'who', 'show', 'list', 'compare', 'did', 'do',
     'does', 'can', 'could', 'should', 'is', 'are', 'am', 'will', 'tell', 'give', 'find', 'total',
   };
   static const _fillers = {
-    'on', 'for', 'at', 'to', 'from', 'in', 'into', 'via', 'using', 'by', 'with', 'of', 'the', 'a',
-    'an', 'rs', 'inr', 'rupees', 'today', 'yesterday', 'my', 'and', 'i', 'just', 'ko', 'ka', 'ke',
+    'on', 'for', 'at', 'to', 'from', 'in', 'into', 'towards', 'via', 'using', 'by', 'with', 'of', 'the',
+    'a', 'an', 'rs', 'inr', 'rupees', 'today', 'yesterday', 'my', 'and', 'i', 'just', 'ko', 'ka', 'ke',
   };
 
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -243,7 +245,7 @@ class EntryParser {
       type = 'income';
     } else if (words.any(_transferVerbs.contains)) {
       // "sent 500 to Ravi" is spending unless it names one of the user's accounts as the target.
-      final target = _after(lower, 'to', named);
+      final target = _after(lower, _toWords, named);
       type = (words.contains('sent') && !words.any({'transferred', 'transfer', 'moved', 'move'}.contains))
           ? (target != null ? 'transfer' : 'expense')
           : 'transfer';
@@ -265,7 +267,7 @@ class EntryParser {
       final cards = {for (final a in accounts) if (a.type == 'Credit Card') a.id};
       toAccountId = named
           .where((a) => cards.contains(a.id) &&
-              (_after(lower, 'to', [a]) != null || _billAfter.hasMatch(lower.substring(a.at + a.name.length))))
+              (_after(lower, _toWords, [a]) != null || _billAfter.hasMatch(lower.substring(a.at + a.name.length))))
           .firstOrNull
           ?.id;
       if (toAccountId != null) {
@@ -275,8 +277,8 @@ class EntryParser {
       }
     }
     if (type == 'transfer') {
-      toAccountId ??= _after(lower, 'to', named) ?? (named.length >= 2 ? named[1].id : null);
-      accountId = _after(lower, 'from', named) ??
+      toAccountId ??= _after(lower, _toWords, named) ?? (named.length >= 2 ? named[1].id : null);
+      accountId = _after(lower, const {'from'}, named) ??
           named.map<int?>((a) => a.id).firstWhere((id) => id != toAccountId, orElse: () => null);
       if (toAccountId != null && toAccountId == accountId) return null;
       // No target named: the quick-add box asks which account it went to.
@@ -326,11 +328,11 @@ class EntryParser {
     return found;
   }
 
-  /// The account named right after [word] ("from HDFC", "to Cash").
-  static int? _after(String lower, String word, List<({int id, int at, String name})> named) {
+  /// The account named right after one of [words] ("from HDFC", "to Cash", "into SBI Card").
+  static int? _after(String lower, Set<String> words, List<({int id, int at, String name})> named) {
     for (final a in named) {
       final before = lower.substring(0, a.at).trimRight();
-      if (before.endsWith(' $word') || before == word) return a.id;
+      if (words.any((w) => before.endsWith(' $w') || before == w)) return a.id;
     }
     return null;
   }

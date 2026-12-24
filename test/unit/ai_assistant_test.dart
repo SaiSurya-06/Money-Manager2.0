@@ -582,6 +582,22 @@ void main() {
       expect(card('paid 12000 credit card bill'), isNull, reason: 'which card is not named');
     });
 
+    test('"cc bill", "into" and "towards" are card bills too; a purchase "by card payment" stays spending', () {
+      final withCard = [account(1, 'HDFC'), account(3, 'SBI Card').copyWith(type: 'Credit Card')];
+      ParsedEntry? card(String text) => EntryParser.parse(text, withCard, today: today);
+      for (final bill in ['paid 12000 into sbi card', 'paid 12000 towards sbi card']) {
+        final e = card(bill)!;
+        expect((e.type, e.toAccountId, e.title), ('transfer', 3, 'Transfer'), reason: bill);
+      }
+      for (final unnamed in ['paid 12000 cc bill', 'paid 12000 credit card payment']) {
+        expect(card(unnamed), isNull, reason: 'which card is not named: $unnamed');
+      }
+      for (final purchase in ['paid 500 for lunch by card payment', 'spent 1200 on dinner, card payment']) {
+        expect(card(purchase)!.type, 'expense', reason: purchase);
+      }
+      expect(EntryParser.parse('moved 2000 into HDFC', accounts, today: today)!.toAccountId, 3, reason: 'where it went');
+    });
+
     test('questions and unclear records are never saved', () {
       expect(EntryParser.parse('how much did I spend on food', accounts), isNull);
       expect(EntryParser.parse('spent 100?', accounts), isNull);
