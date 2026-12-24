@@ -1052,6 +1052,27 @@ void main() {
       expect((await plan('How much did I spend on electricity bill last month?')).category, 'Utilities');
     });
 
+    test('M3 earning against spending is the income answer, and two months are still compared', () async {
+      for (final (q, month) in [
+        ('How much did I earn and spend in November?', 11),
+        ('What did I earn vs spend in November?', 11),
+        ('income vs expenses this month', 12),
+        ('spending versus income last month', 11),
+      ]) {
+        final p = await plan(q);
+        expect((p.intent, p.responseType, p.targetType, p.targetMonth, p.comparisonMonth),
+            ('search', 'income_summary', null, month, null), reason: q);
+      }
+      for (final (q, month, before) in [
+        ('Compare income and expenses this month vs last month', 12, 11),
+        ('spending vs income in November vs October', 11, 10),
+        ('compare November vs October', 11, 10),
+      ]) {
+        final p = await plan(q);
+        expect((p.responseType, p.targetMonth, p.comparisonMonth), ('comparison', month, before), reason: q);
+      }
+    });
+
     test('a weekday is that day of this week, or the last one, never a merchant', () async {
       // Thursday 17 December 2026.
       for (final (q, filter, merchant) in [

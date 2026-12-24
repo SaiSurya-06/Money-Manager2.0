@@ -222,6 +222,10 @@ class RulePlanner implements Planner {
   static final _lastMonthPaired = RegExp(r'\bthis month\b|\b(?:with|to|vs|versus|against|than|and)\s+last month\b|'
       r'\blast month\s+(?:with|to|vs|versus|against|than|and)\b');
 
+  static final _incomeVsSpending = RegExp(
+      r'\b(?:income|earn(?:ed|ing|ings)?|salary)\s+(?:vs|versus)\s+(?:spend(?:ing)?|spent|expenses?)\b|'
+      r'\b(?:spend(?:ing)?|spent|expenses?)\s+(?:vs|versus)\s+(?:income|earn(?:ed|ing|ings)?|salary)\b');
+
   @override
   Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
     final clean = query.toLowerCase();
@@ -235,8 +239,11 @@ class RulePlanner implements Planner {
     }
 
     final named = _monthMatches(clean);
-    final isComparison = _has(clean, 'compare|compared|comparison|vs|versus') ||
-        (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased'));
+    // "earn vs spend" sets income against spending, which the income answer shows, not two months.
+    final incomeVsSpending = named.length < 2 && _incomeVsSpending.hasMatch(clean);
+    final isComparison = !incomeVsSpending &&
+        (_has(clean, 'compare|compared|comparison|vs|versus') ||
+            (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased')));
 
     int targetMonth = today.month;
     int targetYear = today.year;
