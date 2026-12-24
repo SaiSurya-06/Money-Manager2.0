@@ -127,13 +127,18 @@ class RulePlanner implements Planner {
         _dayWord.hasMatch(clean);
   }
 
-  /// A day or week read as the period: "today", "yesterday" or "last night", and "this week",
-  /// "past week" or "last 7 days" (the last 7 days, today included). One end of a range
-  /// ("since yesterday", "till today") is not read.
-  static final _dayWord = RegExp(r'(?<!\b(?:since|till|until|upto|to|from|before|after)\s+)'
-      r'\b(?:(today)|(yesterday|last night)|(?:this|past) week|(?:last|past) 7 days)\b');
+  /// A day or week read as the period: "today", "yesterday" or "last night", "this week",
+  /// "past week" or "last 7 days" (the last 7 days, today included), and a weekday: "on Monday" is
+  /// the latest Monday, today included, and "last Monday" the one before today, as EntryParser
+  /// dates a record. One end of a range ("since yesterday", "till today"), a day ahead ("next
+  /// Monday", "by Friday") and a repeating day ("every Monday", "on Mondays") are not read.
+  static final _dayWord = RegExp(r'(?<!\b(?:since|till|until|upto|to|from|before|after|every|each|next|by|last)\s+)'
+      r'\b(?:(today)|(yesterday|last night)|(?:this|past) week|(?:last|past) 7 days|'
+      r'((?:last )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))\b');
 
-  static String _dayFilter(RegExpMatch m) => m[1] != null ? 'today' : m[2] != null ? 'yesterday' : 'week';
+  static const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+  static String _dayFilter(RegExpMatch m) => m[1] != null ? 'today' : m[2] != null ? 'yesterday' : m[3] ?? 'week';
 
   /// Whether [timeFilter] is a day or week, which is then the period (see [days]), rather than a
   /// filter within the period ("weekend").
@@ -143,6 +148,13 @@ class RulePlanner implements Planner {
   /// day after the last. Null for any other filter.
   static ({DateTime from, DateTime until})? days(String? timeFilter, DateTime today) {
     DateTime back(int n) => DateTime(today.year, today.month, today.day - n);
+    final last = timeFilter?.startsWith('last ') ?? false;
+    final weekday = _weekdays.indexOf(last ? timeFilter!.substring(5) : timeFilter ?? '');
+    if (weekday >= 0) {
+      var n = (today.weekday - 1 - weekday) % 7; // DateTime.monday is 1
+      if (last && n == 0) n = 7;
+      return (from: back(n), until: back(n - 1));
+    }
     return switch (timeFilter) {
       'today' => (from: back(0), until: back(-1)),
       'yesterday' => (from: back(1), until: back(0)),
@@ -310,7 +322,10 @@ class RulePlanner implements Planner {
       };
       for (final m in RegExp(r"\b(?:at|from|on)\s+([a-z][a-z0-9'&]*)").allMatches(clean)) {
         final word = m.group(1)!;
-        if (notNames.contains(word) || _months.containsKey(word)) continue;
+        // A weekday ("on Monday", "on Sundays") is a day, never a name.
+        if (notNames.contains(word) || _months.containsKey(word) || _weekdays.contains(word.replaceFirst(RegExp(r's$'), ''))) {
+          continue;
+        }
         if (const {'rent', 'health', 'other'}.contains(word)) {
           category = word;
         } else {

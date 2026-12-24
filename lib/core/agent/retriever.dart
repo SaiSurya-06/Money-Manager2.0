@@ -69,11 +69,22 @@ class RetrievedData {
             : s.from.month != last.month
                 ? '${s.from.day} ${_monthNames[s.from.month - 1]} – ${day(last)}'
                 : '${s.from.day}–${day(last)}';
-    return s.filter == 'week' ? 'the last 7 days ($days)' : '${s.filter} ($days)';
+    final weekday = s.filter.replaceFirst('last ', '');
+    return switch (s.filter) {
+      'week' => 'the last 7 days ($days)',
+      'today' || 'yesterday' => '${s.filter} ($days)',
+      // A weekday, capitalised: "Monday (21 December 2026)", also for "last Monday".
+      _ => '${weekday[0].toUpperCase()}${weekday.substring(1)} ($days)',
+    };
   }
 
-  /// The period as it follows "spent": "in December 2026", "today (24 December 2026)".
-  String get inPeriod => const {'today', 'yesterday'}.contains(span?.filter) ? period : 'in $period';
+  /// The period as it follows "spent": "in December 2026", "today (24 December 2026)",
+  /// "on Monday (21 December 2026)".
+  String get inPeriod => switch (span?.filter) {
+        'today' || 'yesterday' => period,
+        'week' || null => 'in $period',
+        _ => 'on $period',
+      };
 
   factory RetrievedData.empty() {
     return RetrievedData(

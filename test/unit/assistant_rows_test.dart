@@ -893,6 +893,56 @@ void main() {
       expect((await plan('How much did I spend on electricity bill last month?')).category, 'Utilities');
     });
 
+    test('a weekday is that day of this week, or the last one, never a merchant', () async {
+      // Thursday 17 December 2026.
+      for (final (q, filter, merchant) in [
+        ('What did I spend on Monday?', 'monday', null),
+        ('How much did I spend on Friday?', 'friday', null),
+        ('Swiggy on Sunday', 'sunday', 'swiggy'),
+        ('What did I spend on Thursday?', 'thursday', null),
+        ('What did I spend last Thursday?', 'last thursday', null),
+      ]) {
+        final p = await plan(q);
+        expect((p.timeFilter, p.merchant, p.targetMonth, p.targetYear), (filter, merchant, null, null), reason: q);
+        expect(RulePlanner.unmatched(q, p), isFalse, reason: q);
+      }
+      // Every Monday, or Mondays, is not one day: it stays unmatched, and is not a merchant either.
+      // A day ahead, or one end of a range, is not one either.
+      for (final q in [
+        'How much did I spend on Sundays?', 'How much do I spend every Monday?', 'How much did I spend since Monday?',
+        'How much will I spend next Monday?', 'How much did I spend since last Monday?',
+      ]) {
+        final p = await plan(q);
+        expect((p.timeFilter, p.merchant), (null, null), reason: q);
+        expect(RulePlanner.unmatched(q, p), isTrue, reason: q);
+      }
+      final thursday = DateTime(2026, 12, 17);
+      expect(RulePlanner.days('monday', thursday), (from: DateTime(2026, 12, 14), until: DateTime(2026, 12, 15)));
+      expect(RulePlanner.days('thursday', thursday)!.from, thursday);
+      // "last Thursday" on a Thursday is a week ago, as Quick add dates "spent 200 last thursday".
+      expect(RulePlanner.days('last thursday', thursday)!.from, DateTime(2026, 12, 10));
+      expect(RulePlanner.days('last monday', thursday), RulePlanner.days('monday', thursday));
+      expect(RulePlanner.days('friday', thursday)!.from, DateTime(2026, 12, 11));
+      expect(RulePlanner.days('monday', DateTime(2027, 1, 1))!.from, DateTime(2026, 12, 28));
+      final monday = RetrievedData(
+          transactions: [], budgets: [], goals: [], balances: [], netWorth: 0,
+          span: (filter: 'monday', from: DateTime(2026, 12, 14), until: DateTime(2026, 12, 15)));
+      expect(monday.inPeriod, 'on Monday (14 December 2026)');
+      final lastThursday = RetrievedData(
+          transactions: [], budgets: [], goals: [], balances: [], netWorth: 0,
+          span: (filter: 'last thursday', from: DateTime(2026, 12, 10), until: DateTime(2026, 12, 11)));
+      expect(lastThursday.period, 'Thursday (10 December 2026)');
+
+      final memory = ConversationMemory();
+      Future<ExecutionPlan> say(String q) async =>
+          memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+      await say('What did I spend on Monday?');
+      final food = await say('and food?');
+      expect((food.category, food.timeFilter), ('Food', 'monday'));
+      final before = await say('What about last month?');
+      expect((before.timeFilter, before.targetMonth), (null, 11));
+    });
+
     test('OFF-10 "Why did my expenses increase last month?" compares last month with the one before', () async {
       final why = await plan('Why did my expenses increase last month?');
       expect((why.responseType, (why.targetMonth, why.targetYear, why.comparisonMonth, why.comparisonYear)),
