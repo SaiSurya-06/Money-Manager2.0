@@ -168,6 +168,18 @@ List<MonthlyComparison> scoredMonths(List<MonthlyComparison> completedHistory) =
     .where((m) => m.income > 0 || m.expense > 0)
     .toList();
 
+/// The monthly saving the goal cards project with: the average of the last three [scoredMonths],
+/// or the running month (the last of [monthlyData]) before any month counts; 0 with neither.
+double goalSavingsVelocity(List<MonthlyComparison> completedHistory, List<MonthlyComparison> monthlyData) {
+  final counted = scoredMonths(completedHistory);
+  final months = counted.isNotEmpty
+      ? counted
+      : (monthlyData.isEmpty ? const <MonthlyComparison>[] : [monthlyData.last]);
+  final recent = months.reversed.take(3).toList();
+  if (recent.isEmpty) return 0.0;
+  return recent.fold(0.0, (sum, m) => sum + (m.income - m.expense)) / recent.length;
+}
+
 /// Account net worth at the end of each of the last 31 days, oldest first (#28):
 /// the sum of account balances on that day, cards and loan accounts included.
 /// Goals and standalone debts are not accounts and are not in it.
@@ -653,8 +665,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       // Goal timelines read finished months too: months before the first record and the
       // unfinished month are not savings of zero (AN-04).
       final List<double> monthlySavingsHistory = scoredHistory.map((e) => e.income - e.expense).toList();
-      final recentSavings = monthlySavingsHistory.reversed.take(3);
-      final averageSavingsVelocity = recentSavings.reduce((a, b) => a + b) / recentSavings.length;
+      final averageSavingsVelocity = goalSavingsVelocity(completedHistory, monthlyData);
       final aiGoalProjections = AiAnalyst.projectSavingsTimeline(goalsList, averageSavingsVelocity, monthlySavingsHistory);
 
       final aiRecommendations = AiAnalyst.generateRecommendations(
