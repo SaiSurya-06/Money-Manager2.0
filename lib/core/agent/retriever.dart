@@ -19,7 +19,7 @@ class RetrievedData {
   /// first. Only filled for a purchase question, and only from the first full
   /// month the records cover, so an empty history does not lower the average.
   final List<int> fullMonthSpendMinor;
-  /// FinanceFactsLoader figures, read only for an income-needed answer.
+  /// FinanceFactsLoader figures, read only for an income-needed or goal answer.
   final Map<String, Object?> facts;
   /// Debts and loans still owed (name, balance, monthly payment), read with the balances.
   final List<Map<String, dynamic>> debts;
@@ -240,7 +240,9 @@ class DatabaseRetriever {
       netWorth: netWorth,
       recurring: recurring,
       fullMonthSpendMinor: fullMonths,
-      facts: plan.responseType == 'income_needed' ? await FinanceFactsLoader.load(db) : const {},
+      facts: const {'income_needed', 'goal_progress'}.contains(plan.responseType)
+          ? await FinanceFactsLoader.load(db)
+          : const {},
       debts: debts,
       activeMonth: targetMonth,
       activeYear: targetYear,

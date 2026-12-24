@@ -1,5 +1,6 @@
 import 'coaching_engine.dart';
 import 'financial_brain.dart';
+import 'retriever.dart';
 
 class ForecastResult {
   final List<String> burnRateAlerts;
@@ -82,14 +83,35 @@ class PredictionEngine implements FinancialEngine {
     final double expense = (context.metrics['totalExpense'] as num? ?? 0.0).toDouble();
     final double netSavings = income - expense;
 
+    // A month still running holds only part of its income and spending, so its timeline uses the
+    // average left over in the full months (FinanceFacts), and each goal's date gives what it needs.
+    final facts = running ? data.facts : const <String, Object?>{};
+    final summary = facts['summary'] as Map<String, Object?>?;
+    final average = summary?['average_monthly_surplus'] as num?;
+    final months = summary?['months_averaged'] as int? ?? 0;
+    final byName = {for (final g in facts['goals'] as List? ?? const []) (g as Map)['name']: g};
+
     for (var goal in data.goals) {
       final name = goal['name']?.toString() ?? 'Goal';
       final target = (goal['target_amount'] as num).toDouble();
       final current = (goal['current_amount'] as num).toDouble();
       final needed = target - current;
+      if (needed <= 0) continue;
 
-      if (needed > 0 && netSavings > 0) {
+      if (average != null) {
+        if (average > 0) {
+          goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(average)} you kept a month on average over "
+              "${months == 1 ? 'your one full month' : 'the last $months full months'} of records, your **'$name'** goal "
+              "needs about **${(needed / average).ceil()} months** more.");
+        }
+      } else if (netSavings > 0) {
         goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(netSavings)} left over in ${data.period}, your **'$name'** goal needs about **${(needed / netSavings).ceil()} months** more.");
+      }
+      final perMonth = byName[name]?['saving_needed_per_month'] as num?;
+      final due = DateTime.tryParse('${byName[name]?['target_date']}-01');
+      if (perMonth != null && due != null) {
+        goalAccelerationTips.add("🎯 To reach **'$name'** by ${RetrievedData.periodName(due.month, due.year)}, "
+            'save **${CoachingEngine.money(perMonth)}** a month.');
       }
     }
 

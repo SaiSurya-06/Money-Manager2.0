@@ -442,6 +442,38 @@ void main() {
       });
     });
 
+    test('OFF-11 in the month still running a goal timeline uses the full-month average, and its date', () async {
+      // The engines and FinanceFactsLoader read the real clock, so the months are counted back from today.
+      final now = DateTime.now();
+      String day(int monthsBack, int d) {
+        final at = DateTime(now.year, now.month - monthsBack, d);
+        return '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+      }
+
+      await add('UAT_Salary', 6500000, 'income', day(2, 1));
+      await add('UAT_Rent', 3000000, 'expense', day(2, 5));
+      await add('UAT_Salary', 6500000, 'income', day(1, 1));
+      await add('UAT_Rent', 4000000, 'expense', day(1, 5));
+      // Just after payday this month so far keeps all 65,000.00, which would say 2 months.
+      await add('UAT_Salary', 6500000, 'income', day(0, 1));
+      final due = DateTime(now.year, now.month + 12, 1);
+      await db.insert('savings_goal', {
+        'name': 'UAT_Emergency', 'target_amount': 120000.0, 'target_amount_minor': 12000000,
+        'current_amount': 0.0, 'current_amount_minor': 0, 'color': '000000', 'icon': 'x',
+        'created_at': '2026-01-01', 'target_date': due.toIso8601String(),
+      });
+
+      const q = 'How are my savings goals?';
+      final c = await run(q, await RulePlanner().plan(q, ConversationMemory()));
+      // 65,000.00 - (30,000.00 + 40,000.00) / 2 = 30,000.00 a month; 1,20,000.00 over 12 months is 10,000.00.
+      expect(c.forecast.goalAccelerationTips, [
+        "🎯 At the ₹30,000.00 you kept a month on average over the last 2 full months of records, "
+            "your **'UAT_Emergency'** goal needs about **4 months** more.",
+        "🎯 To reach **'UAT_Emergency'** by ${RetrievedData.periodName(due.month, due.year)}, save **₹10,000.00** a month.",
+      ]);
+      expect(c.coaching.summary, contains('needs about **4 months** more'));
+    });
+
     group('105 small inaccuracies', () {
       test('the merchant answer counts spending entries, not a refund', () async {
         await add('Swiggy order', 60000, 'expense', '2026-11-05');
