@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import '../core/utils/money.dart';
+import 'analytics_provider.dart';
 import 'transactions_provider.dart';
 import '../core/database/database.dart';
 import '../core/finance/ledger_rules.dart';
@@ -63,9 +64,11 @@ final budgetsClockProvider = Provider<DateTime Function()>((ref) => DateTime.now
 class BudgetsNotifier extends StateNotifier<BudgetsState> {
   final BudgetDao _budgetDao = BudgetDao();
   final DateTime Function() _clock;
+  final Ref _ref;
   int _loadGeneration = 0;
   BudgetsNotifier(Ref ref)
-      : _clock = ref.read(budgetsClockProvider),
+      : _ref = ref,
+        _clock = ref.read(budgetsClockProvider),
         super(BudgetsState(
           budgets: [],
           categorySpendings: {},
@@ -119,8 +122,16 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     }
   }
 
+  /// Also after a plan is saved or a backup restored, which write budgets directly.
   Future<void> loadBudgetsForCurrentMonth() async {
     await loadBudgetsForMonth(state.selectedMonth);
+    _budgetsChanged();
+  }
+
+  /// The health score and the Dashboard read this month's budgets, so they are worked out again (AN-08).
+  /// Only when they are open: this does not start them.
+  void _budgetsChanged() {
+    if (_ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
   }
 
   // A month the user chose on purpose stays on screen when the day changes (#93).
@@ -149,6 +160,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
       return false;
     }
     await loadBudgetsForMonth(month);
+    _budgetsChanged();
     return true;
   }
 
@@ -215,6 +227,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
     try {
       await _budgetDao.deleteBudget(id);
       await loadBudgetsForMonth(state.selectedMonth);
+      _budgetsChanged();
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to delete budget: $e');

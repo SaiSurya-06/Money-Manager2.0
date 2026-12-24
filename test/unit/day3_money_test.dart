@@ -967,4 +967,37 @@ void main() {
       expect(summary.today!.remainingMinor, 100000);
     });
   });
+
+  test('AN-08 a saved budget or a renamed category refreshes the health score and the Dashboard', () async {
+    final c = ProviderContainer(overrides: [analyticsProvider.overrideWith((ref) => _CountingAnalytics(ref))]);
+    addTearDown(c.dispose);
+    final analytics = c.read(analyticsProvider.notifier) as _CountingAnalytics;
+    c.listen(budgetsProvider, (_, __) {});
+    c.listen(categoriesProvider, (_, __) {});
+    await eventually(
+        () => [
+              c.read(accountsProvider).isLoading, c.read(transactionsProvider).isLoading,
+              c.read(debtsProvider).isLoading, c.read(savingsGoalsProvider).isLoading,
+              c.read(budgetsProvider).isLoading, c.read(categoriesProvider).isLoading,
+            ].every((loading) => !loading),
+        'everything loaded');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final before = analytics.refreshes;
+
+    expect(await c.read(budgetsProvider.notifier).setBudget(food, 5000), isTrue);
+    expect(analytics.refreshes, before + 1, reason: 'budget compliance is part of the score');
+    final named = c.read(categoriesProvider).categories.firstWhere((x) => x.id == food);
+    expect(await c.read(categoriesProvider.notifier).updateCategory(named.copyWith(name: 'UAT_Dining')), isTrue);
+    expect(analytics.refreshes, before + 2, reason: 'the pie shows the new name');
+  });
+}
+
+/// Counts the refreshes asked of the Dashboard and health score figures.
+class _CountingAnalytics extends AnalyticsNotifier {
+  _CountingAnalytics(super.ref);
+
+  int refreshes = 0;
+
+  @override
+  void refreshAnalytics() => refreshes++;
 }

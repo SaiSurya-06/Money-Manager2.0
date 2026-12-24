@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/daos/category_dao.dart';
 import '../models/category.dart';
+import 'analytics_provider.dart';
 import 'transactions_provider.dart';
 
 class CategoriesState {
@@ -69,6 +70,8 @@ class CategoriesNotifier extends StateNotifier<CategoriesState> {
     try {
       await _categoryDao.updateCategory(category);
       await loadCategories();
+      // The Dashboard pie keeps the names and colours it read last (AN-08); only when it is open.
+      if (_ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to update category: $e');
