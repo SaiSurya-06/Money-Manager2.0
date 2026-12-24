@@ -7,11 +7,14 @@ import 'package:http/http.dart' as http;
 import 'ai_connection.dart';
 
 /// A failed call, worded for the person using the app. It never holds the key
-/// or the provider's response body (some providers echo part of the key).
+/// or the provider's raw response body (some providers echo part of the key).
 class AiException implements Exception {
   final String message;
   final int? status;
-  const AiException(this.message, [this.status]);
+
+  /// The provider's own reason, shortened and with anything key-like removed.
+  final String? detail;
+  const AiException(this.message, [this.status, this.detail]);
   @override
   String toString() => message;
 }
@@ -137,8 +140,16 @@ class AiClient {
       response = await _once(request);
     }
     final status = response.statusCode;
-    // The code helps when the owner reports a problem; it holds no key or reply text.
-    if (status != 200) throw AiException('${_statusMessage(status)} (error $status)', status);
+    if (status != 200) {
+      // Key errors stay generic: their bodies are where providers echo the key.
+      final said = const {401, 403}.contains(status) ? null : _serviceSaid(response.bodyBytes);
+      // Claude reports an empty credit balance as 400; no other model on the key will answer either.
+      final code = status == 400 && said != null && RegExp('credit|billing', caseSensitive: false).hasMatch(said)
+          ? 402
+          : status;
+      throw AiException(
+          '${_statusMessage(code)} (error $status)${said == null ? '' : ' The service said: "$said"'}', code, said);
+    }
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) return decoded;
@@ -159,10 +170,36 @@ class AiClient {
     }
   }
 
+  /// The reason in an error reply, in at most 150 characters. Long tokens (keys,
+  /// ids, links) are cut out, since some providers echo part of the key.
+  String? _serviceSaid(List<int> bytes) {
+    Object? body;
+    try {
+      body = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    } catch (_) {
+      return null;
+    }
+    // Gemini wraps its error in a list.
+    if (body is List && body.isNotEmpty) body = body.first;
+    final said = switch (body) {
+      {'error': {'message': String m}} => m,
+      {'error': String m} => m,
+      {'message': String m} => m,
+      {'detail': String m} => m,
+      _ => null,
+    };
+    if (said == null) return null;
+    var text = connection.apiKey.isEmpty ? said : said.replaceAll(connection.apiKey, '…');
+    text = text.replaceAll(RegExp(r'\S{20,}'), '…').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return null;
+    return text.length > 150 ? '${text.substring(0, 150)}…' : text;
+  }
+
   static String _statusMessage(int status) => switch (status) {
         400 => 'The AI service refused the request. Try another model.',
         401 || 403 => 'This API key was not accepted. Check that it is complete and still active.',
-        402 => 'Your AI account has no credit left.',
+        402 => 'Your AI account needs credit or billing set up. API credit is bought separately from chat '
+            'plans such as Claude Pro or ChatGPT Plus.',
         404 => 'This model or address was not found. Pick another model under Connect your AI.',
         429 => 'Too many requests or the free limit is used up. Wait a little and try again.',
         _ when status >= 500 => 'The AI service is busy or having trouble right now. Try again in a minute.',

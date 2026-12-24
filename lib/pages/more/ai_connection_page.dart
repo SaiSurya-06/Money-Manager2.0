@@ -82,13 +82,14 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       }
       if (connection == null) {
         final code = last?.status;
+        final said = last?.detail == null ? '' : ' ${_provider.label} said: "${last!.detail}"';
         throw AiException(switch (code) {
           408 => '${_provider.label} is answering too slowly right now. Try again in a minute.',
           429 => 'This key has no free requests left on its models right now. Try again later, or check its limits. (error 429)',
           final int c when c >= 500 =>
             '${_provider.label} is busy right now and none of its models answered. Try again in a minute. (error $c)',
-          _ => 'None of the models on this key answered. Check that the key is for ${_provider.label}. (error $code)',
-        });
+          _ => 'The key was accepted, but none of its models answered. (error $code)',
+        } + said);
       }
       await ref.read(aiConnectionProvider.notifier).save(connection);
       if (!mounted) return;

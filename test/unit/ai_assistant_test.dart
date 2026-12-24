@@ -94,15 +94,53 @@ void main() {
       expect(seen.single.headers.containsKey('anthropic-beta'), isFalse);
     });
 
-    test('an error never repeats the key or the provider reply', () async {
+    test('a key error never repeats the key or the provider reply', () async {
       final (client, _) = fake(conn(AiProvider.openAi, 'gpt-mini'),
           '{"error":"Incorrect API key provided: $key"}', status: 401);
       await expectLater(
           client.complete(system: 'S', user: 'U'),
           throwsA(isA<AiException>()
-              .having((e) => e.message, 'message', isNot(contains(key)))
+              .having((e) => e.message, 'message', isNot(contains('Incorrect')))
               .having((e) => e.status, 'status', 401)));
       expect(conn(AiProvider.openAi, 'gpt-mini').toString(), isNot(contains(key)));
+    });
+
+    test("other errors show the provider's reason, without the key", () async {
+      final (client, _) = fake(conn(AiProvider.openAi, 'gpt-mini'),
+          '{"error":{"message":"Bad request for $key at https://example.com/a-very-long-link-to-docs"}}', status: 400);
+      await expectLater(
+          client.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>()
+              .having((e) => e.message, 'message', contains('The service said: "Bad request for'))
+              .having((e) => e.message, 'message', isNot(contains(key)))
+              .having((e) => e.message, 'message', isNot(contains('example.com')))
+              .having((e) => e.status, 'status', 400)));
+
+      // Gemini wraps its error in a list.
+      final (gemini, _) = fake(conn(AiProvider.gemini, 'gemini-2.5-flash'),
+          '[{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}]',
+          status: 400);
+      await expectLater(gemini.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>().having((e) => e.detail, 'detail', 'User location is not supported for the API use.')));
+    });
+
+    test('a Claude account without credit is reported as such, after one request', () async {
+      var calls = 0;
+      final client = AiClient(conn(AiProvider.claude, 'claude-opus-5-5'), httpClient: MockClient((_) async {
+        calls++;
+        return http.Response(
+            '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low '
+            'to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}',
+            400);
+      }));
+      await expectLater(
+          client.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>()
+              .having((e) => e.status, 'status', 402)
+              .having((e) => e.message, 'message', contains('needs credit or billing'))
+              .having((e) => e.message, 'message', contains('credit balance is too low'))
+              .having((e) => e.message, 'message', contains('(error 400)'))));
+      expect(calls, 1);
     });
 
     test('a busy server is asked once more, then its code is shown', () async {
