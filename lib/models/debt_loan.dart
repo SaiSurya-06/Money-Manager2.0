@@ -193,6 +193,9 @@ class DebtLoan {
         final fold = month > 1 && pool - left <= (month - 1) * 100;
         return (months: fold ? month - 1 : month, interestMinor: interest, stuck: null);
       }
+      // Each month takes at most the pool off the total, so more than the months left can pay is
+      // stuck; stopping here also keeps a compounding balance from overflowing its paise.
+      if (owed.fold<int>(0, (sum, o) => sum + max(o, 0)) > (600 - month) * pool) break;
     }
     return (months: 600, interestMinor: interest, stuck: order[owed.indexWhere((o) => o > 0)]);
   }

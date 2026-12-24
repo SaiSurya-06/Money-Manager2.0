@@ -49,6 +49,14 @@ void main() {
     final hopeless = loan('UAT_Credit card', 150000, 42, 1000);
     expect(DebtLoan.payoffPlan([hopeless, loan('UAT_Gold loan', 20000, 9, 1000)]).stuck,
         same(hopeless));
+    // 5% a month compounds past the paise range within 600 months: still stuck, never "debt-free".
+    final informal = loan('UAT_Informal loan', 500000, 60, 1000);
+    final plan = DebtLoan.payoffPlan([informal, loan('UAT_Gold loan', 20000, 9, 1000)]);
+    expect(plan.stuck, same(informal));
+    expect(plan.interestMinor, greaterThan(0));
+    // Interest above the pool at first is not stuck once the dear debt is cleared.
+    expect(DebtLoan.payoffPlan([loan('UAT_Chit', 10000, 120, 1500), loan('UAT_Family', 100000, 12, 0)]),
+        (months: 150, interestMinor: 11494758, stuck: null));
     // One debt alone agrees with its own timeline.
     final home = loan('UAT_Home', 500000, 10, 10623.52);
     expect(DebtLoan.payoffPlan([home]).months, home.monthsToPayoff);
