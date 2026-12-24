@@ -50,6 +50,8 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
 
   double _actualNeedsAvg = 0.0;
   double _actualWantsAvg = 0.0;
+  /// Part of [_actualWantsAvg] spent in categories the Blueprint does not list.
+  double _unlistedAvg = 0.0;
 
   Map<int, double> _categorySpendAverages = {};
   /// Group of each spending category: 'needs', 'wants' or 'savings'. It starts
@@ -140,7 +142,8 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       _targetWants = targets.wants;
       _targetSavings = targets.savings;
       _actualNeedsAvg = actual('needs');
-      _actualWantsAvg = actual('wants');
+      _unlistedAvg = blueprintUnlistedAverage(_categorySpendAverages, _categoryTypes.keys);
+      _actualWantsAvg = actual('wants') + _unlistedAvg;
     });
   }
 
@@ -711,7 +714,9 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           target: _targetWants,
           actual: _actualWantsAvg,
           color: Colors.orangeAccent,
-          subtitle: "Categories you classify as Wants",
+          subtitle: _unlistedAvg > 0
+              ? "Categories you classify as Wants, plus ${_money(_unlistedAvg)} a month in Uncategorized or archived categories"
+              : "Categories you classify as Wants",
           currencySymbol: currencySymbol,
         ),
         const SizedBox(height: 12),
@@ -1018,6 +1023,15 @@ Future<Map<int, double>> blueprintMonthlyAverages(
     averages[id] = (averages[id] ?? 0) + (row['total'] as int) / 100 / months;
   }
   return averages;
+}
+
+/// Average spending in categories missing from [listed] (Uncategorized and
+/// archived ones), which the Blueprint counts as Wants.
+double blueprintUnlistedAverage(Map<int, double> averages, Iterable<int> listed) {
+  final shown = listed.toSet();
+  return averages.entries
+      .where((e) => !shown.contains(e.key))
+      .fold(0.0, (sum, e) => sum + e.value);
 }
 
 /// Splits [target] over [categoryIds] in proportion to their averages, rounded

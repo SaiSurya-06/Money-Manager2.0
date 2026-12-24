@@ -34,6 +34,13 @@ void main() {
     expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
   });
 
+  test('VER-3 spending in Uncategorized and archived categories still counts', () {
+    const rent = 1, food = 2, uncategorized = 3, archivedSwiggy = 4;
+    final averages = {rent: 20000.0, food: 6000.0, uncategorized: 5000.0, archivedSwiggy: 3000.0};
+    expect(blueprintUnlistedAverage(averages, [rent, food]), 8000.0);
+    expect(blueprintUnlistedAverage(averages, averages.keys), 0.0);
+  });
+
   test('BP-2 a category moved to Savings is found with its limit for this month only', () async {
     sqfliteFfiInit();
     final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
