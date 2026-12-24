@@ -550,6 +550,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// when the message was a record (saved, or explained why not), so there is
   /// no question to answer.
   Future<ExecutionPlan?> _understand(String text) async {
+    // These lists load in the background the first time they are read; a record needs them now.
+    if (ref.read(categoriesProvider).categories.isEmpty) {
+      await ref.read(categoriesProvider.notifier).loadCategories();
+    }
+    if (ref.read(accountsProvider).accounts.isEmpty) await ref.read(accountsProvider.notifier).loadAccounts();
+    if (ref.read(transactionsProvider).isLoading) await ref.read(transactionsProvider.notifier).loadTransactions();
     final accounts = ref.read(accountsProvider).orderedActiveAccounts;
     final local = EntryParser.parse(text, accounts);
     if (local != null) {
