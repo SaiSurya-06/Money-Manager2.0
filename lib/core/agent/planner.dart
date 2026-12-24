@@ -112,6 +112,13 @@ class RulePlanner implements Planner {
   /// Whether the question names a month ("November"), as opposed to "last month".
   static bool namesMonth(String query) => _monthMatches(query.toLowerCase()).isNotEmpty;
 
+  static final _amountBound = RegExp(
+      r'(?:\b(above|below|more than|less than|greater than|over|under)\b|(>=|<=|>|<))\s*(?=(?:₹|rs\b\.?|inr\b|rupees\b)?\s*\d)');
+
+  /// Whether [text] sets an amount bound ("above 500", "less than 2000"), which makes it a
+  /// question about records rather than a record to add.
+  static bool hasAmountBound(String text) => _amountBound.hasMatch(text.toLowerCase());
+
   /// A day, a week, a date or a range of time. A plan holds these only as a time filter, so
   /// without one the answer is for the whole month.
   static final _spanWord = RegExp('\\b(?:today|tonight|yesterday|last night|(?:this|last|past|previous|next) week|'
@@ -191,9 +198,7 @@ class RulePlanner implements Planner {
 
     double? minAmount;
     double? maxAmount;
-    final bound = RegExp(
-            r'(?:\b(above|below|more than|less than|greater than|over|under)\b|(>=|<=|>|<))\s*(?=(?:₹|rs\b\.?|inr\b|rupees\b)?\s*\d)')
-        .firstMatch(clean);
+    final bound = _amountBound.firstMatch(clean);
     if (bound != null) {
       final value = AssistantAmounts.first(clean.substring(bound.end));
       final op = bound.group(1) ?? bound.group(2)!;

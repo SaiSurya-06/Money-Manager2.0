@@ -734,6 +734,17 @@ void main() {
       expect(RulePlanner.unmatched('How much did I spend today?', spent('today')), isFalse);
       expect(RulePlanner.unmatched('How much did I spend this week?', spent('weekend')), isTrue);
     });
+
+    test('OFF-05 an amount bound marks a question about records, not a record to add', () async {
+      for (final q in ['spent above 500 last month', 'Swiggy spend over 300 in November', 'paid more than 2000 this month',
+          'money spent on food more than 1000', 'UPI payments under Rs. 400']) {
+        expect(RulePlanner.hasAmountBound(q), isTrue, reason: q);
+      }
+      for (final r in ['spent 100 on pani puri', 'paid 500 over UPI', 'got salary 50000', 'moved 2000 from HDFC to cash']) {
+        expect(RulePlanner.hasAmountBound(r), isFalse, reason: r);
+      }
+      expect((await plan('UPI payments under Rs. 400')).maxAmount, 400.0);
+    });
   });
 
   group('105 digit grouping and saved cards', () {
