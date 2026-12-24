@@ -63,9 +63,12 @@ class FinanceFacts {
         : monthKey(firstRecord.day == 1
             ? DateTime(firstRecord.year, firstRecord.month)
             : DateTime(firstRecord.year, firstRecord.month + 1));
+    // A month holding only moves between the user's own accounts counts like an empty one.
     final past = [
       for (final m in months)
-        if (m.month.compareTo(current) < 0 && m.month.compareTo(firstFullKey) >= 0) m
+        if (m.month.compareTo(current) < 0 && m.month.compareTo(firstFullKey) >= 0 &&
+            (m.incomeMinor != 0 || m.spentMinor != 0))
+          m
     ];
     final now = months.where((m) => m.month == current).firstOrNull ?? MonthTotals(current, 0, 0);
     final daysInMonth = DateTime(today.year, today.month + 1, 0).day;
@@ -155,9 +158,10 @@ class AnswerConfidence {
     int? aiRating,
     bool unmatchedQuestion = false,
   }) {
-    // With no month averaged, the figures rest on part of this month alone: never High.
+    // The figures rest only on the months averaged; with none, on part of this month alone: never High.
     final Object? summary = facts is Map ? facts['summary'] : null;
-    final months = summary is Map && summary['months_averaged'] == 0 ? 0 : fullMonths;
+    final averaged = summary is Map ? summary['months_averaged'] : null;
+    final months = averaged is int ? math.min(averaged, fullMonths) : fullMonths;
     var percent = months >= 6
         ? 92
         : months >= 3

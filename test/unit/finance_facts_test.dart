@@ -163,6 +163,26 @@ void main() {
         expect(s['spendable_balance'], 350000.0);
       });
 
+      test('a month holding only a move between own accounts changes no average', () async {
+        final food = await addCategory('UAT_Food', 'expense');
+        final salary = await addCategory('UAT_Salary', 'income');
+        final bank = await addAccount('UAT_Bank', 10000000);
+        final cash = await addAccount('UAT_Cash', 0);
+        for (final m in ['09', '10', '11', '12']) {
+          await add(bank, 'UAT_Salary', salary, 9000000, 'income', '2026-$m-01');
+          await add(bank, 'UAT_Food', food, 3000000, 'expense', '2026-$m-10');
+        }
+        Future<Map> summary() async => (await FinanceFactsLoader.load(db, today: DateTime(2027, 2, 10)))['summary'] as Map;
+        Object? figures(Map s) => (s['months_averaged'], s['average_monthly_income'], s['average_monthly_spending']);
+        final empty = figures(await summary());
+        await db.insert('transaction_log', {
+          'account_id': bank, 'category_id': food, 'title': 'UAT_To cash', 'amount': 1000, 'amount_minor': 100000,
+          'type': 'transfer', 'date': '2027-01-15', 'transfer_to_account_id': cash, 'created_at': '2027-01-15',
+        });
+        expect(empty, (4, 90000.0, 30000.0));
+        expect(figures(await summary()), empty);
+      });
+
       test('each recurring rule carries its next due day; a rule on an archived account is left out', () async {
         final bills = await addCategory('UAT_Bills', 'expense');
         final bank = await addAccount('UAT_Bank', 10000000);
@@ -332,6 +352,12 @@ void main() {
             'summary': {'months_averaged': 0, 'average_monthly_spending': 65000.0},
           }).line,
           'Confidence: Medium (55%) · less than one full month of records');
+      expect(
+          AnswerConfidence.rate(fullMonths: 24, answer: 'About ₹65,000 a month.', facts: {
+            'summary': {'months_averaged': 2, 'average_monthly_spending': 65000.0},
+          }).line,
+          'Confidence: Medium (72%) · based on 2 full months of records',
+          reason: 'only the months averaged stand behind the figures');
     });
 
     test('an offline answer that fell back to the overview says so', () {
