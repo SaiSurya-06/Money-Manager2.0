@@ -67,16 +67,27 @@ class AiConnection {
   final String model;
   final String baseUrl;
 
+  /// Whether questions are answered by the AI from the user's figures. Off,
+  /// the AI sees only the typed words and the phone words the answer.
+  final bool shareFigures;
+
   const AiConnection(
-      {required this.providerId, required this.apiKey, required this.model, required this.baseUrl});
+      {required this.providerId,
+      required this.apiKey,
+      required this.model,
+      required this.baseUrl,
+      this.shareFigures = true});
 
   AiProvider get provider => AiProvider.byId(providerId);
 
-  AiConnection withModel(String model) =>
-      AiConnection(providerId: providerId, apiKey: apiKey, model: model, baseUrl: baseUrl);
+  AiConnection withModel(String model) => AiConnection(
+      providerId: providerId, apiKey: apiKey, model: model, baseUrl: baseUrl, shareFigures: shareFigures);
 
-  String toJson() =>
-      jsonEncode({'provider': providerId, 'key': apiKey, 'model': model, 'base': baseUrl});
+  AiConnection withSharing(bool share) =>
+      AiConnection(providerId: providerId, apiKey: apiKey, model: model, baseUrl: baseUrl, shareFigures: share);
+
+  String toJson() => jsonEncode(
+      {'provider': providerId, 'key': apiKey, 'model': model, 'base': baseUrl, 'share': shareFigures});
 
   static AiConnection? fromJson(String? raw) {
     if (raw == null) return null;
@@ -87,7 +98,11 @@ class AiConnection {
       final base = m['base'] as String? ?? '';
       if (key.isEmpty || model.isEmpty || base.isEmpty) return null;
       return AiConnection(
-          providerId: m['provider'] as String? ?? 'custom', apiKey: key, model: model, baseUrl: base);
+          providerId: m['provider'] as String? ?? 'custom',
+          apiKey: key,
+          model: model,
+          baseUrl: base,
+          shareFigures: m['share'] as bool? ?? true);
     } catch (_) {
       return null;
     }

@@ -31,7 +31,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection_store.dart';
-import '../../core/ai/entry_parser.dart';
+import '../../core/ai/entry_parser.dart';
+import '../../core/ai/ai_connection.dart';
+import '../../core/ai/finance_facts.dart';
+import '../../core/ai/finance_facts_loader.dart';
 import '../../providers/accounts_provider.dart';
 
 /// A chart from the values saved with the answer, so it matches what was shown then.
@@ -466,6 +469,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
       // 4. Transform to declarative UI Presentation Components (Task 5.2)
       final uiComponents = UIAdapter.adapt(finalContext);
+      final confidenceLine = await _offlineConfidence(text, mergedPlan.responseType);
+      for (final c in uiComponents) {
+        if (c.type == UiComponentType.scopeCard) c.data['confidenceLine'] = confidenceLine;
+      }
 
       // The chart values are saved with the answer, so history shows what was said then (#73).
       Map<String, dynamic>? chartSpec;
@@ -555,6 +562,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
     await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
+    if (connection != null && connection.shareFigures) {
+      if (await _answerWithAi(text, connection)) return null;
+      return RulePlanner().plan(text, _conversationMemory);
+    }
     if (connection != null) {
       try {
         final intent = await AiAssistant(AiClient(connection)).understand(text);
@@ -577,6 +588,60 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       }
     }
     return RulePlanner().plan(text, _conversationMemory);
+  }
+
+  /// The user's AI answers from their figures, worked out on the phone. False
+  /// when it could not answer, so the phone answers instead.
+  Future<bool> _answerWithAi(String text, AiConnection connection) async {
+    try {
+      final db = await AppDatabase.instance.database;
+      final facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
+      final reply = await AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges());
+      final summary = facts['summary'] as Map<String, Object?>;
+      final confidence = AnswerConfidence.rate(
+        fullMonths: summary['full_months_of_records'] as int? ?? 0,
+        answer: reply.text,
+        facts: facts,
+        aiRating: reply.rating,
+      );
+      await _addBotText('${reply.text}\n\n${confidence.line}');
+      return true;
+    } on AiException catch (e) {
+      await _addBotText('${e.message} I answered on this phone instead.');
+    } catch (e) {
+      // The error only, never the request or the reply: they hold the user's figures.
+      AppLogger.w('AI answer could not be used: ${e.runtimeType}', tag: 'ChatbotPage');
+      await _addBotText('The AI could not answer this, so I answered on this phone instead.');
+    }
+    return false;
+  }
+
+  /// The last few plain questions and answers, without their confidence lines.
+  List<({String question, String answer})> _recentExchanges() {
+    final out = <({String question, String answer})>[];
+    // The newest message is the question being asked now.
+    for (var i = _messages.length - 2; i > 0 && out.length < 3; i--) {
+      final a = _messages[i];
+      final q = _messages[i - 1];
+      if (a.isMe || !q.isMe || a.text.trim().isEmpty) continue;
+      out.insert(0, (question: q.text, answer: a.text.split('\n\nConfidence:').first));
+      i--;
+    }
+    return out;
+  }
+
+  static final _overviewWords = RegExp(r'\b(?:review|summary|overview|health|report|status|how am i doing|doing)\b',
+      caseSensitive: false);
+
+  /// How far an answer worked out on the phone can be trusted.
+  Future<String> _offlineConfidence(String question, String responseType) async {
+    final db = await AppDatabase.instance.database;
+    final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
+    final firstRecord = first == null || first.length < 10 ? null : DateTime.tryParse(first.substring(0, 10));
+    return AnswerConfidence.rate(
+      fullMonths: FinanceFacts.fullMonths(firstRecord, DateTime.now()),
+      unmatchedQuestion: responseType == 'financial_review' && !_overviewWords.hasMatch(question),
+    ).line;
   }
 
   static const _ownDataOnly = "I'm your personal accountant for your own records, so I answer only from your data: "
@@ -781,9 +846,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           blur: 15,
                           color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
                           padding: const EdgeInsets.all(12),
-                          child: Text(
+                          child: assistantText(
                             msg.text,
-                            style: TextStyle(
+                            TextStyle(
                               fontSize: 13,
                               color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
                               height: 1.4,
@@ -1384,10 +1449,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 6.0, top: 2.0),
           child: Center(
-            child: Text(
-              "Based on: $txs Transactions | $accs Accounts | $dates",
-              style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600),
-            ),
+            child: Column(children: [
+              Text(
+                "Based on: $txs Transactions | $accs Accounts | $dates",
+                style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600),
+              ),
+              if (comp.data['confidenceLine'] is String)
+                Text(
+                  comp.data['confidenceLine'] as String,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 10, color: Colors.grey),
+                ),
+            ]),
           ),
         );
 
@@ -1444,9 +1517,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             blur: 15,
             color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
             padding: const EdgeInsets.all(12),
-            child: Text(
+            child: assistantText(
               text,
-              style: TextStyle(
+              TextStyle(
                 fontSize: 13,
                 color: isDark ? Colors.white : Colors.black87,
                 height: 1.4,
@@ -1536,9 +1609,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         ),
                       ),
                       Expanded(
-                        child: Text(
+                        child: assistantText(
                           i,
-                          style: TextStyle(
+                          TextStyle(
                             fontSize: 12,
                             color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
                           ),
@@ -1793,4 +1866,15 @@ class ChatBarChart extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Assistant text with **marked** parts in bold, the way answers mark key figures.
+Widget assistantText(String text, TextStyle style) {
+  final parts = text.split('**');
+  if (parts.length.isEven) parts[parts.length - 2] += '**${parts.removeLast()}'; // a stray marker stays as typed
+  if (parts.length == 1) return Text(text, style: style);
+  return Text.rich(TextSpan(style: style, children: [
+    for (var i = 0; i < parts.length; i++)
+      TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.bold) : null),
+  ]));
 }

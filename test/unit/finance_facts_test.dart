@@ -1,0 +1,200 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:money_manager/core/ai/ai_assistant.dart';
+import 'package:money_manager/core/ai/ai_client.dart';
+import 'package:money_manager/core/ai/ai_connection.dart';
+import 'package:money_manager/core/ai/finance_facts.dart';
+import 'package:money_manager/core/ai/finance_facts_loader.dart';
+import 'package:money_manager/core/database/database.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// The figures the user's own AI receives, and how far its answers are
+/// trusted. Disposable INR rows; "today" is 24 December 2026; every expected
+/// figure was added up by hand in rupees.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final today = DateTime(2026, 12, 24);
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  group('figures worked out on the phone', () {
+    test('averages use full months only; income needed adds goal saving', () {
+      // Records start 10 Sep, so Sep is partial and Dec is not finished: Oct and Nov count.
+      final s = FinanceFacts.summary(
+        today: today,
+        firstRecord: DateTime(2026, 9, 10),
+        months: const [
+          MonthTotals('2026-09', 5000000, 3000000),
+          MonthTotals('2026-10', 8000000, 6000000),
+          MonthTotals('2026-11', 8200000, 7000000),
+          MonthTotals('2026-12', 4000000, 4000000),
+        ],
+        billsPerMonthMinor: 1500000,
+        goalsPerMonthMinor: 500000,
+        debtPaymentsPerMonthMinor: 0,
+      );
+      expect((s['full_months_of_records'], s['average_monthly_income'], s['average_monthly_spending']), (2, 81000.0, 65000.0));
+      expect((s['income_needed_to_cover_spending'], s['income_needed_to_cover_spending_and_goals']), (65000.0, 70000.0));
+      expect((s['this_month'] as Map)['spending_projected_for_month'], 51666.66, reason: '40,000 × 31 / 24');
+    });
+
+    group('from the database', () {
+      late Directory dir;
+      late Database db;
+
+      setUp(() async {
+        dir = await Directory.systemTemp.createTemp('finance_facts_');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => dir.path,
+        );
+        db = await AppDatabase.instance.database;
+        for (final table in ['transaction_log', 'account', 'savings_goal', 'budget', 'debt_loan']) {
+          await db.delete(table);
+        }
+      });
+
+      tearDown(() async {
+        await AppDatabase.instance.close();
+        await dir.delete(recursive: true);
+      });
+
+      test('splits count once, internal moves are left out, and private titles and notes never go', () async {
+        Future<int> cat(String n, String t) =>
+            db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});
+        final food = await cat('UAT_Food', 'expense');
+        final salary = await cat('UAT_Salary', 'income');
+        final rent = await cat('UAT_Rent', 'expense');
+        Future<int> acct(String n, int minor) => db.insert('account', {
+              'name': n, 'type': 'Bank', 'balance': minor / 100, 'balance_minor': minor,
+              'initial_balance': minor / 100, 'initial_balance_minor': minor,
+              'icon': 'x', 'color': '#000000', 'is_shared': 0, 'created_at': '2026-01-01',
+            });
+        final bank = await acct('UAT_Bank', 10000000);
+        final cash = await acct('UAT_Cash', 500000);
+        Future<int> tx(String title, int category, int minor, String type, String date,
+                {String? note, int private = 0, int? parent, int? to, String recurrence = 'none'}) =>
+            db.insert('transaction_log', {
+              'account_id': bank, 'category_id': category, 'title': title, 'amount': minor / 100,
+              'amount_minor': minor, 'type': type, 'date': date, 'note': note, 'is_private': private,
+              'parent_id': parent, 'transfer_to_account_id': to, 'recurrence': recurrence, 'created_at': date,
+            });
+        await tx('Salary', salary, 8000000, 'income', '2026-10-01T09:00:00');
+        await tx('House rent', rent, 2000000, 'expense', '2026-10-05T09:00:00', recurrence: 'monthly');
+        await tx('Lunch', food, 500000, 'expense', '2026-10-10T09:00:00');
+        await tx('Salary', salary, 8000000, 'income', '2026-11-01T09:00:00');
+        await tx('House rent', rent, 2000000, 'expense', '2026-11-05T09:00:00');
+        final split = await tx('Big shop', food, 700000, 'expense', '2026-11-12T09:00:00');
+        await tx('Big shop', food, 400000, 'expense', '2026-11-12T09:00:00', parent: split);
+        await tx('Big shop', rent, 300000, 'expense', '2026-11-12T09:00:00', parent: split);
+        await tx('To cash', food, 1000000, 'transfer', '2026-11-15T09:00:00', to: cash);
+        await tx('Card bill', food, 900000, 'expense', '2026-11-20T09:00:00', to: cash);
+        await tx('Salary', salary, 8000000, 'income', '2026-12-01T09:00:00');
+        await tx('Secret gift', food, 150000, 'expense', '2026-12-20T09:00:00', note: 'for someone', private: 1);
+        await tx('Dinner', food, 200000, 'expense', '2026-12-22T09:00:00', note: 'UAT_NOTE_TEXT');
+        await db.insert('savings_goal', {
+          'name': 'Bike', 'target_amount': 120000, 'target_amount_minor': 12000000, 'current_amount': 20000,
+          'current_amount_minor': 2000000, 'target_date': '2027-10-24', 'color': '0', 'icon': 'x', 'created_at': '2026-01-01',
+        });
+        await db.insert('budget', {'category_id': food, 'month': '2026-12', 'limit_amount': 5000, 'limit_amount_minor': 500000});
+        await db.insert('debt_loan', {
+          'name': 'Car loan', 'type': 'loan', 'balance': 50000, 'balance_minor': 5000000, 'original_amount': 90000,
+          'original_amount_minor': 9000000, 'interest_rate': 9.5, 'monthly_payment': 5000, 'monthly_payment_minor': 500000,
+          'start_date': '2026-01-01', 'created_at': '2026-01-01',
+        });
+
+        final facts = await FinanceFactsLoader.load(db, today: today);
+        final s = facts['summary'] as Map;
+        final nov = (facts['months'] as List).firstWhere((m) => m['month'] == '2026-11') as Map;
+        final all = jsonEncode(facts);
+
+        expect(s['full_months_of_records'], 2);
+        expect(nov['spending'], 27000.0, reason: 'the split once; the transfer and card bill are internal');
+        expect(nov['spending_by_category'], {'UAT_Rent': 23000.0, 'UAT_Food': 4000.0});
+        expect((s['average_monthly_income'], s['average_monthly_spending']), (80000.0, 26000.0));
+        expect((s['goal_saving_needed_per_month'], s['income_needed_to_cover_spending_and_goals']), (10000.0, 36000.0));
+        expect((s['recurring_bills_per_month'], s['debt_payments_per_month']), (20000.0, 5000.0));
+        expect((s['this_month'] as Map)['spending_so_far'], 3500.0, reason: 'a private record still counts');
+        expect(all, isNot(contains('Secret gift')));
+        expect(all, contains('Private record'));
+        expect(all, isNot(contains('UAT_NOTE_TEXT')));
+        expect(all, isNot(contains('for someone')));
+        expect(facts['net_worth'], 75000.0, reason: '₹1,05,000 in accounts + ₹20,000 goal − ₹50,000 loan');
+      });
+    });
+  });
+
+  group('confidence is worked out on the phone', () {
+    final facts = {
+      'summary': {'average_monthly_spending': 65000.0, 'average_monthly_surplus': 16000.0},
+    };
+
+    test('months of records set the ceiling; figures in the facts, or a sum of two, are checked', () {
+      expect(AnswerConfidence.rate(fullMonths: 2, answer: 'About **₹65,000** a month.', facts: facts).line,
+          'Confidence: Medium (72%) · based on 2 full months of records');
+      expect(AnswerConfidence.rate(fullMonths: 6, answer: '₹65,000 + ₹16,000 = ₹81,000', facts: facts).percent, 92);
+    });
+
+    test("a figure not in the records lowers it, and the AI's own rating can only lower it", () {
+      final c = AnswerConfidence.rate(fullMonths: 6, answer: 'Aim for ₹1,23,457.', facts: facts);
+      expect((c.percent, c.reason.contains("AI's own estimate")), (80, true));
+      expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 50).label, 'Low');
+      expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 99).percent, 92);
+    });
+
+    test('an offline answer that fell back to the overview says so', () {
+      expect(AnswerConfidence.rate(fullMonths: 4, unmatchedQuestion: true).line,
+          startsWith('Confidence: Low (40%) · I could not match this question exactly'));
+    });
+  });
+
+  group('the answer request', () {
+    test('holds the accountant instruction, the date, the figures, recent chat and the question; never the key',
+        () async {
+      final seen = <http.Request>[];
+      final client = AiClient(
+        const AiConnection(providerId: 'gemini', apiKey: 'test-key-not-real', model: 'gemini-2.5-flash',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai'),
+        httpClient: MockClient((r) async {
+          seen.add(r);
+          return http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'choices': [
+                  {'message': {'content': '{"answer":"You need **₹65,000** a month.","confidence":88}'}}
+                ]
+              })),
+              200);
+        }),
+      );
+      final answer = await AiAssistant(client, now: () => today).answer(
+          'how much should i earn to meet my expenses', {'net_worth': 19251.95},
+          recent: [(question: 'my balance?', answer: 'Net worth ₹19,251.95')]);
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      final messages = body['messages'] as List;
+      expect((answer.text, answer.rating), ('You need **₹65,000** a month.', 88));
+      expect(body.keys.toSet(), {'model', 'messages'});
+      expect(messages[0]['content'], AiAssistant.accountantInstruction);
+      expect(
+          messages[1]['content'],
+          'Today is 2026-12-24.\nMy records (JSON): {"net_worth":19251.95}\n'
+          'Earlier in this chat:\nQ: my balance?\nA: Net worth ₹19,251.95\n'
+          'Question: how much should i earn to meet my expenses');
+      expect(seen.single.body, isNot(contains('test-key-not-real')));
+    });
+
+    test('sharing is on unless the user turns it off, and the choice is kept', () {
+      final c = AiConnection.fromJson(
+          jsonEncode({'provider': 'gemini', 'key': 'k', 'model': 'm', 'base': 'https://example.com'}))!;
+      expect(c.shareFigures, isTrue);
+      expect(AiConnection.fromJson(c.withSharing(false).toJson())!.shareFigures, isFalse);
+    });
+  });
+}

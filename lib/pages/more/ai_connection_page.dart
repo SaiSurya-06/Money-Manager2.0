@@ -218,7 +218,17 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
                 if (m != null) ref.read(aiConnectionProvider.notifier).save(connection.withModel(m));
               },
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 8),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: connection.shareFigures,
+        title: const Text('Let my AI see my figures'),
+        subtitle: Text(connection.shareFigures
+            ? 'Answers are written by your AI from your records, with a confidence rating.'
+            : 'Your AI sees only your question; answers are worked out on this phone.'),
+        onChanged: _busy ? null : (on) => ref.read(aiConnectionProvider.notifier).save(connection.withSharing(on)),
+      ),
+      const SizedBox(height: 12),
       OutlinedButton.icon(
         onPressed: _busy
             ? null
@@ -246,13 +256,21 @@ class _PrivacyNote extends StatelessWidget {
           Row(children: [
             const Icon(Icons.shield_outlined),
             const SizedBox(width: 8),
-            Text('Your data stays on this phone', style: Theme.of(context).textTheme.titleMedium),
+            Expanded(child: Text('What your AI sees', style: Theme.of(context).textTheme.titleMedium)),
           ]),
           const SizedBox(height: 8),
           Text(
-            'The AI only reads the message you type, to understand what you mean. '
-            'Your balances, transactions, accounts and categories are never sent. '
-            'Every number in an answer is worked out on this phone.',
+            'When you ask a question, the app sends your question and your figures (balances, monthly '
+            'totals, budgets, goals, bills, debts and recent records) to the AI service you connect, and '
+            'nowhere else. Nothing is sent until you ask. Notes are never sent, and records marked Private '
+            'are sent as amounts only. Quick add sends only the words you type. You can turn sharing off '
+            'after connecting.',
+            style: style,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Free plans of some AI services may use what you send to improve their AI. Check your '
+            "provider's terms, or use a paid plan if that matters to you.",
             style: style,
           ),
           const SizedBox(height: 8),

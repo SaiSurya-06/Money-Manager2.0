@@ -38,7 +38,7 @@ void main() {
       };
 
   group('what leaves the phone', () {
-    test('a question sends only the fixed instruction, the date and the typed words', () async {
+    test('reading a message (Quick add, or questions with sharing off) sends only the instruction, the date and the typed words', () async {
       final (client, seen) = fake(conn(AiProvider.gemini, 'gemini-flash'),
           openAiReply({'kind': 'question', 'answer': 'account_balance', 'period': {'kind': 'month'}}));
       await AiAssistant(client, now: () => today).understand('how much is in my accounts');
