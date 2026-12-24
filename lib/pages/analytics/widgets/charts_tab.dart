@@ -3,16 +3,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../models/transaction.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
 import 'chart_data.dart';
 import '../../../theme/app_theme.dart';
 
-/// The cash flow waterfall opens with what the spendable accounts held before this month's
-/// income and spending (Audit v2 #106).
+/// Each weekday's spending this month divided by how many times that weekday has come from the
+/// 1st to [now], Monday first, so five small entries on a Monday are not read as one small
+/// Monday. Entries dated after today have not happened yet (AN-12).
 @visibleForTesting
-double waterfallStartingBalance(DerivedAnalyticsValues v) => v.cashBalance - v.monthlyIncome + v.monthlyExpense;
+List<double> weekdayDailyAverages(Iterable<Transaction> rows, DateTime now) {
+  final totals = List<double>.filled(7, 0.0);
+  final days = List<int>.filled(7, 0);
+  for (var d = 1; d <= now.day; d++) {
+    days[DateTime(now.year, now.month, d).weekday - 1]++;
+  }
+  for (final tx in rows) {
+    if (tx.type == 'expense' && tx.date.year == now.year && tx.date.month == now.month && tx.date.day <= now.day) {
+      totals[tx.date.weekday - 1] += tx.amount;
+    }
+  }
+  return List<double>.generate(7, (i) => days[i] > 0 ? totals[i] / days[i] : 0.0);
+}
 
 class ChartsTab extends ConsumerWidget {
   const ChartsTab({super.key});
@@ -33,25 +47,17 @@ class ChartsTab extends ConsumerWidget {
     final cashBalance = derivedValues.cashBalance;
     final monthlyIncome = derivedValues.monthlyIncome;
 
-    // 1. Group spends by weekday
-    final weekdayTotals = List<double>.filled(7, 0.0);
-    final weekdayCounts = List<int>.filled(7, 0);
-    for (var tx in transactions) {
-      if (tx.type == 'expense') {
-        final day = tx.date.weekday - 1; // 0 (Mon) to 6 (Sun)
-        weekdayTotals[day] += tx.amount;
-        weekdayCounts[day]++;
-      }
-    }
-    final weekdayAverages = List<double>.generate(7, (i) => weekdayCounts[i] > 0 ? weekdayTotals[i] / weekdayCounts[i] : 0.0);
+    // 1. Average spend per weekday, over the days so far (AN-12)
+    final now = DateTime.now();
+    final weekdayAverages = weekdayDailyAverages(transactions, now);
 
     // 2. One cell per real date of this month
-    final heatmap = heatmapWeeks(transactions, DateTime.now());
+    final heatmap = heatmapWeeks(transactions, now);
     final maxHeat = heatmap.expand((w) => w).fold(1.0, (m, cell) => cell.amount > m ? cell.amount : m);
     final maxWeekday = weekdayAverages.fold(0.0, (m, v) => v > m ? v : m);
 
-    // 3. Cash Flow Waterfall Data Setup
-    final startingBalance = waterfallStartingBalance(derivedValues);
+    // 3. Cash Flow Waterfall Data Setup: the spendable accounts on the 1st (Audit v2 #106, AN-12)
+    final startingBalance = derivedValues.cashAtMonthStart;
     final Map<String, double> categorySpends = {};
     for (var tx in categoryTxs) {
       if (tx.type == 'expense') {
@@ -92,6 +98,18 @@ class ChartsTab extends ConsumerWidget {
           'color': AppColors.expense,
         });
       }
+    }
+    // Card bills and goal moves left the spendable accounts without being spending, and card
+    // purchases are spending that never left them: one step brings the steps to the end (AN-12).
+    final otherMoves = cashBalance - currentBal;
+    if (otherMoves.abs() >= 0.005) {
+      waterfallSteps.add({
+        'label': 'Cards & goals',
+        'amount': otherMoves,
+        'runningBalance': cashBalance,
+        'isTotal': false,
+        'color': Colors.blueGrey,
+      });
     }
     waterfallSteps.add({
       'label': 'End Bal.',
@@ -139,7 +157,7 @@ class ChartsTab extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Starting with previous month-end, adding income, subtracting expenses by category.',
+                'Your spendable accounts from the 1st: income in, spending by category out, and one step for card bills, card spending and goal moves.',
                 style: TextStyle(color: isDark ? Colors.white60 : Colors.black54, fontSize: 11),
               ),
               const SizedBox(height: 24),

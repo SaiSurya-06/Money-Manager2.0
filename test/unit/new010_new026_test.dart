@@ -6,7 +6,6 @@ import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/core/finance/ledger_rules.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
-import 'package:money_manager/pages/analytics/widgets/charts_tab.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/debts_provider.dart';
@@ -139,24 +138,40 @@ void main() {
       expect(byCategory, {food: 10000, other: 20000});
     });
 
-    test('Day 7 waterfall: start balance is 10,000.00, not 10,300.00', () async {
-      await dao.insertTransaction(entry(300), splits: [
-        {'categoryId': food, 'amount': 100.0},
-        {'categoryId': other, 'amount': 200.0},
-      ]);
+    Future<DerivedAnalyticsValues> trendAnalytics() async {
       await container.read(accountsProvider.notifier).loadAccounts();
       await container.read(categoriesProvider.notifier).loadCategories();
       await container.read(transactionsProvider.notifier).loadTransactions();
       await container.read(debtsProvider.notifier).loadDebts();
       await container.read(savingsGoalsProvider.notifier).loadGoals();
       container.listen(derivedAnalyticsProvider, (_, __) {});
-      final v = container.read(derivedAnalyticsProvider);
+      return container.read(derivedAnalyticsProvider);
+    }
+
+    test('Day 7 waterfall: start balance is 10,000.00, not 10,300.00', () async {
+      await dao.insertTransaction(entry(300), splits: [
+        {'categoryId': food, 'amount': 100.0},
+        {'categoryId': other, 'amount': 200.0},
+      ]);
+      final v = await trendAnalytics();
       expect((v.totalBalance * 100).round(), 970000);
       expect((v.monthlyExpense * 100).round(), 30000, reason: 'the parent counts once');
-      final start = waterfallStartingBalance(v); // the chart's own start (spendable cash)
+      final start = v.cashAtMonthStart; // the chart's own start (spendable cash on the 1st)
       expect((start * 100).round(), 1000000, reason: 'previously 10,300.00');
       expect({for (final e in v.currentCategorySpends.entries) e.key: (e.value * 100).round()},
           {food: 10000, other: 20000});
+    });
+
+    test('AN-12 waterfall: card spending and a card bill leave the start at 10,000.00', () async {
+      await dao.insertTransaction(entry(2000, title: 'UAT card dinner').copyWith(accountId: card));
+      await dao.insertTransaction(entry(1500, cat: cardCategory, to: card, title: 'UAT card bill'));
+      await dao.insertTransaction(entry(500, title: 'UAT_Gym').copyWith(recurrence: 'monthly'));
+      expect(await bankMinor(), 800000);
+      final v = await trendAnalytics();
+      expect((v.monthlyExpense * 100).round(), 250000, reason: 'the bill moves money, it is not spending');
+      expect((v.cashAtMonthStart * 100).round(), 1000000,
+          reason: 'not 10,500.00: the dinner never left the bank, the bill did; projected gym months never did');
+      expect((v.cashBalance * 100).round(), 800000, reason: 'the end of the waterfall');
     });
   });
 }

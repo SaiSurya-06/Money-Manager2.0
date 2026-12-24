@@ -62,6 +62,8 @@ class DerivedAnalyticsValues {
   final double totalBalance;
   /// Spendable money: active accounts other than cards. Runway uses this.
   final double cashBalance;
+  /// What [cashBalance] held on the 1st, before this month's entries: the waterfall's start (AN-12).
+  final double cashAtMonthStart;
   /// The days [dailyBurnRate] is averaged over: 30, or fewer when the ledger is younger (AN-06).
   final int burnRateDays;
   final int daysRemaining;
@@ -91,6 +93,7 @@ class DerivedAnalyticsValues {
     required this.categoryNames,
     required this.totalBalance,
     required this.cashBalance,
+    required this.cashAtMonthStart,
     required this.burnRateDays,
     required this.daysRemaining,
     required this.daysInMonth,
@@ -174,9 +177,8 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final budgets = thisMonth?.budgets ?? const <Budget>[];
   final categories = categoriesState.categories;
   final totalBalance = ref.watch(activeNetWorthMinorProvider) / 100;
-  final cashBalance = accountsState.accounts
-      .where((a) => !a.isArchived && a.type != 'Credit Card')
-      .fold(0.0, (sum, a) => sum + a.balance);
+  final cashAccounts = accountsState.accounts.where((a) => !a.isArchived && a.type != 'Credit Card');
+  final cashBalance = cashAccounts.fold(0.0, (sum, a) => sum + a.balance);
 
   final Map<int, Category> categoryMap = {
     for (var cat in categories) cat.id ?? 0: cat
@@ -200,6 +202,25 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   // This month's figures never follow the range: only Merchants & Tags and Trends do (AN-02).
   final thisMonthTxs = transactions.where((tx) =>
       tx.date.year == currentYear && tx.date.month == currentMonth).toList();
+
+  // The spendable accounts on the 1st: today's balances with every top-level row dated this
+  // month or later undone, as netWorthSeries does. Card purchases never left them, while card
+  // bills and goal moves did, so income and spending alone give the wrong start (AN-12).
+  // Projected repeats (negative ids) never touched a balance.
+  final cashIds = {for (final a in cashAccounts) if (a.id != null) a.id!};
+  final monthStart = DateTime(currentYear, currentMonth);
+  var sinceMonthStartMinor = 0;
+  for (final tx in transactions) {
+    if (tx.parentId != null || (tx.id ?? 0) < 0 || tx.date.isBefore(monthStart)) continue;
+    final minor = tx.amountMinorUnits;
+    if (tx.type == 'income') {
+      if (cashIds.contains(tx.accountId)) sinceMonthStartMinor += minor;
+    } else if (tx.type == 'expense' || tx.type == 'transfer') {
+      if (cashIds.contains(tx.accountId)) sinceMonthStartMinor -= minor;
+      if (cashIds.contains(tx.effectiveDestinationAccountId)) sinceMonthStartMinor += minor;
+    }
+  }
+  final cashAtMonthStart = cashBalance - sinceMonthStartMinor / 100;
 
   double monthlyIncome = 0.0;
   double monthlyExpense = 0.0;
@@ -313,6 +334,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     categoryNames: categoryNames,
     totalBalance: totalBalance,
     cashBalance: cashBalance,
+    cashAtMonthStart: cashAtMonthStart,
     burnRateDays: recent.days,
     daysRemaining: daysRemaining,
     daysInMonth: daysInMonth,

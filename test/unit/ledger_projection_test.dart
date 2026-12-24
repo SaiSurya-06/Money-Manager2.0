@@ -16,6 +16,7 @@ import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
+import 'package:money_manager/pages/analytics/widgets/charts_tab.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 import 'package:money_manager/providers/auth_provider.dart';
@@ -267,5 +268,20 @@ void main() {
       expect(v.runwayDays, 10, reason: 'UAT_Bank holds 10,000');
       expect(v.projectedMonthEndBalance, 10000 - 1000 * v.daysRemaining);
     });
+  });
+
+  test('AN-12 weekday bars are spending per day that weekday has come, not per entry', () {
+    final monday21st = DateTime(2026, 12, 21, 21); // 1-21 Dec 2026: Mondays 7, 14, 21; Saturdays 5, 12, 19
+    final rows = [
+      for (final monday in [7, 14, 21])
+        for (var i = 0; i < 5; i++) testExpense(monday * 10 + i, 'UAT_Chai', date: DateTime(2026, 12, monday), amount: 150),
+      testExpense(1, 'UAT_Movie', date: DateTime(2026, 12, 5), amount: 1000),
+      testExpense(2, 'UAT_Movie', date: DateTime(2026, 12, 12), amount: 1000),
+      testExpense(3, 'UAT_Movie logged early', date: DateTime(2026, 12, 26), amount: 1000),
+    ];
+    final averages = weekdayDailyAverages(rows, monday21st);
+    expect(averages[DateTime.monday - 1], 750, reason: 'three Mondays of 5 x 150, not 150 an entry');
+    expect(averages[DateTime.saturday - 1], closeTo(2000 / 3, 1e-9), reason: 'two of three Saturdays');
+    expect(averages[DateTime.sunday - 1], 0);
   });
 }
