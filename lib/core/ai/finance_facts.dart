@@ -43,6 +43,8 @@ class FinanceFacts {
 
   /// The headline figures: averages over the full months in [months], this
   /// month so far, and what income would cover spending (and goals).
+  /// [lastMonthSameDays] is last month from the 1st through today's day, with
+  /// its spending by category in [lastMonthSameDaysByCategory].
   static Map<String, Object?> summary({
     required DateTime today,
     required DateTime? firstRecord,
@@ -51,6 +53,8 @@ class FinanceFacts {
     required int goalsPerMonthMinor,
     required int debtPaymentsPerMonthMinor,
     int debtPaymentsOutsideSpendingMinor = 0,
+    MonthTotals? lastMonthSameDays,
+    Map<String, double> lastMonthSameDaysByCategory = const {},
   }) {
     final current = monthKey(today);
     final full = fullMonths(firstRecord, today);
@@ -65,7 +69,12 @@ class FinanceFacts {
     ];
     final now = months.where((m) => m.month == current).firstOrNull ?? MonthTotals(current, 0, 0);
     final daysInMonth = DateTime(today.year, today.month + 1, 0).day;
-    final projected = now.spentMinor * daysInMonth ~/ today.day;
+    // When last month is a full month of records, the rest of this month is expected to cost what
+    // the rest of last month did, so rent paid early is not multiplied; otherwise by days passed.
+    final last = past.where((m) => m.month == lastMonthSameDays?.month).firstOrNull;
+    final projected = last != null && lastMonthSameDays != null
+        ? now.spentMinor + last.spentMinor - lastMonthSameDays.spentMinor
+        : now.spentMinor * daysInMonth ~/ today.day;
 
     int? average(int Function(MonthTotals) f) =>
         past.isEmpty ? null : past.fold<int>(0, (s, m) => s + f(m)) ~/ past.length;
@@ -86,6 +95,13 @@ class FinanceFacts {
         'days_passed': today.day,
         'days_in_month': daysInMonth,
         'spending_projected_for_month': rupees(projected),
+        // The same days of last month, to compare like with like.
+        if (last != null && lastMonthSameDays != null)
+          'same_days_last_month': {
+            'income': rupees(lastMonthSameDays.incomeMinor),
+            'spending': rupees(lastMonthSameDays.spentMinor),
+            if (lastMonthSameDaysByCategory.isNotEmpty) 'spending_by_category': lastMonthSameDaysByCategory,
+          },
       },
       'recurring_bills_per_month': rupees(billsPerMonthMinor),
       'goal_saving_needed_per_month': rupees(goalsPerMonthMinor),

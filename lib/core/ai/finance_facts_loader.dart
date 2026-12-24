@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 
 import '../finance/ledger_rules.dart';
@@ -23,6 +25,9 @@ class FinanceFactsLoader {
     final now = today ?? DateTime.now();
     final from = FinanceFacts.monthKey(DateTime(now.year, now.month - _monthsBack));
     final rupees = FinanceFacts.rupees;
+    String day(DateTime d) => d.toIso8601String().substring(0, 10);
+    // A record dated after today has not happened yet: no total, month or recent record holds it.
+    final tomorrow = day(DateTime(now.year, now.month, now.day + 1));
 
     final firstRow = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
     final firstRecord = firstRow == null || firstRow.length < 10 ? null : DateTime.tryParse(firstRow.substring(0, 10));
@@ -32,9 +37,9 @@ class FinanceFactsLoader {
         COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income,
         COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} THEN r.amount_minor END), 0) AS spent
       FROM ${LedgerRules.totalRows} r
-      WHERE r.date >= ?
+      WHERE r.date >= ? AND r.date < ?
       GROUP BY m ORDER BY m
-    ''', ['$from-01']);
+    ''', ['$from-01', tomorrow]);
     final months = [
       for (final r in monthRows) MonthTotals(r['m'] as String, r['income'] as int, r['spent'] as int)
     ];
@@ -43,15 +48,33 @@ class FinanceFactsLoader {
       SELECT strftime('%Y-%m', r.date) AS m, r.type AS type, COALESCE(c.name, 'Uncategorised') AS category,
         SUM(r.amount_minor) AS total
       FROM ${LedgerRules.categoryRows} r LEFT JOIN category c ON c.id = r.category_id
-      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income') AND r.date >= ?
+      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income') AND r.date >= ? AND r.date < ?
       GROUP BY m, r.type, category ORDER BY m, total DESC
-    ''', ['${FinanceFacts.monthKey(DateTime(now.year, now.month - 2))}-01']);
+    ''', ['${FinanceFacts.monthKey(DateTime(now.year, now.month - 2))}-01', tomorrow]);
     final byMonth = <String, Map<String, Map<String, double>>>{};
     for (final r in categoryRows) {
       final kind = r['type'] == 'income' ? 'income_by_category' : 'spending_by_category';
       byMonth.putIfAbsent(r['m'] as String, () => {}).putIfAbsent(kind, () => {})[r['category'] as String] =
           rupees(r['total'] as int);
     }
+
+    // Last month from the 1st through today's day (or its own last day), to set this month against.
+    final lastStart = DateTime(now.year, now.month - 1);
+    final sameDays = [
+      day(lastStart),
+      day(DateTime(lastStart.year, lastStart.month, math.min(now.day, DateTime(now.year, now.month, 0).day) + 1)),
+    ];
+    final sameTotals = (await db.rawQuery('''
+      SELECT COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income,
+        COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} THEN r.amount_minor END), 0) AS spent
+      FROM ${LedgerRules.totalRows} r WHERE r.date >= ? AND r.date < ?
+    ''', sameDays)).first;
+    final sameCategories = await db.rawQuery('''
+      SELECT COALESCE(c.name, 'Uncategorised') AS category, SUM(r.amount_minor) AS total
+      FROM ${LedgerRules.categoryRows} r LEFT JOIN category c ON c.id = r.category_id
+      WHERE ${LedgerRules.spending('r')} AND r.date >= ? AND r.date < ?
+      GROUP BY category ORDER BY total DESC
+    ''', sameDays);
 
     final worth = await NetWorth.load(db);
     final debts = [
@@ -138,10 +161,10 @@ class FinanceFactsLoader {
       FROM ${LedgerRules.totalRows} r
         LEFT JOIN category c ON c.id = r.category_id
         LEFT JOIN account a ON a.id = r.account_id
-      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income') AND r.date >= ?
+      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income') AND r.date >= ? AND r.date < ?
       ORDER BY r.date DESC, r.id DESC
       LIMIT $_recentCap
-    ''', [now.subtract(const Duration(days: _recentDays)).toIso8601String().substring(0, 10)]);
+    ''', [now.subtract(const Duration(days: _recentDays)).toIso8601String().substring(0, 10), tomorrow]);
 
     return {
       'currency': currency,
@@ -153,6 +176,11 @@ class FinanceFactsLoader {
         goalsPerMonthMinor: goalsNeed,
         debtPaymentsPerMonthMinor: debtPayments,
         debtPaymentsOutsideSpendingMinor: debtPaymentsOutsideSpending,
+        lastMonthSameDays:
+            MonthTotals(FinanceFacts.monthKey(lastStart), sameTotals['income'] as int, sameTotals['spent'] as int),
+        lastMonthSameDaysByCategory: {
+          for (final r in sameCategories) r['category'] as String: rupees(r['total'] as int),
+        },
       ),
       'net_worth': rupees(worth.minor),
       'accounts': [

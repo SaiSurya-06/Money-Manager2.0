@@ -67,6 +67,58 @@ void main() {
         await dir.delete(recursive: true);
       });
 
+      Future<int> addCategory(String name, String type) =>
+          db.insert('category', {'name': name, 'icon': 'x', 'color': '000000', 'type': type});
+      Future<int> addAccount(String name, int minor, {String type = 'Bank', int archived = 0, String? resume}) =>
+          db.insert('account', {
+            'name': name, 'type': type, 'balance': minor / 100, 'balance_minor': minor,
+            'initial_balance': minor / 100, 'initial_balance_minor': minor, 'icon': 'x', 'color': '#000000',
+            'is_shared': 0, 'created_at': '2026-01-01', 'is_archived': archived, 'recurrence_resume_after': resume,
+          });
+      Future<int> add(int account, String title, int category, int minor, String type, String date,
+              {int private = 0, int? parent, String recurrence = 'none', String? kind, int? owner}) =>
+          db.insert('transaction_log', {
+            'account_id': account, 'category_id': category, 'title': title, 'amount': minor / 100,
+            'amount_minor': minor, 'type': type, 'date': date, 'is_private': private, 'parent_id': parent,
+            'recurrence': recurrence, 'entry_kind': kind, 'entry_owner_id': owner, 'created_at': date,
+          });
+
+      test('this month is set against the same days of last month, and nothing dated after today counts', () async {
+        final rent = await addCategory('UAT_Rent', 'expense');
+        final food = await addCategory('UAT_Food', 'expense');
+        final salary = await addCategory('UAT_Salary', 'income');
+        final bank = await addAccount('UAT_Bank', 10000000);
+        for (final (title, category, minor, type, date) in [
+          ('UAT_Salary', salary, 8000000, 'income', '2026-10-01'),
+          ('UAT_House rent', rent, 2000000, 'expense', '2026-10-03'),
+          ('UAT_Lunch', food, 300000, 'expense', '2026-10-20'),
+          ('UAT_Salary', salary, 8000000, 'income', '2026-11-01'),
+          ('UAT_House rent', rent, 2000000, 'expense', '2026-11-03'),
+          ('UAT_Lunch', food, 1000000, 'expense', '2026-11-20'),
+          ('UAT_Salary', salary, 8000000, 'income', '2026-12-01'),
+          ('UAT_House rent', rent, 2000000, 'expense', '2026-12-03'),
+          // Booked ahead of "today", 5 December: not spent yet.
+          ('UAT_Concert', food, 250000, 'expense', '2026-12-12'),
+          ('UAT_Insurance', food, 200000, 'expense', '2027-01-05'),
+        ]) {
+          await add(bank, title, category, minor, type, date);
+        }
+
+        final facts = await FinanceFactsLoader.load(db, today: DateTime(2026, 12, 5));
+        final month = (facts['summary'] as Map)['this_month'] as Map;
+        expect((facts['months'] as List).map((m) => (m as Map)['month']).toList(), ['2026-10', '2026-11', '2026-12']);
+        expect((month['income_so_far'], month['spending_so_far']), (80000.0, 20000.0));
+        // 20,000 so far + (30,000 in all of November − 20,000 by 5 November), not 20,000 × 31 / 5.
+        expect(month['spending_projected_for_month'], 30000.0);
+        expect(month['same_days_last_month'], {
+          'income': 80000.0,
+          'spending': 20000.0,
+          'spending_by_category': {'UAT_Rent': 20000.0},
+        });
+        expect(((facts['recent_records'] as List).first as Map)['title'], 'UAT_House rent');
+        expect(jsonEncode(facts), allOf(isNot(contains('UAT_Concert')), isNot(contains('UAT_Insurance'))));
+      });
+
       test('splits count once, internal moves are left out, and private titles and notes never go', () async {
         Future<int> cat(String n, String t) =>
             db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});
