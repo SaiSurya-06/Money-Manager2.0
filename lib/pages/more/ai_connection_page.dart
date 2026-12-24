@@ -75,14 +75,19 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
           connection = probe.withModel(model);
           break;
         } on AiException catch (e) {
-          if (!const {400, 404, 429}.contains(e.status)) rethrow;
+          // Key problems (401, 403) and no credit (402) stop; anything about this one model moves on.
+          if (const {401, 402, 403}.contains(e.status) || e.status == null) rethrow;
           last = e;
         }
       }
       if (connection == null) {
-        throw AiException(last?.status == 429
-            ? 'This key has no free requests left on its models right now. Try again later, or check its limits.'
-            : 'None of the models on this key answered. Check that the key is for ${_provider.label}.');
+        final code = last?.status;
+        throw AiException(switch (code) {
+          429 => 'This key has no free requests left on its models right now. Try again later, or check its limits. (error 429)',
+          final int c when c >= 500 =>
+            '${_provider.label} is busy right now and none of its models answered. Try again in a minute. (error $c)',
+          _ => 'None of the models on this key answered. Check that the key is for ${_provider.label}. (error $code)',
+        });
       }
       await ref.read(aiConnectionProvider.notifier).save(connection);
       if (!mounted) return;

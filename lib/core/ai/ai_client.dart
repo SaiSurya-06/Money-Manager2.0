@@ -126,10 +126,29 @@ class AiClient {
     return [...ranked, ...models.where((m) => !ranked.contains(m))];
   }
 
+  /// Wait before the one retry of a busy-server answer.
+  static Duration retryDelay = const Duration(milliseconds: 1500);
+
   Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
-    final http.Response response;
+    var response = await _once(request);
+    // A busy or briefly failing server (Gemini's "model is overloaded" is a 503) often answers a moment later.
+    if (const {500, 502, 503, 504}.contains(response.statusCode)) {
+      await Future<void>.delayed(retryDelay);
+      response = await _once(request);
+    }
+    final status = response.statusCode;
+    // The code helps when the owner reports a problem; it holds no key or reply text.
+    if (status != 200) throw AiException('${_statusMessage(status)} (error $status)', status);
     try {
-      response = await request().timeout(timeout);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    throw const AiException('The AI service sent a reply the app cannot read.');
+  }
+
+  Future<http.Response> _once(Future<http.Response> Function() request) async {
+    try {
+      return await request().timeout(timeout);
     } on TimeoutException {
       throw const AiException('The AI took too long to answer. Check your connection and try again.');
     } on SocketException {
@@ -137,13 +156,6 @@ class AiClient {
     } on http.ClientException {
       throw const AiException('Could not reach the AI service. Check your connection and try again.');
     }
-    final status = response.statusCode;
-    if (status != 200) throw AiException(_statusMessage(status), status);
-    try {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
-    throw const AiException('The AI service sent a reply the app cannot read.');
   }
 
   static String _statusMessage(int status) => switch (status) {
@@ -152,7 +164,7 @@ class AiClient {
         402 => 'Your AI account has no credit left.',
         404 => 'This model or address was not found. Pick another model under Connect your AI.',
         429 => 'Too many requests or the free limit is used up. Wait a little and try again.',
-        _ when status >= 500 => 'The AI service is having trouble right now. Try again later.',
+        _ when status >= 500 => 'The AI service is busy or having trouble right now. Try again in a minute.',
         _ => 'The AI service answered with an error ($status).',
       };
 

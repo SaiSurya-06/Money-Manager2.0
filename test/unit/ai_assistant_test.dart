@@ -105,6 +105,28 @@ void main() {
       expect(conn(AiProvider.openAi, 'gpt-mini').toString(), isNot(contains(key)));
     });
 
+    test('a busy server is asked once more, then its code is shown', () async {
+      AiClient.retryDelay = Duration.zero;
+      var calls = 0;
+      final ok = AiClient(conn(AiProvider.gemini, 'gemini-2.5-flash'), httpClient: MockClient((_) async {
+        calls++;
+        return calls == 1
+            ? http.Response('{"error":"overloaded"}', 503)
+            : http.Response(jsonEncode({'choices': [{'message': {'content': 'OK'}}]}), 200);
+      }));
+      expect(await ok.complete(system: 'S', user: 'U'), 'OK');
+      expect(calls, 2);
+
+      calls = 0;
+      final busy = AiClient(conn(AiProvider.gemini, 'gemini-2.5-flash'), httpClient: MockClient((_) async {
+        calls++;
+        return http.Response('{"error":"overloaded"}', 503);
+      }));
+      await expectLater(busy.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>().having((e) => e.status, 'status', 503).having((e) => e.message, 'message', contains('(error 503)'))));
+      expect(calls, 2, reason: 'one retry only');
+    });
+
     test('a refusal is reported, not treated as an answer', () async {
       final (client, _) = fake(conn(AiProvider.claude, 'claude-opus-5-5'),
           {'stop_reason': 'refusal', 'content': <Object>[]});
