@@ -47,8 +47,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
 
     // 4. Overspending Probability (using budget limits vs what their own categories spent, A7)
     final double limits = context.totalBudgetLimits ?? 0.0;
-    final double budgetedSpent =
-        context.budget?.categoryStatuses.fold<double>(0.0, (sum, s) => sum + s.spent) ?? monthlyExpense;
+    final double budgetedSpent = context.budgetedSpent ?? monthlyExpense;
     double overspendProb = 0.0;
     if (limits > 0) {
       if (budgetedSpent > limits) {

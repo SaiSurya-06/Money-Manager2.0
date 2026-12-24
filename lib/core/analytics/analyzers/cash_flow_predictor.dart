@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import '../capability.dart';
+import 'budget_analyzer.dart';
 
 class CashFlowPredictor implements Capability<Map<String, double>> {
   @override
@@ -44,7 +45,10 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
     final budgetAnalysis = context.budget;
     double upcomingBillsSum = 0.0;
     if (budgetAnalysis != null) {
-      for (var status in budgetAnalysis.categoryStatuses) {
+      // What is left of an overall cap already holds what is left of the category budgets (R1).
+      final overallId = overallBudgetCategoryId(context.snapshot.categories);
+      final overall = budgetAnalysis.categoryStatuses.where((s) => s.categoryId == overallId);
+      for (var status in overall.isNotEmpty ? overall : budgetAnalysis.categoryStatuses) {
         if (!status.isOverspent && status.limit > status.spent) {
           // Approximate remaining bills budget
           upcomingBillsSum += (status.limit - status.spent);

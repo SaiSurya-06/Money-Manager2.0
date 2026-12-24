@@ -112,7 +112,7 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
       final remaining = limit - spent;
       final isOverspent = spent > limit;
       
-      if (isOverspent) {
+      if (isOverspent && catId != overallId) {
         exceededAmount += (spent - limit);
       }
 
@@ -131,6 +131,16 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
       ));
     }
 
+    // The overall cap already holds the category budgets' spending, so when it is set the month
+    // is measured on it alone, and an overspend inside it is counted once (R1).
+    double budgetedSpent = statuses.fold(0.0, (sum, s) => sum + s.spent);
+    final overall = statuses.where((s) => s.categoryId == overallId).firstOrNull;
+    if (overall != null) {
+      totalBudgetLimits = overall.limit;
+      budgetedSpent = overall.spent;
+      if (overall.spent - overall.limit > exceededAmount) exceededAmount = overall.spent - overall.limit;
+    }
+
     final double overallCompliance = totalBudgetLimits > 0
         ? ((totalBudgetLimits - exceededAmount) / totalBudgetLimits * 100.0).clamp(0.0, 100.0)
         : 100.0;
@@ -145,6 +155,7 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
     // Cache overall totals in context for downstream calculators to read easily
     context.budgetCompliance = overallCompliance;
     context.totalBudgetLimits = totalBudgetLimits;
+    context.budgetedSpent = budgetedSpent;
     context.budget = budgetAnalysis;
 
     return budgetAnalysis;

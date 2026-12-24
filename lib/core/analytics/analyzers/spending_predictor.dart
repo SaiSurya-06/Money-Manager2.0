@@ -38,8 +38,7 @@ class SpendingPredictor implements Capability<SpendingVelocity> {
 
     // The budgets cover only their own categories, so the pace against them is measured on that
     // spending, not on unbudgeted rent or rows left out of budgets (A7).
-    final double budgetedSoFar =
-        context.budget?.categoryStatuses.fold<double>(0.0, (sum, s) => sum + s.spent) ?? spentSoFar;
+    final double budgetedSoFar = context.budgetedSpent ?? spentSoFar;
     final double budgetedDailyRate = budgetedSoFar / elapsedDays;
     final bool isAhead = expectedDailyPace > 0 && budgetedDailyRate > expectedDailyPace;
     final double drift = expectedDailyPace > 0

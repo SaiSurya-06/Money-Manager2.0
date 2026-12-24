@@ -25,6 +25,7 @@ class OrchestratorContext {
   BudgetAnalysis? budget;
   double? budgetCompliance; // Budget analyzer output
   double? totalBudgetLimits; // Budget analyzer output
+  double? budgetedSpent; // Budget analyzer output: the spending totalBudgetLimits is set against
   
   // Accumulated domain models
   SpendingVelocity? velocity;

@@ -1,4 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/core/analytics/analyzers/budget_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/expense_analyzer.dart';
+import 'package:money_manager/core/analytics/capability.dart';
 import 'package:money_manager/core/analytics/financial_snapshot.dart';
 import 'package:money_manager/core/analytics/models/money_intelligence_report.dart';
 import 'package:money_manager/core/analytics/money_intelligence_engine.dart';
@@ -188,6 +191,46 @@ void main() {
     expect(report.velocity.paceDriftPercentage, closeTo(100, 1e-9), reason: '2,000 a day against 1,000 a day');
     expect(report.insights.singleWhere((i) => i.title.startsWith('Drift Warning')).impactAmount,
         closeTo(20000 / 10 * 31 - 31000, 0.01));
+  });
+
+  group('R1 an overall cap with a category budget counts the spending once', () {
+    test('the pace and the drift warning are set against the cap alone', () async {
+      // Usual month: 38,000 in all, Food 25,000 of it on the 15th and rent 13,000 on the 20th.
+      final report = await run([
+        for (var month = 9; month <= 11; month++) ...[
+          tx('income', salary, 80000, DateTime(2026, month, 1)),
+          tx('expense', food, 25000, DateTime(2026, month, 15)),
+          tx('expense', rent, 13000, DateTime(2026, month, 20)),
+        ],
+        tx('income', salary, 80000, DateTime(2026, 12, 1)),
+        tx('expense', food, 2000, DateTime(2026, 12, 3)),
+      ], DateTime(2026, 12, 5), budgets: [
+        const Budget(id: 1, categoryId: overall, month: '2026-12', limitAmount: 42000),
+        const Budget(id: 2, categoryId: food, month: '2026-12', limitAmount: 20000),
+      ]);
+      expect(titles(report), isNot(contains(startsWith('Drift Warning'))),
+          reason: 'all spending is on course for 2,000 + 38,000 = 40,000, inside the 42,000 cap');
+      expect(report.velocity.paceDriftPercentage, closeTo((2000 / 5 - 42000 / 31) / (42000 / 31) * 100, 1e-9),
+          reason: '2,000 against the cap, not 2,000 + 2,000 against 62,000');
+    });
+
+    test('an overspend inside the cap lowers budget compliance once', () async {
+      final context = OrchestratorContext(FinancialSnapshot(
+        transactions: [tx('expense', food, 45000, DateTime(2026, 12, 3))], categories: categories,
+        budgets: [
+          const Budget(id: 1, categoryId: overall, month: '2026-12', limitAmount: 40000),
+          const Budget(id: 2, categoryId: food, month: '2026-12', limitAmount: 20000),
+        ],
+        goals: const [], debts: const [], accounts: [bank(200000)], selectedMonth: '2026-12',
+        selectedDate: DateTime(2026, 12, 5),
+      ));
+      context.expenseAnalysis = await ExpenseAnalyzer().execute(context);
+      await BudgetAnalyzer().execute(context);
+      expect(context.totalBudgetLimits, 40000);
+      expect(context.budgetedSpent, 45000);
+      // Food is 25,000 over, which holds the cap's 5,000: 25,000 of 40,000, not 30,000 of 60,000.
+      expect(context.budgetCompliance, closeTo(37.5, 1e-9));
+    });
   });
 
   test('A8 an EMI edit is never answered with the report from before it', () async {
