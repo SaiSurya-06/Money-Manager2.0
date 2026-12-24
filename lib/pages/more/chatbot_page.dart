@@ -207,11 +207,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+        final end = _scrollController.position.maxScrollExtent;
+        _scrollController
+            .animateTo(end, duration: const Duration(milliseconds: 300), curve: Curves.easeOut)
+            .then((_) {
+          // The end is estimated from the messages laid out so far, so taller newer ones leave it short.
+          // Not when the user scrolled away meanwhile.
+          if (mounted && _scrollController.hasClients && (_scrollController.position.pixels - end).abs() < 1) {
+            _jumpToBottom();
+          }
+        });
       }
     });
   }
@@ -219,8 +224,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// Whether the newest message is in view, so a growing answer may keep it there.
   bool get _atBottom => !_scrollController.hasClients || _scrollController.position.extentAfter < 120;
 
-  void _jumpToBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+  /// Jumps to the end, and again on the next frames while laying out the newest messages moves it.
+  void _jumpToBottom([int tries = 3]) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final position = _scrollController.position;
+        if (position.pixels >= position.maxScrollExtent) return;
+        position.jumpTo(position.maxScrollExtent);
+        if (tries > 1) _jumpToBottom(tries - 1);
       });
 
   Future<void> _saveMessageToDb(String text, bool isMe, String? chartType, {Map<String, dynamic>? structuredData}) async {
@@ -341,7 +351,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (chart == null || !mounted) continue;
       final index = _messages.indexOf(item.message);
       if (index < 0) continue;
+      final follow = _atBottom; // a taller answer must not push the newest one out of view
       setState(() => _messages[index] = item.message.withChart(chart));
+      if (follow) _jumpToBottom();
     }
   }
 
