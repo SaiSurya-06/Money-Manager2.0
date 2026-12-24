@@ -8,6 +8,7 @@ import '../../providers/analytics_provider.dart';
 import '../../providers/transactions_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../transactions/transaction_form.dart';
+import '../transactions/quick_add_sheet.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/utils/motion.dart';
@@ -90,19 +91,33 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             child: child,
           ),
         ),
-        child: FloatingActionButton(
-        tooltip: 'Add transaction',
-            onPressed: () {
-              showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (context) => const TransactionForm(),
-              );
-            },
-            backgroundColor: AppColors.expense,
-            foregroundColor: Colors.white,
-            child: const Icon(Icons.add),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            FloatingActionButton.small(
+              heroTag: 'quick-add',
+              tooltip: 'Quick add by typing',
+              onPressed: () => showQuickAddSheet(context),
+              child: const Icon(Icons.edit_note),
+            ),
+            const SizedBox(height: 12),
+            FloatingActionButton(
+              heroTag: 'add-transaction',
+              tooltip: 'Add transaction',
+              onPressed: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => const TransactionForm(),
+                );
+              },
+              backgroundColor: AppColors.expense,
+              foregroundColor: Colors.white,
+              child: const Icon(Icons.add),
+            ),
+          ],
         ),
       ),
       body: AnalyticsLoadGuard(child: SafeArea(

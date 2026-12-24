@@ -1,0 +1,430 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/agent/coaching_engine.dart';
+import '../../core/ai/ai_assistant.dart';
+import '../../core/ai/ai_client.dart';
+import '../../core/ai/ai_connection_store.dart';
+import '../../core/ai/entry_parser.dart';
+import '../../core/utils/ai_categorization_helper.dart';
+import '../../core/utils/app_logger.dart';
+import '../../core/utils/category_icon_helper.dart';
+import '../../models/account.dart';
+import '../../models/transaction.dart';
+import '../../providers/accounts_provider.dart';
+import '../../providers/categories_provider.dart';
+import '../../providers/transactions_provider.dart';
+
+/// Opens the box where a record is typed, such as "spent 100 on pani puri".
+Future<void> showQuickAddSheet(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const QuickAddSheet(),
+    );
+
+/// One question the sheet is waiting on, such as which category a record is.
+class _Choice {
+  final String question;
+  final String? detail;
+  final String cancelLabel;
+  final List<({int id, String label, IconData? icon})> top;
+  final List<({int id, String label, IconData? icon})> all;
+  final answer = Completer<int?>();
+  bool showAll = false;
+
+  _Choice(this.question, {this.detail, required this.cancelLabel, required this.top, required this.all});
+}
+
+/// Reads a typed record on the phone, picks the category from the user's own
+/// history, and saves it through the same path as the Add Transaction form.
+/// The user's AI, when connected, sees only the typed words.
+class QuickAddSheet extends ConsumerStatefulWidget {
+  const QuickAddSheet({super.key});
+
+  @override
+  ConsumerState<QuickAddSheet> createState() => _QuickAddSheetState();
+}
+
+class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
+  static const _askInChat = 'That looks like a question. Ask it in the assistant chat; this box adds records.';
+  static const _cannotRead = 'I could not read that, so nothing was saved. '
+      'Try "spent 100 on lunch", "got 50000 salary on 1 dec" or "moved 2000 from HDFC to Cash".';
+
+  final _text = TextEditingController();
+  bool _busy = false;
+  String? _note;
+  bool _offerAi = false;
+  _Choice? _choice;
+  Transaction? _saved;
+
+  @override
+  void dispose() {
+    final pending = _choice?.answer;
+    if (pending != null && !pending.isCompleted) pending.complete(null); // closed mid-question: save nothing
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _show({String? note, bool offerAi = false, Transaction? saved}) {
+    if (!mounted) return;
+    setState(() {
+      _note = note;
+      _offerAi = offerAi;
+      _saved = saved;
+    });
+  }
+
+  Future<void> _submit() async {
+    final text = _text.text.trim();
+    if (text.isEmpty || _busy || _choice != null) return;
+    setState(() {
+      _busy = true;
+      _note = null;
+      _saved = null;
+      _offerAi = false;
+    });
+    try {
+      final entry = await _read(text);
+      if (entry != null) await _record(entry);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The record in [text], or null after saying why it could not be read.
+  Future<ParsedEntry?> _read(String text) async {
+    // These lists load in the background the first time they are read; a record needs them now.
+    if (ref.read(categoriesProvider).categories.isEmpty) {
+      await ref.read(categoriesProvider.notifier).loadCategories();
+    }
+    if (ref.read(accountsProvider).accounts.isEmpty) await ref.read(accountsProvider.notifier).loadAccounts();
+    if (ref.read(transactionsProvider).isLoading) await ref.read(transactionsProvider.notifier).loadTransactions();
+
+    final accounts = ref.read(accountsProvider).orderedActiveAccounts;
+    if (accounts.isEmpty) {
+      _show(note: 'Add an account first, then you can add records here.');
+      return null;
+    }
+    final local = EntryParser.parse(text, accounts);
+    if (local != null) return local;
+    if (EntryParser.looksLikeQuestion(text)) {
+      _show(note: _askInChat);
+      return null;
+    }
+    final connection = ref.read(aiConnectionProvider);
+    if (connection == null) {
+      _show(note: _cannotRead, offerAi: true);
+      return null;
+    }
+    try {
+      final intent = await AiAssistant(AiClient(connection)).understand(text);
+      if (intent is AiEntryIntent) return _fromAi(intent, accounts);
+      _show(note: _askInChat);
+    } on AiException catch (e) {
+      _show(note: '${e.message} Nothing was saved.');
+    } catch (e) {
+      AppLogger.w('AI reply for a typed record could not be used', error: e, tag: 'QuickAdd');
+      _show(note: 'The AI reply could not be used. Nothing was saved.');
+    }
+    return null;
+  }
+
+  ParsedEntry _fromAi(AiEntryIntent e, List<Account> accounts) {
+    final from = EntryParser.matchAccount(e.fromAccount, accounts);
+    final to = EntryParser.matchAccount(e.toAccount, accounts);
+    final now = DateTime.now();
+    return ParsedEntry(
+      type: e.type,
+      amount: e.amount,
+      title: e.title,
+      date: e.date ?? DateTime(now.year, now.month, now.day),
+      accountId: e.type == 'income' ? (to ?? from) : from,
+      toAccountId: e.type == 'transfer' ? to : null,
+    );
+  }
+
+  /// The account used most recently for [type], else the first account.
+  int? _usualAccount(String type, List<Account> accounts) {
+    final ids = {for (final a in accounts) a.id};
+    Transaction? latest;
+    for (final t in ref.read(transactionsProvider).transactions) {
+      if (t.type != type || t.parentId != null || !ids.contains(t.accountId)) continue;
+      if (latest == null || t.date.isAfter(latest.date)) latest = t;
+    }
+    return latest?.accountId ?? accounts.first.id;
+  }
+
+  List<({int id, String label, IconData? icon})> _categoryOptions(String type) => [
+        for (final c in ref.read(categoriesProvider).selectableCategories)
+          if (c.id != null &&
+              (type == 'income'
+                  ? const {'income', 'both', 'person'}.contains(c.type)
+                  : const {'expense', 'both', 'person'}.contains(c.type)))
+            (id: c.id!, label: c.name, icon: CategoryIconHelper.getIcon(c.icon)),
+      ];
+
+  CategoryGuess _guess(String title, String type) {
+    final ids = {for (final o in _categoryOptions(type)) o.id};
+    return AiCategorizationHelper.guess(title, type, ref.read(transactionsProvider).transactions,
+        ref.read(categoriesProvider).selectableCategories.where((c) => ids.contains(c.id)).toList());
+  }
+
+  Transaction? _find(int id) {
+    for (final t in ref.read(transactionsProvider).transactions) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Shows a question in the sheet and waits for a tap. Null when the user cancels.
+  Future<int?> _ask(_Choice choice) {
+    setState(() => _choice = choice);
+    return choice.answer.future;
+  }
+
+  void _answer(int? id) {
+    final c = _choice;
+    if (c == null) return;
+    setState(() => _choice = null);
+    c.answer.complete(id);
+  }
+
+  Future<int?> _askCategory(String title, double amount, String type, {required String cancelLabel}) {
+    final options = _categoryOptions(type);
+    final guess = _guess(title, type);
+    final byId = {for (final o in options) o.id: o};
+    return _ask(_Choice(
+      'Which category is this?',
+      detail: "$title · ${CoachingEngine.money(amount)}. I'll remember your choice for next time.",
+      cancelLabel: cancelLabel,
+      top: [for (final id in guess.candidates) if (byId[id] != null) byId[id]!],
+      all: options,
+    ));
+  }
+
+  Future<void> _record(ParsedEntry entry) async {
+    final accounts = ref.read(accountsProvider).orderedActiveAccounts;
+    final accountId = entry.accountId ?? _usualAccount(entry.type, accounts);
+    var toAccountId = entry.toAccountId;
+    if (entry.type == 'transfer' && (toAccountId == null || toAccountId == accountId)) {
+      final targets = [
+        for (final a in accounts)
+          if (a.id != null && a.id != accountId) (id: a.id!, label: a.name, icon: Icons.account_balance_wallet_outlined),
+      ];
+      if (targets.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
+      toAccountId = await _ask(_Choice('Which account did ${CoachingEngine.money(entry.amount)} go to?',
+          cancelLabel: "Don't save", top: targets, all: targets));
+      if (toAccountId == null) return _show(note: 'Not saved. Nothing was added.');
+    }
+
+    int? categoryId;
+    if (entry.type == 'transfer') {
+      // Any id: a transfer is always filed under the protected Transfer category when saved.
+      categoryId = ref.read(categoriesProvider).categories.where((c) => c.id != null).firstOrNull?.id;
+    } else {
+      final options = _categoryOptions(entry.type);
+      if (options.isEmpty) return _show(note: 'Add a category first, then you can add records here.');
+      categoryId = _guess(entry.title, entry.type).categoryId ??
+          await _askCategory(entry.title, entry.amount, entry.type, cancelLabel: "Don't save");
+    }
+    if (categoryId == null || accountId == null) return _show(note: 'Not saved. Nothing was added.');
+
+    // Same times the Add Transaction form saves: now for today, the start of any other day.
+    final today = DateUtils.dateOnly(DateTime.now());
+    final id = await ref.read(transactionsProvider.notifier).addTransactionAndReturnId(
+          accountId: accountId,
+          categoryId: categoryId,
+          title: entry.title,
+          amount: entry.amount,
+          type: entry.type,
+          date: DateUtils.isSameDay(entry.date, today) ? DateTime.now() : entry.date,
+          recurrence: 'none',
+          isPrivate: false,
+          transferToAccountId: entry.type == 'transfer' ? toAccountId : null,
+        );
+    final saved = id == null ? null : _find(id);
+    if (saved == null) {
+      return _show(note: ref.read(transactionsProvider).errorMessage ?? 'Could not save this record.');
+    }
+    _text.clear();
+    _show(saved: saved);
+  }
+
+  String _describe(Transaction tx) {
+    final accounts = ref.read(accountsProvider).accounts;
+    String account(int? id) => accounts.where((a) => a.id == id).firstOrNull?.name ?? 'account';
+    final category = ref.read(categoriesProvider).categories.where((c) => c.id == tx.categoryId).firstOrNull?.name;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final diff = today.difference(DateUtils.dateOnly(tx.date)).inDays;
+    // The year shows whenever it is not this year, so "30 dec" typed in January reads as last year.
+    final when = diff == 0
+        ? 'today'
+        : diff == 1
+            ? 'yesterday'
+            : DateFormat(tx.date.year == today.year ? 'd MMM' : 'd MMM yyyy').format(tx.date);
+    final amount = CoachingEngine.money(tx.amount);
+    return switch (tx.type) {
+      'transfer' => 'Saved: $amount moved from ${account(tx.accountId)} to ${account(tx.transferToAccountId)}, $when.',
+      'income' => 'Saved: $amount income, ${tx.title}, in ${category ?? 'a category'}, to ${account(tx.accountId)}, $when.',
+      _ => 'Saved: $amount for ${tx.title}, in ${category ?? 'a category'}, from ${account(tx.accountId)}, $when.',
+    };
+  }
+
+  Future<void> _undo(Transaction tx) async {
+    if (await ref.read(transactionsProvider.notifier).deleteTransaction(tx)) {
+      _show(note: 'Removed ${CoachingEngine.money(tx.amount)} ${tx.title}.');
+    } else {
+      _show(saved: tx, note: ref.read(transactionsProvider).errorMessage ?? 'Could not remove this record.');
+    }
+  }
+
+  Future<void> _changeCategory(Transaction tx) async {
+    final picked = await _askCategory(tx.title, tx.amount, tx.type, cancelLabel: 'Keep it');
+    if (picked == null || picked == tx.categoryId || tx.id == null) return;
+    if (await ref.read(transactionsProvider.notifier).updateTransaction(tx.copyWith(categoryId: picked), tx)) {
+      final name = _categoryOptions(tx.type).where((o) => o.id == picked).firstOrNull?.label ?? 'the new category';
+      _show(saved: _find(tx.id!) ?? tx, note: 'Moved to $name. I will use $name for ${tx.title} next time.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accounts = ref.watch(accountsProvider).orderedActiveAccounts;
+    final examples = [
+      'spent 100 on pani puri',
+      'got 50000 salary on 1 dec',
+      accounts.length >= 2
+          ? 'moved 2000 from ${accounts[0].name} to ${accounts[1].name}'
+          : 'spent 250 on biryani yesterday',
+    ];
+    final saved = _saved;
+    final choice = _choice;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Quick add', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text('Type what you spent, received or moved. Add the day if it was not today.',
+                style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _text,
+              autofocus: true,
+              enabled: !_busy && choice == null,
+              textInputAction: TextInputAction.send,
+              textCapitalization: TextCapitalization.sentences,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: 'e.g. spent 250 on biryani on 5 nov',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: 'Add record',
+                  icon: const Icon(Icons.send),
+                  onPressed: _busy || choice != null ? null : _submit,
+                ),
+              ),
+            ),
+            if (_busy && choice == null)
+              const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+            if (choice != null) ...[
+              const SizedBox(height: 16),
+              Text(choice.question, style: theme.textTheme.titleMedium),
+              if (choice.detail != null) ...[
+                const SizedBox(height: 2),
+                Text(choice.detail!, style: theme.textTheme.bodySmall),
+              ],
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final o in (choice.showAll || choice.top.isEmpty ? choice.all : choice.top))
+                  ActionChip(
+                    avatar: o.icon == null ? null : Icon(o.icon, size: 18),
+                    label: Text(o.label),
+                    onPressed: () => _answer(o.id),
+                  ),
+              ]),
+              Row(children: [
+                if (!choice.showAll && choice.top.isNotEmpty && choice.top.length < choice.all.length)
+                  TextButton.icon(
+                    onPressed: () => setState(() => choice.showAll = true),
+                    icon: const Icon(Icons.expand_more),
+                    label: const Text('More categories'),
+                  ),
+                const Spacer(),
+                TextButton(onPressed: () => _answer(null), child: Text(choice.cancelLabel)),
+              ]),
+            ] else if (saved != null) ...[
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.check_circle, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_describe(saved), style: theme.textTheme.bodyLarge)),
+                    ]),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, children: [
+                      if (saved.type != 'transfer')
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _changeCategory(saved),
+                          icon: const Icon(Icons.category_outlined, size: 16),
+                          label: const Text('Change category'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _undo(saved),
+                        icon: const Icon(Icons.undo, size: 16),
+                        label: const Text('Undo'),
+                      ),
+                    ]),
+                  ]),
+                ),
+              ),
+            ],
+            if (_note != null) ...[
+              const SizedBox(height: 12),
+              Text(_note!, style: theme.textTheme.bodyMedium),
+            ],
+            if (_offerAi)
+              TextButton.icon(
+                onPressed: () {
+                  final router = GoRouter.of(context);
+                  Navigator.pop(context);
+                  router.push('/ai-connection');
+                },
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('Connect your AI to read more ways of writing'),
+              ),
+            if (choice == null && saved == null && _note == null && !_busy) ...[
+              const SizedBox(height: 12),
+              Text('Tap an example to try it:', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final e in examples)
+                  ActionChip(
+                    label: Text(e),
+                    onPressed: () => _text.value = TextEditingValue(
+                      text: e,
+                      selection: TextSelection.collapsed(offset: e.length),
+                    ),
+                  ),
+              ]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

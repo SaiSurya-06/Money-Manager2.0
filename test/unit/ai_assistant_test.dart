@@ -187,6 +187,26 @@ void main() {
       expect(ok, isA<AiEntryIntent>().having((e) => e.amount, 'amount', 100).having((e) => e.fromAccount, 'from', 'cash'));
     });
 
+    test("a general advice question is answered from the user's own data only", () async {
+      expect(await understand({'kind': 'other'}, 'how much tax can I save under 80C'), isA<OffTopicIntent>());
+    });
+
+    test('a date written in the message is read on the phone, and its day is not an amount', () async {
+      final e = await understand(
+          {'kind': 'entry', 'type': 'expense', 'amount': 250, 'title': 'Biryani', 'date': '2026-11-09'}, 'biryani 250 on 5 nov');
+      expect((e as AiEntryIntent).date, DateTime(2026, 11, 5));
+      await expectLater(understand({'kind': 'entry', 'type': 'expense', 'amount': 5, 'title': 'Biryani'}, 'biryani 250 on 5 nov'),
+          throwsA(isA<AiException>()));
+      await expectLater(understand({'kind': 'entry', 'type': 'expense', 'amount': 250, 'title': 'Tea'}, 'tea 250 on 31 nov'),
+          throwsA(isA<AiException>()));
+    });
+
+    test('a model date out of range is refused, not moved to today', () async {
+      await expectLater(
+          understand({'kind': 'entry', 'type': 'expense', 'amount': 250, 'title': 'Tea', 'date': '2019-01-01'}, 'tea 250 long ago'),
+          throwsA(isA<AiException>()));
+    });
+
     test('JSON is found inside a code fence', () {
       expect(AiClient.jsonObject('```json\n{"kind":"question"}\n```'), {'kind': 'question'});
       expect(AiClient.jsonObject('no json here'), isNull);
@@ -256,10 +276,43 @@ void main() {
     test('questions and unclear records are never saved', () {
       expect(EntryParser.parse('how much did I spend on food', accounts), isNull);
       expect(EntryParser.parse('spent 100?', accounts), isNull);
-      expect(EntryParser.parse('spent 100 on 5 nov', accounts), isNull, reason: 'two numbers: not sure which is the amount');
+      expect(EntryParser.parse('spent 100 for 2 plates', accounts), isNull, reason: 'two numbers: not sure which is the amount');
       expect(EntryParser.parse('pani puri 100', accounts), isNull, reason: 'no money word');
       expect(EntryParser.looksLikeEntry('spent 100 on 5 nov'), isTrue);
       expect(EntryParser.looksLikeEntry('show my food spending'), isFalse);
+    });
+
+    DateTime? dateOf(String text, [DateTime? on]) => EntryParser.parse(text, accounts, today: on ?? today)?.date;
+
+    test('a mentioned date becomes the record date, and leaves the title', () {
+      final e = EntryParser.parse('spent 250 on biryani on 5 nov', accounts, today: today)!;
+      expect((e.amount, e.title, e.date), (250.0, 'Biryani', DateTime(2026, 11, 5)));
+      expect(dateOf('got 50000 salary on 1st December 2025'), DateTime(2025, 12, 1));
+      expect(dateOf('spent 80 on tea on nov 5th'), DateTime(2026, 11, 5));
+      expect(dateOf('spent 300 on dinner on 5/11'), DateTime(2026, 11, 5), reason: 'day first');
+      expect(dateOf('spent 300 on dinner 05-11-2025'), DateTime(2025, 11, 5));
+      expect(dateOf('spent 120 on lunch 3 days ago'), DateTime(2026, 12, 21));
+      expect(dateOf('spent 200 on petrol last monday'), DateTime(2026, 12, 21));
+      expect(dateOf('spent 200 on petrol on thursday'), today);
+      expect(dateOf('spent 200 on petrol last thursday'), DateTime(2026, 12, 17));
+    });
+
+    test('a day with no year that is still ahead is last year\'s', () {
+      expect(dateOf('spent 250 on biryani on 30 dec'), DateTime(2025, 12, 30));
+      expect(dateOf('paid 500 rent 30 dec', DateTime(2027, 1, 2)), DateTime(2026, 12, 30));
+    });
+
+    test('a date that is not a real day, or two dates, saves nothing', () {
+      expect(EntryParser.parse('spent 100 on 31 nov', accounts, today: today), isNull);
+      expect(EntryParser.parse('spent 100 on 29 feb', accounts, today: today), isNull);
+      expect(dateOf('spent 100 on 29 feb', DateTime(2028, 3, 1)), DateTime(2028, 2, 29));
+      expect(EntryParser.parse('spent 100 on 5 nov and 6 nov', accounts, today: today), isNull);
+    });
+
+    test('numbers that are not dates stay what they are', () {
+      expect(dateOf('bought 1/2 kg onions for 40'), isNot(DateTime(2026, 2, 1)));
+      final e = EntryParser.parse('paid 50 march rent', accounts, today: today)!;
+      expect((e.amount, e.title, e.date), (50.0, 'March rent', today));
     });
   });
 

@@ -1,5 +1,6 @@
 import '../../models/account.dart';
 import '../agent/planner.dart';
+import '../finance/input_rules.dart';
 
 /// A record the user typed, such as "spent 100 on pani puri". The category is
 /// chosen afterwards, on the phone, from the user's own history.
@@ -62,9 +63,95 @@ class EntryParser {
     return RegExp(r'[a-z]+').allMatches(text.toLowerCase()).any((m) => verbs.contains(m.group(0)));
   }
 
-  static ParsedEntry? parse(String text, List<Account> accounts, {DateTime? today}) {
+  static const _monthNames =
+      r'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+  static const _dayNumber = r'0?[1-9]|[12]\d|3[01]'; // a number that can be a day of the month
+  static const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  static final _datePatterns = [
+    RegExp(r'\bday before yesterday\b|\byesterday\b|\btoday\b', caseSensitive: false),
+    RegExp(r'\b(\d{1,3})\s+days?\s+ago\b', caseSensitive: false),
+    // "5 nov", "5th of November 2025"
+    RegExp('(?<![\\d.,/])($_dayNumber)(?:st|nd|rd|th)?\\s*(?:of\\s+)?($_monthNames)\\b\\.?(?:,?\\s*(\\d{4})\\b)?',
+        caseSensitive: false),
+    // "nov 5", "November 5th, 2025"
+    RegExp('\\b($_monthNames)\\.?\\s+($_dayNumber)(?:st|nd|rd|th)?(?![\\d.,/])(?:,?\\s*(\\d{4})\\b)?',
+        caseSensitive: false),
+    // Day first, as written in India: "5/11", "05-11-2025". Without a year it must follow "on",
+    // and never before a unit ("1/2 kg").
+    RegExp(r'(?<![\d.,/])(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})(?![\d/])', caseSensitive: false),
+    RegExp(r'(?<=\bon\s)(\d{1,2})[/-](\d{1,2})(?![\d/.,])(?!\s*(?:kg|g|gm|l|ml|ltr|litres?|dozen)\b)',
+        caseSensitive: false),
+    RegExp(r'\b(last\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', caseSensitive: false),
+  ];
+
+  /// The day [text] names, and [text] with that date blanked to spaces (same
+  /// length, so positions in it still match). date is null when no date is
+  /// written. Returns null when a date is written but is not a real day, or
+  /// when two dates are written.
+  static ({DateTime? date, String rest})? readDate(String text, {DateTime? today}) {
     final now = _day(today ?? DateTime.now());
+    for (var i = 0; i < _datePatterns.length; i++) {
+      final m = _datePatterns[i].firstMatch(text);
+      if (m == null) continue;
+      final rest = text.replaceRange(m.start, m.end, ' ' * (m.end - m.start));
+      if (_datePatterns.any((p) => p.hasMatch(rest))) return null;
+      final date = _dateOf(i, m, now);
+      if (date == null) return null;
+      final limits = InputRules.dateLimits(null, today: now);
+      if (date.isBefore(limits.first) || date.isAfter(limits.last)) return null;
+      return (date: date, rest: rest);
+    }
+    return (date: null, rest: text);
+  }
+
+  static DateTime? _dateOf(int pattern, RegExpMatch m, DateTime now) {
+    // A day with no year that would be in the future is last year's ("30 dec" typed on 2 Jan).
+    DateTime? build(int day, int month, String? year) {
+      var y = year == null ? now.year : int.parse(year);
+      if (year != null && year.length == 2) y += 2000;
+      var d = DateTime(y, month, day);
+      if (d.month != month || d.day != day) return null; // 31 nov, 29 feb in a normal year
+      if (year == null && d.isAfter(now)) {
+        d = DateTime(y - 1, month, day);
+        if (d.month != month) return null;
+      }
+      return d;
+    }
+
+    int monthOf(String name) {
+      final key = name.toLowerCase().substring(0, 3);
+      return const ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+              .indexOf(key) +
+          1;
+    }
+
+    switch (pattern) {
+      case 0:
+        final w = m.group(0)!.toLowerCase();
+        return now.subtract(Duration(days: w == 'today' ? 0 : w == 'yesterday' ? 1 : 2));
+      case 1:
+        return now.subtract(Duration(days: int.parse(m.group(1)!)));
+      case 2:
+        return build(int.parse(m.group(1)!), monthOf(m.group(2)!), m.group(3));
+      case 3:
+        return build(int.parse(m.group(2)!), monthOf(m.group(1)!), m.group(3));
+      case 4:
+      case 5:
+        final month = int.parse(m.group(2)!);
+        if (month < 1 || month > 12) return null;
+        return build(int.parse(m.group(1)!), month, pattern == 4 ? m.group(3) : null);
+      default:
+        // "monday" is the latest Monday up to today; "last monday" is before today.
+        final back = (now.weekday - (_weekdays.indexOf(m.group(2)!.toLowerCase()) + 1)) % 7;
+        return now.subtract(Duration(days: back == 0 && m.group(1) != null ? 7 : back));
+    }
+  }
+
+  static ParsedEntry? parse(String text, List<Account> accounts, {DateTime? today}) {
     if (text.trim().isEmpty || looksLikeQuestion(text)) return null;
+    final dated = readDate(text, today: today);
+    if (dated == null) return null; // a date that is not a real day: save nothing
+    text = dated.rest;
     final lower = text.toLowerCase();
 
     final amounts = AssistantAmounts.all(text);
@@ -102,13 +189,7 @@ class EntryParser {
       return null; // two accounts named for one payment: ask through the form instead
     }
 
-    var date = now;
-    if (lower.contains('day before yesterday')) {
-      date = now.subtract(const Duration(days: 2));
-    } else if (words.contains('yesterday')) {
-      date = now.subtract(const Duration(days: 1));
-    }
-
+    final date = dated.date ?? _day(today ?? DateTime.now());
     final title = _title(text, amount.start, amount.end, named);
     return ParsedEntry(
       type: type,
@@ -154,7 +235,6 @@ class EntryParser {
     for (final a in named) {
       rest = rest.replaceAll(RegExp('(?<![a-z0-9])${RegExp.escape(a.name)}(?![a-z0-9])', caseSensitive: false), ' ');
     }
-    rest = rest.replaceAll(RegExp(r'day before yesterday', caseSensitive: false), ' ');
     final verbs = {..._expenseVerbs, ..._incomeVerbs, ..._transferVerbs};
     final tokens = rest
         .replaceAll(RegExp(r'[₹,.!]'), ' ')

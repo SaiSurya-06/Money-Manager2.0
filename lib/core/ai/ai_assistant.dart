@@ -1,6 +1,7 @@
 import '../agent/execution_plan.dart';
 import '../agent/planner.dart';
 import 'ai_client.dart';
+import 'entry_parser.dart';
 
 /// What the user's message asks for.
 sealed class AssistantIntent {
@@ -28,6 +29,12 @@ class AiEntryIntent extends AssistantIntent {
       {required this.type, required this.amount, required this.title, this.date, this.fromAccount, this.toAccount});
 }
 
+/// A message that is not about the user's own records, such as general tax
+/// or investment advice. The assistant answers only from the user's data.
+class OffTopicIntent extends AssistantIntent {
+  const OffTopicIntent();
+}
+
 /// Asks the user's own model what a message means. The request holds a fixed
 /// instruction, today's date and the message as typed: never balances,
 /// transactions, account or category names. Every figure in an answer is
@@ -50,6 +57,9 @@ You read one message typed into a personal finance app and turn it into JSON. Yo
 If the message records money spent, received or moved (for example "spent 100 on pani puri", "got salary 50000", "moved 2000 from HDFC to cash"), reply:
 {"kind":"entry","type":"expense|income|transfer","amount":<number as typed>,"title":"<what it was for, a few words>","date":"YYYY-MM-DD or null","from":"<account words from the message or null>","to":"<account words from the message or null>"}
 
+If the message is not about the user's own money records (general tax, investment or legal advice, news, or anything else), reply:
+{"kind":"other"}
+
 Otherwise it is a question about the user's money. Reply:
 {"kind":"question","answer":"<one of: account_balance, recent_transactions, largest_transaction, category_spending, merchant_search, comparison, budget_status, goal_progress, savings_rate, income_summary, bills_due, subscription_summary, affordability, financial_review>","merchant":"<shop or service named, or null>","category":"<spending kind named such as food, travel, rent, or null>","type":"expense|income|null","min":<number or null>,"max":<number or null>,"period":{"kind":"month|year|all|other","month":<1-12 or null>,"year":<number or null>},"compare":{"month":<1-12>,"year":<number>} or null,"weekend":<true|false>}
 
@@ -66,7 +76,11 @@ Rules:
     final reply = await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message');
     final json = AiClient.jsonObject(reply);
     if (json == null) throw const AiException('The AI reply could not be read.');
-    return json['kind'] == 'entry' ? _entry(json, message, today) : await _question(json, message, today);
+    return switch (json['kind']) {
+      'entry' => _entry(json, message, today),
+      'other' => const OffTopicIntent(),
+      _ => await _question(json, message, today),
+    };
   }
 
   static String _two(int v) => v.toString().padLeft(2, '0');
@@ -78,16 +92,20 @@ Rules:
       throw const AiException('The AI could not tell what kind of record this is.');
     }
     final amount = (json['amount'] as num?)?.toDouble();
-    final typed = AssistantAmounts.all(message).map((a) => (a.value * 100).round()).toSet();
+    // A date written in the message is read on the phone, and its numbers are not amounts.
+    final written = EntryParser.readDate(message, today: today);
+    if (written == null) throw const AiException('The date in your message is not a real day.');
+    final typed = AssistantAmounts.all(written.rest).map((a) => (a.value * 100).round()).toSet();
     if (amount == null || amount <= 0 || !typed.contains((amount * 100).round())) {
       throw const AiException('The amount could not be read from your message.');
     }
     var title = (json['title'] as String? ?? '').trim();
     if (title.length > 60) title = title.substring(0, 60).trim();
-    DateTime? date = DateTime.tryParse(json['date']?.toString() ?? '');
-    if (date != null && (date.isAfter(today.add(const Duration(days: 1))) ||
+    var date = written.date ?? DateTime.tryParse(json['date']?.toString() ?? '');
+    if (written.date == null && date != null && (date.isAfter(today.add(const Duration(days: 1))) ||
         date.isBefore(DateTime(today.year - 1, today.month, today.day)))) {
-      date = null;
+      // Refused, not moved to today: the record would land on a day the user did not mean.
+      throw const AiException('The date could not be read from your message.');
     }
     String? words(Object? v) => v is String && v.trim().isNotEmpty && v.length <= 40 ? v.trim() : null;
     return AiEntryIntent(
