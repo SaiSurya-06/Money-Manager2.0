@@ -180,6 +180,13 @@ double goalSavingsVelocity(List<MonthlyComparison> completedHistory, List<Monthl
   return recent.fold(0.0, (sum, m) => sum + (m.income - m.expense)) / recent.length;
 }
 
+/// One goal's part of [velocity]: shared between the goals still open, as the goal cards'
+/// timelines share it (A5); the whole of it with one open goal or none.
+double goalShareOfSavings(double velocity, List<SavingsGoal> goals) {
+  final open = goals.where((g) => g.targetAmount - g.currentAmount > 0).length;
+  return open > 1 ? velocity / open : velocity;
+}
+
 /// Account net worth at the end of each of the last 31 days, oldest first (#28):
 /// the sum of account balances on that day, cards and loan accounts included.
 /// Goals and standalone debts are not accounts and are not in it.

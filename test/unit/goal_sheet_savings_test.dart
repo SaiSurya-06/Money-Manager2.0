@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:money_manager/models/savings_goal.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 
 /// AN-04: the goal edit sheet's monthly saving is the one the goal cards project with: the last
@@ -24,5 +25,20 @@ void main() {
   test('in a first month the running month is read, and nothing gives 0', () {
     expect(goalSavingsVelocity(const [], [m('Dec', 60000, 25000)]), 35000);
     expect(goalSavingsVelocity(const [], const []), 0);
+  });
+
+  test('with two goals open, each gets half the saving, as on the goal cards', () {
+    SavingsGoal g(String name, double target, double saved) =>
+        SavingsGoal(name: name, targetAmount: target, currentAmount: saved,
+            color: '4CAF50', icon: 'savings', createdAt: DateTime(2026, 1, 1));
+    final completed = [m('Oct', 100000, 80000), m('Nov', 100000, 80000)];
+    final velocity = goalSavingsVelocity(completed, [...completed, m('Dec', 0, 0)]);
+    expect(velocity, 20000);
+    final bike = g('UAT_Bike', 100000, 40000);
+    final trip = g('UAT_Trip', 50000, 10000);
+    final done = g('UAT_Phone', 30000, 30000);
+    expect(goalShareOfSavings(velocity, [bike, trip, done]), 10000, reason: 'the reached goal takes no share');
+    expect(goalShareOfSavings(velocity, [bike, done]), 20000);
+    expect(goalShareOfSavings(velocity, const []), 20000);
   });
 }

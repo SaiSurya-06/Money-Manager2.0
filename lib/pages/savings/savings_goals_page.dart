@@ -716,9 +716,11 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                     final categoriesState = ref.watch(categoriesProvider);
 
                     // The months the goal cards read, not the running month and the months
-                    // before the first record as savings of zero (AN-04).
-                    final averageSavingsVelocity =
-                        goalSavingsVelocity(analyticsState.completedHistory, analyticsState.monthlyData);
+                    // before the first record as savings of zero (AN-04), and this goal's
+                    // share of them when other goals are open, as on its card.
+                    final averageSavingsVelocity = goalShareOfSavings(
+                        goalSavingsVelocity(analyticsState.completedHistory, analyticsState.monthlyData),
+                        ref.watch(savingsGoalsProvider).goals);
 
                     final optResult = FinancialEngine.optimizeGoalSavings(
                       targetAmount: widget.goal!.targetAmount,
