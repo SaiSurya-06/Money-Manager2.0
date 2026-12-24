@@ -111,10 +111,10 @@ class DatabaseRetriever {
         conditions.add('t.date >= ? AND t.date < ?');
         args.addAll(['$targetYear-01-01', '${targetYear + 1}-01-01']);
       }
-      // The latest entries over all dates: whole entries only, and only the five shown when
-      // no filter is applied after the query.
+      // The latest entries over all dates: whole entries only, none dated after today (it has not
+      // happened yet), and only the five shown when no filter is applied after the query.
       final latest = plan.responseType == 'recent_transactions' && targetMonth == null && targetYear == null;
-      if (latest) conditions.add('t.parent_id IS NULL');
+      if (latest) conditions.add("t.parent_id IS NULL AND substr(t.date, 1, 10) <= date('now', 'localtime')");
 
       if (plan.minAmount != null) {
         conditions.add("t.amount >= ?");

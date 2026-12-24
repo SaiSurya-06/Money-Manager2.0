@@ -226,6 +226,8 @@ void main() {
         'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
       });
       await add('UAT_Book', 50000, 'expense', '2026-11-23');
+      // An entry dated next year, such as a premium logged ahead, has not happened yet.
+      await add('UAT_Insurance', 1200000, 'expense', '${DateTime.now().year + 1}-03-10');
 
       final c = await ask('Recent transactions');
       expect((c.plan.targetMonth, c.plan.targetYear), (null, null));
