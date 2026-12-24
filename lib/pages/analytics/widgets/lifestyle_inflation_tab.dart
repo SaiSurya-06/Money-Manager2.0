@@ -9,6 +9,7 @@ import '../../../core/utils/category_icon_helper.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../models/category.dart';
 import '../../../models/transaction.dart';
 import '../trend_analytics_page.dart';
@@ -28,6 +29,21 @@ double lifestyleSpendIn(Iterable<Transaction> transactions, int? categoryId, Dat
           ? (tx.date.month < now.month || (tx.date.month == now.month && tx.date.day <= now.day))
           : tx.date.month == month && tx.date.day <= now.day)
   ).fold(0.0, (sum, tx) => sum + tx.amount);
+}
+
+/// The baseline months of [months] that count: those whose compared days (the 1st up to [now]'s
+/// day of the month) reach [firstRecord], the ledger's first entry. A month wholly before it is
+/// not a month of no spending; with none left there is nothing to compare with (AN-04).
+/// shortcut: a month the first entry falls inside still counts whole, so it reads low; compare
+/// from that day if part months matter.
+@visibleForTesting
+List<DateTime> lifestyleBaselineMonths(List<DateTime> months, DateTime now, DateTime? firstRecord) {
+  if (firstRecord == null) return const [];
+  final first = DateTime(firstRecord.year, firstRecord.month, firstRecord.day);
+  return months.where((m) {
+    final lastDay = DateUtils.getDaysInMonth(m.year, m.month);
+    return !first.isAfter(DateTime(m.year, m.month, now.day < lastDay ? now.day : lastDay));
+  }).toList();
 }
 
 class LifestyleInflationTab extends ConsumerStatefulWidget {
@@ -75,6 +91,21 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
     final transactions = LedgerRules.categoryTransactions(derivedValues.filteredTransactions);
 
     final now = DateTime.now();
+    // Baseline months before the ledger's first entry are left out, not read as no spending (AN-04).
+    final ledger = ref.watch(transactionsProvider.select((s) => s.transactions));
+    final baselineMonths = lifestyleBaselineMonths(
+        _timeframe == InflationTimeframe.yearly
+            ? [DateTime(now.year - 1, now.month)]
+            : switch (_monthlyBaseline) {
+                MonthlyBaseline.previousMonth => [DateTime(now.year, now.month - 1)],
+                MonthlyBaseline.sameMonthLastYear => [DateTime(now.year - 1, now.month)],
+                MonthlyBaseline.threeMonthAverage => [for (var i = 1; i <= 3; i++) DateTime(now.year, now.month - i)],
+              },
+        now,
+        ledger.isEmpty ? null : ledger.map((tx) => tx.date).reduce((a, b) => a.isBefore(b) ? a : b));
+    // The whole baseline is before the first entry: no rate, risk or creep to show.
+    final hasHistory = baselineMonths.isNotEmpty;
+    String rateText(double rate) => hasHistory ? '${rate >= 0 ? "+" : ""}${rate.toStringAsFixed(1)}%' : '—';
 
     // 1. Calculate Baseline and Current Spends based on Timeframe and Baseline selection
     double totalCurrentSpend = 0.0;
@@ -95,19 +126,9 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
 
       if (_timeframe == InflationTimeframe.monthly) {
         currentSpend = spendIn(now.year, now.month, wholeYear: false);
-
-        if (_monthlyBaseline == MonthlyBaseline.previousMonth) {
-          final prevMonthDate = DateTime(now.year, now.month - 1, 1);
-          baselineSpend = spendIn(prevMonthDate.year, prevMonthDate.month, wholeYear: false);
-        } else if (_monthlyBaseline == MonthlyBaseline.sameMonthLastYear) {
-          baselineSpend = spendIn(now.year - 1, now.month, wholeYear: false);
-        } else if (_monthlyBaseline == MonthlyBaseline.threeMonthAverage) {
-          double sum3m = 0.0;
-          for (int i = 1; i <= 3; i++) {
-            final pastDate = DateTime(now.year, now.month - i, 1);
-            sum3m += spendIn(pastDate.year, pastDate.month, wholeYear: false);
-          }
-          baselineSpend = sum3m / 3.0;
+        // The average of the baseline months that have records (AN-04).
+        for (final m in baselineMonths) {
+          baselineSpend += spendIn(m.year, m.month, wholeYear: false) / baselineMonths.length;
         }
       } else {
         // Yearly view: year to date against the same dates of the previous year.
@@ -148,12 +169,16 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
       overallInflationRate = 100.0;
     }
 
-    final topInflatedCategory = itemBreakdown.isNotEmpty ? itemBreakdown.first : null;
+    final topInflatedCategory = hasHistory && itemBreakdown.isNotEmpty ? itemBreakdown.first : null;
 
     // Risk Rating
     String riskRating = 'Low';
     Color riskColor = Colors.green;
-    if (overallInflationRate > 25.0) {
+    final rateColor = !hasHistory ? Colors.grey : (overallInflationRate > 0 ? AppColors.expense : Colors.green);
+    if (!hasHistory) {
+      riskRating = 'Unknown';
+      riskColor = Colors.grey;
+    } else if (overallInflationRate > 25.0) {
       riskRating = 'Severe';
       riskColor = AppColors.expense;
     } else if (overallInflationRate > 15.0) {
@@ -206,7 +231,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      overallInflationRate > 0 ? Icons.local_fire_department : Icons.verified_user,
+                      !hasHistory ? Icons.history : overallInflationRate > 0 ? Icons.local_fire_department : Icons.verified_user,
                       size: 14,
                       color: riskColor,
                     ),
@@ -353,24 +378,24 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                       Row(
                         children: [
                           Icon(
-                            overallInflationRate > 0 ? Icons.trending_up : Icons.trending_down,
-                            color: overallInflationRate > 0 ? AppColors.expense : Colors.green,
+                            !hasHistory ? Icons.history : overallInflationRate > 0 ? Icons.trending_up : Icons.trending_down,
+                            color: rateColor,
                             size: 18,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '${overallInflationRate >= 0 ? "+" : ""}${overallInflationRate.toStringAsFixed(1)}%',
+                            rateText(overallInflationRate),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              color: overallInflationRate > 0 ? AppColors.expense : Colors.green,
+                              color: rateColor,
                               ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        overallInflationRate > 0 ? 'Creep detected' : 'Spending lower so far',
+                        !hasHistory ? 'Not enough history' : overallInflationRate > 0 ? 'Creep detected' : 'Spending lower so far',
                         style: const TextStyle(fontSize: 10, color: Colors.grey),
                       ),
                     ],
@@ -392,13 +417,13 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${totalDollarChange >= 0 ? "+" : ""}${CurrencyFormatter.format(totalDollarChange, currency)}',
+                        !hasHistory ? '—' : '${totalDollarChange >= 0 ? "+" : ""}${CurrencyFormatter.format(totalDollarChange, currency)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: totalDollarChange > 0 ? AppColors.expense : Colors.green,
+                          color: !hasHistory ? Colors.grey : totalDollarChange > 0 ? AppColors.expense : Colors.green,
                           ),
                       ),
                       const SizedBox(height: 4),
@@ -694,8 +719,8 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
               itemBuilder: (context, index) {
                 final item = filteredBreakdown[index];
                 final catColor = _parseCategoryColor(item.category.color);
-                final isInflated = item.dollarChange > 0;
-                final isDeflated = item.dollarChange < 0;
+                final isInflated = hasHistory && item.dollarChange > 0;
+                final isDeflated = hasHistory && item.dollarChange < 0;
 
                 return GlassmorphismCard(
                   padding: const EdgeInsets.all(14),
@@ -731,7 +756,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '${item.inflationRate >= 0 ? "+" : ""}${item.inflationRate.toStringAsFixed(1)}%',
+                                    rateText(item.inflationRate),
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
@@ -765,7 +790,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(4),
                                     child: LinearProgressIndicator(
-                                      value: (item.baselineSpend > 0 ? (item.currentSpend / (item.baselineSpend * 1.5)) : 1.0).clamp(0.0, 1.0),
+                                      value: (!hasHistory ? 0.0 : item.baselineSpend > 0 ? (item.currentSpend / (item.baselineSpend * 1.5)) : 1.0).clamp(0.0, 1.0),
                                       backgroundColor: isDark ? Colors.white10 : Colors.black12,
                                       valueColor: AlwaysStoppedAnimation<Color>(
                                         isInflated ? AppColors.expense : (isDark ? AppColors.income : AppColors.incomeLight),
@@ -776,7 +801,7 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  '${isInflated ? "+" : ""}${CurrencyFormatter.format(item.dollarChange, currency)}',
+                                  !hasHistory ? '—' : '${isInflated ? "+" : ""}${CurrencyFormatter.format(item.dollarChange, currency)}',
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -813,7 +838,9 @@ class _LifestyleInflationTabState extends ConsumerState<LifestyleInflationTab> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  _generateAIRecommendation(overallInflationRate, topInflatedCategory, currency),
+                  hasHistory
+                      ? _generateAIRecommendation(overallInflationRate, topInflatedCategory, currency)
+                      : 'Not enough history yet: your records start after this baseline period, so there is nothing to compare your spending with.',
                   style: TextStyle(fontSize: 12, height: 1.4, color: isDark ? Colors.white70 : Colors.black87),
                 ),
               ],
