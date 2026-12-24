@@ -54,8 +54,10 @@ class AiClient {
     'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5', 'claude-fable-5', 'claude-mythos-5',
     'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5',
   ];
+  // Every model with a permitted fallback in Claude's refusal docs; Haiku 5.5 has none.
   static const _fallbackModels = {
-    'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2',
+    'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5',
+    'claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2',
   };
   bool get _claudeEffort => _effortModels.any(connection.model.startsWith);
   bool get _claudeFallbacks => _fallbackModels.contains(connection.model);

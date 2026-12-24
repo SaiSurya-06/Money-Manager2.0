@@ -82,6 +82,34 @@ void main() {
     });
   });
 
+  test('Claude Sonnet 5.6, Opus 5.6 and Fable 5 ask for another model\'s answer when they decline; Haiku 5.5 has none',
+      () async {
+    for (final (model, fallback) in [
+      ('claude-sonnet-5-6', true),
+      ('claude-opus-5-6', true),
+      ('claude-fable-5', true),
+      ('claude-haiku-5-5', false),
+    ]) {
+      final seen = <http.Request>[];
+      final client = AiClient(conn(AiProvider.claude, model), httpClient: MockClient((r) async {
+        seen.add(r);
+        return http.Response(
+            jsonEncode({
+              'stop_reason': 'end_turn',
+              'content': [
+                {'type': 'text', 'text': 'OK'}
+              ]
+            }),
+            200);
+      }));
+      expect(await client.complete(system: 'S', user: 'U'), 'OK');
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body['fallbacks'], fallback ? 'default' : isNull, reason: model);
+      expect(seen.single.headers['anthropic-beta'], fallback ? 'server-side-fallback-2026-07-01' : isNull, reason: model);
+      expect(body['output_config'], {'effort': 'low'}, reason: model);
+    }
+  });
+
   group('the model Connect picks', () {
     test('a dated snapshot is the same version as its alias, so the alias comes first', () {
       expect(AiClient.rankModels(AiProvider.openAi, ['gpt-5-mini-2025-08-07', 'gpt-5.4-mini-2026-03-17', 'gpt-5.4-mini', 'gpt-5.1-mini', 'gpt-5-mini']),
