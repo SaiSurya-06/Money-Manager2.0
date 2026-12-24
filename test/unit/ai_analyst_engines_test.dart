@@ -49,6 +49,19 @@ void main() {
       expect(flagged.single.averageAmount, closeTo(490, 1e-9));
       expect(AiAnalyst.detectAnomalies(fiveSaturdays(800), {3: 'Food'}, 'INR'), isEmpty);
     });
+
+    test('R3 a steady 20 tea is no spike at 30, and is one at 60', () {
+      List<Transaction> fiveTeas(double last) => [
+            for (final (k, amount) in [(4, 20.0), (3, 20.0), (2, 20.0), (1, 20.0), (0, last)])
+              Transaction(
+                  id: ++id, accountId: 1, categoryId: 3, title: 'UAT_Tea', amount: amount, type: 'expense',
+                  date: DateTime(now.year, now.month, now.day - 7 * k), isPrivate: false, createdAt: now),
+          ];
+      expect(AiAnalyst.detectAnomalies(fiveTeas(30), {3: 'Food'}, 'INR'), isEmpty);
+      final flagged = AiAnalyst.detectAnomalies(fiveTeas(60), {3: 'Food'}, 'INR');
+      expect(flagged.map((a) => a.amount), [60]);
+      expect(flagged.single.zScore, closeTo(4, 1e-9), reason: '40 over a usual 20, spread floored at 10');
+    });
   });
 
   group('A10 a trend that does not fit is not projected', () {

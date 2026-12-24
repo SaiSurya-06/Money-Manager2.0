@@ -204,9 +204,9 @@ class AiAnalyst {
       if (others.length < 3) continue;
       final mean = others.reduce((a, b) => a + b) / others.length;
       final sd = math.sqrt(others.map((a) => math.pow(a - mean, 2)).reduce((a, b) => a + b) / (others.length - 1));
-      // A spread under a tenth of the usual amount is noise in any currency (#97), so it is
-      // floored there; a clean baseline needs z above 3 to call an entry a spike.
-      final stdDev = math.max(sd, mean * 0.1);
+      // A spread under half the usual amount is noise in any currency (#97), so it is floored
+      // there: with z above 3, a steady habit is a spike only past 2.5 times its usual amount.
+      final stdDev = math.max(sd, mean * 0.5);
 
       if (mean > 0) {
         final zScore = (tx.amount - mean) / stdDev;
