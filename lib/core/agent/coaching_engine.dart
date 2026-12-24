@@ -122,6 +122,7 @@ class CoachingEngine implements FinancialEngine {
     final data = context.rawData;
     final metrics = context.metrics;
     final period = data.period;
+    final inPeriod = data.inPeriod;
     final income = (metrics['totalIncome'] as num? ?? 0).toDouble();
     final expense = (metrics['totalExpense'] as num? ?? 0).toDouble();
     final count = metrics['expenseCount'] as int? ?? 0;
@@ -240,7 +241,7 @@ class CoachingEngine implements FinancialEngine {
     if (context.scenario.isScenarioQuery) return say(context.scenario.scenarioSummary);
 
     // The latest entries of all dates name no period.
-    final allDates = data.activeMonth == null && data.activeYear == null;
+    final allDates = data.activeMonth == null && data.activeYear == null && data.span == null;
     if (data.transactions.isEmpty) {
       final what = plan.merchant ?? plan.category;
       final when = allDates ? 'yet' : 'for $period';
@@ -259,20 +260,20 @@ class CoachingEngine implements FinancialEngine {
             .take(5)
             .map((t) => '• ${money(t['amount'] as num? ?? 0)} on ${t['category'] ?? 'Other'} (${t['title'] ?? 'Purchase'}) - ${t['date']}')
             .join('\n');
-        return say('Your latest transactions${allDates ? '' : ' in $period'}:\n\n$lines');
+        return say('Your latest transactions${allDates ? '' : ' $inPeriod'}:\n\n$lines');
 
       case 'merchant_search':
         return say(
-          'You spent **${money(expense)}** at **${plan.merchant}** in $period, across **$count** ${count == 1 ? 'transaction' : 'transactions'}.',
+          'You spent **${money(expense)}** at **${plan.merchant}** $inPeriod, across **$count** ${count == 1 ? 'transaction' : 'transactions'}.',
         );
 
       case 'category_spending':
-        return say('You spent **${money(expense)}** on **${plan.category}** in $period.');
+        return say('You spent **${money(expense)}** on **${plan.category}** $inPeriod.');
 
       case 'income_summary':
         return say(
-          'You recorded **${money(income)}** of income in $period. Spending in $period was **${money(expense)}**, so income minus spending is **${money(income - expense)}**.',
-          warnings: income < expense ? ['Spending was higher than income in $period.'] : const [],
+          'You recorded **${money(income)}** of income $inPeriod. Spending $inPeriod was **${money(expense)}**, so income minus spending is **${money(income - expense)}**.',
+          warnings: income < expense ? ['Spending was higher than income $inPeriod.'] : const [],
         );
 
       case 'savings_rate':
@@ -282,8 +283,8 @@ class CoachingEngine implements FinancialEngine {
         }
         return say(
           income < expense
-              ? 'You spent more than you earned in $period, so nothing was saved: **${money(income)}** came in and **${money(expense)}** went out.'
-              : 'You saved **${rate.toStringAsFixed(1)}%** of your income in $period: **${money(income)}** came in, **${money(expense)}** was spent, and **${money(income - expense)}** was left.',
+              ? 'You spent more than you earned $inPeriod, so nothing was saved: **${money(income)}** came in and **${money(expense)}** went out.'
+              : 'You saved **${rate.toStringAsFixed(1)}%** of your income $inPeriod: **${money(income)}** came in, **${money(expense)}** was spent, and **${money(income - expense)}** was left.',
           followUps: ['How are my savings goals?', 'Compare with last month'],
         );
 
@@ -291,7 +292,7 @@ class CoachingEngine implements FinancialEngine {
         final largest = metrics['largestTransaction'] as Map<String, dynamic>?;
         return say(largest == null
             ? 'No spending is recorded for $period.'
-            : 'Your largest expense in $period was **${largest['title']}** at **${money(largest['amount'] as num)}**.');
+            : 'Your largest expense $inPeriod was **${largest['title']}** at **${money(largest['amount'] as num)}**.');
     }
 
     // Financial review, and any question with filters but no special answer.

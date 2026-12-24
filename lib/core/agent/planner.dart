@@ -108,7 +108,32 @@ class RulePlanner implements Planner {
     final clean = query.toLowerCase();
     return _monthMatches(clean).isNotEmpty ||
         RegExp(r'\b(this|last) month\b').hasMatch(clean) ||
-        _yearWord.hasMatch(clean);
+        _yearWord.hasMatch(clean) ||
+        _dayWord.hasMatch(clean);
+  }
+
+  /// A day or week read as the period: "today", "yesterday" or "last night", and "this week",
+  /// "past week" or "last 7 days" (the last 7 days, today included). One end of a range
+  /// ("since yesterday", "till today") is not read.
+  static final _dayWord = RegExp(r'(?<!\b(?:since|till|until|upto|to|from|before|after)\s+)'
+      r'\b(?:(today)|(yesterday|last night)|(?:this|past) week|(?:last|past) 7 days)\b');
+
+  static String _dayFilter(RegExpMatch m) => m[1] != null ? 'today' : m[2] != null ? 'yesterday' : 'week';
+
+  /// Whether [timeFilter] is a day or week, which is then the period (see [days]), rather than a
+  /// filter within the period ("weekend").
+  static bool readsDays(String? timeFilter) => days(timeFilter, DateTime(2000)) != null;
+
+  /// The days a day or week [timeFilter] covers, counted back from [today]: the first day and the
+  /// day after the last. Null for any other filter.
+  static ({DateTime from, DateTime until})? days(String? timeFilter, DateTime today) {
+    DateTime back(int n) => DateTime(today.year, today.month, today.day - n);
+    return switch (timeFilter) {
+      'today' => (from: back(0), until: back(-1)),
+      'yesterday' => (from: back(1), until: back(0)),
+      'week' => (from: back(6), until: back(-1)),
+      _ => null,
+    };
   }
 
   /// Whether the question names a month ("November"), as opposed to "last month".
@@ -139,7 +164,10 @@ class RulePlanner implements Planner {
     final clean = question.toLowerCase();
     // A what-if question is answered by the simulation, not the overview.
     if (plan.responseType != 'financial_review' || _has(clean, 'what if|simulate|suppose')) return false;
-    final missedSpan = _spanWord.hasMatch(clean) && (plan.timeFilter == null || plan.timeFilter == 'weekend');
+    // The day or week the plan holds is read; any other day, week or date is not.
+    final day = _dayWord.firstMatch(clean);
+    final missedSpan = _spanWord.hasMatch(
+        day != null && _dayFilter(day) == plan.timeFilter ? clean.replaceRange(day.start, day.end, ' ') : clean);
     final missedYear = _yearWord
             .allMatches(clean)
             .any((m) => m[2] == null ? plan.targetMonth != null : int.parse(m[2]!) != plan.targetYear) ||
@@ -255,7 +283,7 @@ class RulePlanner implements Planner {
       const notNames = {
         'the', 'my', 'this', 'last', 'all', 'each', 'every', 'average', 'month',
         'account', 'accounts', 'weekends', 'weekend', 'upi', 'cash', 'card',
-        'salary', 'income', 'what', 'which',
+        'salary', 'income', 'what', 'which', 'today', 'yesterday',
       };
       for (final m in RegExp(r"\b(?:at|from|on)\s+([a-z][a-z0-9'&]*)").allMatches(clean)) {
         final word = m.group(1)!;
@@ -349,13 +377,14 @@ class RulePlanner implements Planner {
       responseType = 'category_spending';
     }
 
-    // With no month named, a year named on its own is the period.
-    final year = named.isEmpty && !_has(clean, 'this month|last month') && intent != 'forecast' &&
-            !monthAnswers.contains(responseType)
-        ? _yearWord.firstMatch(clean)
-        : null;
-    // The latest entries are the latest of all, so a month just begun still shows the last ones.
-    final allDates = responseType == 'recent_transactions' && !namesPeriod(query);
+    // With no month named, a year named on its own is the period, and so is a day or week.
+    final ownPeriod = named.isEmpty && !_has(clean, 'this month|last month') && intent != 'forecast' &&
+        !monthAnswers.contains(responseType);
+    final year = ownPeriod ? _yearWord.firstMatch(clean) : null;
+    final day = ownPeriod && year == null ? _dayWord.firstMatch(clean) : null;
+    // A day or week is read by its dates. The latest entries are the latest of all, so a month just
+    // begun still shows the last ones.
+    final allDates = day != null || (responseType == 'recent_transactions' && !namesPeriod(query));
 
     return ExecutionPlan(
       intent: intent,
@@ -376,7 +405,11 @@ class RulePlanner implements Planner {
       comparisonYear: comparisonYear,
       paymentMethod: paymentMethod,
       // Records have dates but no reliable time of day, so there is no night filter.
-      timeFilter: _has(clean, 'weekend|weekends') ? 'weekend' : null,
+      timeFilter: day != null
+          ? _dayFilter(day)
+          : _has(clean, 'weekend|weekends')
+              ? 'weekend'
+              : null,
       targetType: targetType,
       requiredTools: responseType == 'account_balance'
           ? ['account']

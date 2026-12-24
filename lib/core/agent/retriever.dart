@@ -7,6 +7,7 @@ import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
 import 'execution_plan.dart';
+import 'planner.dart';
 import '../utils/date_helpers.dart';
 
 class RetrievedData {
@@ -27,6 +28,9 @@ class RetrievedData {
   final List<Map<String, dynamic>> debts;
   final int? activeMonth;
   final int? activeYear;
+  /// The day or week read when the plan asks for one (its time filter and RulePlanner.days),
+  /// which is then the period.
+  final ({String filter, DateTime from, DateTime until})? span;
 
   RetrievedData({
     required this.transactions,
@@ -40,6 +44,7 @@ class RetrievedData {
     this.debts = const [],
     this.activeMonth,
     this.activeYear,
+    this.span,
   });
 
   static const _monthNames = [
@@ -52,7 +57,23 @@ class RetrievedData {
       : '${_monthNames[month - 1]} $year';
 
   /// The period these rows were read for. Every answer names it.
-  String get period => periodName(activeMonth, activeYear);
+  String get period {
+    final s = span;
+    if (s == null) return periodName(activeMonth, activeYear);
+    String day(DateTime d) => '${d.day} ${periodName(d.month, d.year)}';
+    final last = DateTime(s.until.year, s.until.month, s.until.day - 1);
+    final days = s.from == last
+        ? day(last)
+        : s.from.year != last.year
+            ? '${day(s.from)} – ${day(last)}'
+            : s.from.month != last.month
+                ? '${s.from.day} ${_monthNames[s.from.month - 1]} – ${day(last)}'
+                : '${s.from.day}–${day(last)}';
+    return s.filter == 'week' ? 'the last 7 days ($days)' : '${s.filter} ($days)';
+  }
+
+  /// The period as it follows "spent": "in December 2026", "today (24 December 2026)".
+  String get inPeriod => const {'today', 'yesterday'}.contains(span?.filter) ? period : 'in $period';
 
   factory RetrievedData.empty() {
     return RetrievedData(
@@ -81,6 +102,8 @@ class DatabaseRetriever {
     // An empty month stays empty. It is never replaced by another month.
     final targetMonth = plan.targetMonth;
     final targetYear = plan.targetYear;
+    // A day or week is read by its dates when no month or year is asked.
+    final days = targetMonth == null && targetYear == null ? RulePlanner.days(plan.timeFilter, DateTime.now()) : null;
 
     final req = plan.requiredTools;
 
@@ -110,6 +133,9 @@ class DatabaseRetriever {
       } else if (targetYear != null) {
         conditions.add('t.date >= ? AND t.date < ?');
         args.addAll(['$targetYear-01-01', '${targetYear + 1}-01-01']);
+      } else if (days != null) {
+        conditions.add('t.date >= ? AND t.date < ?');
+        args.addAll([for (final d in [days.from, days.until]) d.toIso8601String().substring(0, 10)]);
       }
       // The latest entries over all dates: whole entries only, none dated after today (it has not
       // happened yet), and only the five shown when no filter is applied after the query.
@@ -256,6 +282,7 @@ class DatabaseRetriever {
       debts: debts,
       activeMonth: targetMonth,
       activeYear: targetYear,
+      span: days == null ? null : (filter: plan.timeFilter!, from: days.from, until: days.until),
     );
   }
 

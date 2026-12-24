@@ -189,6 +189,32 @@ void main() {
       expect((await ask('How much did I spend this month?')).rawData.budgets, hasLength(1));
     });
 
+    test('MISS-01 today, yesterday and this week are answered for those days, not the whole month', () async {
+      // The retriever reads the days from the real clock, so the entries are dated back from today.
+      final now = DateTime.now();
+      DateTime back(int n) => DateTime(now.year, now.month, now.day - n);
+      String date(int n) => back(n).toIso8601String().substring(0, 10);
+      String name(int n) => '${back(n).day} ${RetrievedData.periodName(back(n).month, back(n).year)}';
+      await add('UAT_Tea', 4200, 'expense', date(0));
+      await add('UAT_Lunch', 15050, 'expense', date(1));
+      await add('UAT_Shoes', 250000, 'expense', date(6));
+      await add('UAT_Rent', 1800000, 'expense', date(7));
+
+      final today = await ask('How much did I spend today?');
+      expect((today.plan.timeFilter, today.plan.targetMonth, today.plan.targetYear), ('today', null, null));
+      expect(today.coaching.summary, 'For today (${name(0)}), the matching transactions add up to **₹42.00** spent.');
+      expect((await ask('What did I spend yesterday?')).coaching.summary,
+          'For yesterday (${name(1)}), the matching transactions add up to **₹150.50** spent.');
+      // 42.00 + 150.50 + 2,500.00; the rent 7 days back is before the week.
+      final week = await ask('How much did I spend this week?');
+      expect(week.rawData.period, startsWith('the last 7 days ('));
+      expect(week.coaching.summary, endsWith('the matching transactions add up to **₹2,692.50** spent.'));
+      expect((await ask('biggest expense this week')).coaching.summary,
+          'Your largest expense ${week.rawData.inPeriod} was **UAT_Shoes** at **₹2,500.00**.');
+      expect((await ask('Recent transactions today')).coaching.summary,
+          'Your latest transactions today (${name(0)}):\n\n• ₹42.00 on Other (UAT_Tea) - ${date(0)}');
+    });
+
     test('OFF-14 bills give the monthly total and the next day, and leave out a rule on an archived account', () async {
       final archived = await account('UAT_Old', 'Bank', 0, archived: true);
       Future<void> rule(String title, int minor, String date, String recurrence, {int? on}) => db.insert('transaction_log', {
@@ -739,6 +765,53 @@ void main() {
         expect((why.responseType, (why.targetMonth, why.targetYear, why.comparisonMonth, why.comparisonYear)),
             ('comparison', (12, 2026, 11, 2026)), reason: first);
       }
+    });
+
+    test('MISS-01 a day or week named on its own is the period, and a follow-up naming another period leaves it', () async {
+      for (final (q, filter) in [
+        ('How much did I spend today?', 'today'),
+        ('What did I spend yesterday?', 'yesterday'),
+        ('How much did I spend this week?', 'week'),
+        ('spending in the last 7 days', 'week'),
+      ]) {
+        final p = await plan(q);
+        expect((p.timeFilter, p.targetMonth, p.targetYear), (filter, null, null), reason: q);
+        expect(RulePlanner.unmatched(q, p), isFalse, reason: q);
+      }
+      // One end of a range, a day with a month, a calendar week, a month answer and the weekend filter are not.
+      for (final q in [
+        'How much did I spend since yesterday?', 'How much did I spend this month till today?', 'How much did I spend last week?',
+        'Budget status today', 'How much did I spend this weekend?',
+      ]) {
+        expect(RulePlanner.readsDays((await plan(q)).timeFilter), isFalse, reason: q);
+      }
+      // Only one of the days asked is answered.
+      const three = 'How much did I spend today / this week / yesterday?';
+      expect(RulePlanner.unmatched(three, await plan(three)), isTrue);
+
+      // The first day and the day after the last, across a month and a year end.
+      final week = RulePlanner.days('week', DateTime(2026, 12, 3))!;
+      expect((week.from, week.until), (DateTime(2026, 11, 27), DateTime(2026, 12, 4)));
+      expect(RulePlanner.days('yesterday', DateTime(2027, 1, 1))!.from, DateTime(2026, 12, 31));
+      RetrievedData read(String filter, DateTime from, DateTime until) => RetrievedData(
+          transactions: [], budgets: [], goals: [], balances: [], netWorth: 0,
+          span: (filter: filter, from: from, until: until));
+      expect(read('week', DateTime(2026, 11, 27), DateTime(2026, 12, 4)).period,
+          'the last 7 days (27 November – 3 December 2026)');
+      expect(read('week', DateTime(2026, 12, 29), DateTime(2027, 1, 5)).inPeriod,
+          'in the last 7 days (29 December 2026 – 4 January 2027)');
+      expect(read('yesterday', DateTime(2026, 12, 23), DateTime(2026, 12, 24)).inPeriod, 'yesterday (23 December 2026)');
+
+      final memory = ConversationMemory();
+      Future<ExecutionPlan> say(String q) async =>
+          memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+      await say('How much did I spend today?');
+      final food = await say('and food?');
+      expect((food.category, food.timeFilter, food.targetMonth, food.targetYear), ('Food', 'today', null, null));
+      final before = await say('What about last month?');
+      expect((before.timeFilter, before.targetMonth, before.targetYear), (null, 11, 2026));
+      final day = await say('and yesterday?');
+      expect((day.timeFilter, day.targetMonth, day.targetYear), ('yesterday', null, null));
     });
 
     test('OFF-14 the next day a recurring payment is recorded follows the posting rules', () {

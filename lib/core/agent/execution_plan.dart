@@ -174,6 +174,7 @@ class ConversationMemory {
     // After the latest entries of all dates, a follow-up of another kind ("and food?") takes its own month.
     final leavesLatest = last.responseType == 'recent_transactions' &&
         last.targetYear == null &&
+        !RulePlanner.readsDays(last.timeFilter) &&
         responseType != 'recent_transactions';
     // A follow-up year ("and in 2025?") does not replace the month of an answer about one month,
     // and such an answer after a year answer ("and budget status?") takes its own month.
@@ -205,7 +206,8 @@ class ConversationMemory {
       comparisonMonth: before?.month ?? newPlan.comparisonMonth,
       comparisonYear: before?.year ?? newPlan.comparisonYear,
       paymentMethod: newPlan.paymentMethod ?? last.paymentMethod,
-      timeFilter: newPlan.timeFilter ?? last.timeFilter,
+      // A day or week is the period itself, so it goes when the follow-up takes another period.
+      timeFilter: newPlan.timeFilter ?? (keepPeriod || !RulePlanner.readsDays(last.timeFilter) ? last.timeFilter : null),
       targetType: newPlan.targetType ?? last.targetType,
       requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : last.requiredTools,
       requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : last.requiredStrategies,
