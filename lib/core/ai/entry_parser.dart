@@ -207,14 +207,20 @@ class EntryParser {
     if (dated.date == null && _vaguePeriod.hasMatch(text)) return null; // which day is not known
     text = dated.rest;
     final lower = text.toLowerCase();
+    final named = _namedAccounts(lower, accounts);
 
-    final found = amounts(text);
+    // Account names are blanked first (same length), so the digits in "HDFC 1234" are not an amount.
+    var scan = text;
+    for (final a in named) {
+      scan = scan.replaceAllMapped(RegExp('(?<![a-z0-9])${RegExp.escape(a.name)}(?![a-z0-9])', caseSensitive: false),
+          (m) => ' ' * m[0]!.length);
+    }
+    final found = amounts(scan);
     if (found == null || found.length != 1) return null; // none, unclear, or more than one: not sure which
     final amount = found.single;
     if (amount.value <= 0) return null;
 
     final words = RegExp(r"[a-z]+").allMatches(lower).map((m) => m.group(0)!).toSet();
-    final named = _namedAccounts(lower, accounts);
 
     String? type;
     final toMe = _toMe.hasMatch(lower);

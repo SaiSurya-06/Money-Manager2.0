@@ -591,6 +591,15 @@ void main() {
       expect(read('uber 230'), isNull, reason: 'no money word: the quick-add box asks spent or received');
       expect(read('spent uber 230'), 'expense 230.0 Uber');
     });
+
+    test('digits in an account name are not the amount', () {
+      final digits = [account(1, 'HDFC 1234'), account(2, 'SBI 2')];
+      final rent = EntryParser.parse('paid 15000 rent from HDFC 1234', digits, today: today)!;
+      expect((rent.amount, rent.title, rent.accountId), (15000.0, 'Rent', 1));
+      final moved = EntryParser.parse('moved 2000 from HDFC 1234 to SBI 2', digits, today: today)!;
+      expect((moved.type, moved.amount, moved.accountId, moved.toAccountId), ('transfer', 2000.0, 1, 2));
+      expect(EntryParser.parse('paid rent from HDFC 1234', digits, today: today), isNull, reason: 'no amount was typed');
+    });
   });
 
   group('category from the user\'s own history', () {
