@@ -303,6 +303,32 @@ void main() {
       expect(AssistantAmounts.price('can I afford an iPhone 15 for 80,000'), 80000.0);
     });
 
+    const words = {
+      '5 thousand': 5000.0,
+      '5 thousands': 5000.0,
+      '2 hazar': 2000.0,
+      '1 crore': 10000000.0,
+      'Rs. 500/-': 500.0,
+      '100rs': 100.0,
+    };
+    words.forEach((typed, value) {
+      test('QA-01 "$typed"', () => expect(AssistantAmounts.price('Can I buy a $typed laptop?'), value));
+    });
+
+    test('QA-01 "cr", "L" and an amount past the 12 whole digits give no price', () {
+      for (final typed in ['1.2 cr', '2.5L', '5000 Cr', '100000 crore', '10000000000 crore']) {
+        expect(AssistantAmounts.price('Can I buy a $typed laptop?'), isNull, reason: typed);
+      }
+      // The other amount in the question is still read.
+      expect(AssistantAmounts.price('Can I buy a 2.5L car or a 90,000 bike?'), 90000.0);
+      expect(AssistantAmounts.first('What if I save 5 thousand more each month?'), 5000.0);
+    });
+
+    test('QA-01 a number word sets the bound', () async {
+      expect((await plan('spent above 5 thousand last month')).minAmount, 5000.0);
+      expect((await plan('spent above 1.2 cr last month')).minAmount, isNull);
+    });
+
     test('filters use the typed amount', () async {
       expect((await plan('spending above 1,50,000.50')).minAmount, 150000.50);
       expect((await plan('payments under ₹2,500')).maxAmount, 2500.0);

@@ -5,26 +5,40 @@ abstract class Planner {
   Future<ExecutionPlan> plan(String query, ConversationMemory memory);
 }
 
-/// Amounts as people type them: 50000, 50,000, 1,50,000.50, 2.5k, Rs. 2 lakh.
+/// Amounts as people type them: 50000, 50,000, 1,50,000.50, 2.5k, Rs. 2 lakh, 5 thousand, 1 crore, 500/-.
 class AssistantAmounts {
   AssistantAmounts._();
 
   static final _amount = RegExp(
-      r'(₹|\brs\b\.?|\binr\b|\brupees\b)?\s*(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d{1,2})?(?:\s*(k|lakhs?|lacs?)\b)?',
+      r'(₹|\brs\b\.?|\binr\b|\brupees\b)?\s*(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d{1,2})?(?:\s*(k|thousands?|hazaa?r|lakhs?|lacs?|crores?)\b)?(?:\s*/-)?',
       caseSensitive: false);
 
   static double? _value(RegExpMatch m) {
     final minor = InputRules.minorUnits(
         '${m.group(2)!.replaceAll(',', '')}${m.group(3) ?? ''}');
     if (minor == null) return null;
-    final unit = (m.group(4) ?? '').toLowerCase();
-    final times = unit.isEmpty ? 1 : (unit == 'k' ? 1000 : 100000);
+    final times = switch ((m.group(4) ?? '').toLowerCase()) {
+      '' => 1,
+      'k' || 'thousand' || 'thousands' || 'hazar' || 'hazaar' => 1000,
+      'crore' || 'crores' => 10000000,
+      _ => 100000, // lakh, lac
+    };
+    // At most the 12 whole digits a form accepts, after the unit too.
+    if (minor > 99999999999999 ~/ times) return null;
     return minor * times / 100;
   }
 
+  /// A number before "cr" (also a bank's credit mark) or "l" (lakh or litres) is not clear enough to
+  /// be a price or a bound. [all] keeps it, so EntryParser can still tell an unclear record.
+  static final _unclearUnit = RegExp(r'^\s*(?:cr|l)\b', caseSensitive: false);
+
+  static bool _unclear(String text, RegExpMatch m) => _unclearUnit.hasMatch(text.substring(m.end));
+
   static double? first(String text) {
-    final m = _amount.firstMatch(text);
-    return m == null ? null : _value(m);
+    for (final m in _amount.allMatches(text)) {
+      if (!_unclear(text, m)) return _value(m);
+    }
+    return null;
   }
 
   /// A bare four-digit number after a month name or a word such as "in" or
@@ -37,6 +51,7 @@ class AssistantAmounts {
       m.group(1) == null &&
       m.group(3) == null &&
       m.group(4) == null &&
+      !m.group(0)!.endsWith('/-') &&
       RegExp(r'^(19|20)\d{2}$').hasMatch(m.group(2)!) &&
       _yearCue.hasMatch(text.substring(0, m.start));
 
@@ -53,7 +68,7 @@ class AssistantAmounts {
     double? largest;
     for (final m in _amount.allMatches(text)) {
       final v = _value(m);
-      if (v == null || _isYear(text, m)) continue;
+      if (v == null || _isYear(text, m) || _unclear(text, m)) continue;
       if (m.group(1) != null) return v;
       if (largest == null || v > largest) largest = v;
     }
@@ -98,7 +113,7 @@ class RulePlanner implements Planner {
   /// A year named on its own: "this year", "last year", "in 2025". A number marked as money
   /// ("for 2000 rupees", "in 2000 rs", "2000/-", "2000.50") is an amount, as in AssistantAmounts.
   static final _yearWord = RegExp(
-      r'\b(this|last) year\b|\b(?:in|for|during)\s+(20\d{2})\b(?!\.\d|\s*(?:/-|(?:rupees?|rs|inr|k|lakhs?|lacs?)\b))');
+      r'\b(this|last) year\b|\b(?:in|for|during)\s+(20\d{2})\b(?!\.\d|\s*(?:/-|(?:rupees?|rs|inr|k|thousands?|hazaa?r|lakhs?|lacs?|crores?)\b))');
 
   /// Answers about one month, or about no period, which a named year or day does not change.
   static const monthAnswers = {'budget_status', 'goal_progress', 'comparison', 'affordability', 'income_needed'};
