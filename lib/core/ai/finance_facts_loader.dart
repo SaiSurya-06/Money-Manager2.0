@@ -32,8 +32,10 @@ class FinanceFactsLoader {
     final now = today ?? DateTime.now();
     final from = FinanceFacts.monthKey(DateTime(now.year, now.month - _monthsBack));
     final rupees = FinanceFacts.rupees;
-    // A record dated after today has not happened yet: no total, month or recent record holds it.
+    // This month counts whole, as the Dashboard and budgets do; a later month is not sent, and the
+    // projection and recent records stop at today.
     final tomorrow = _day(DateTime(now.year, now.month, now.day + 1));
+    final nextMonth = _day(DateTime(now.year, now.month + 1));
 
     final firstRow = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
     final firstRecord = firstRow == null || firstRow.length < 10 ? null : DateTime.tryParse(firstRow.substring(0, 10));
@@ -41,14 +43,17 @@ class FinanceFactsLoader {
     final monthRows = await db.rawQuery('''
       SELECT strftime('%Y-%m', r.date) AS m,
         COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income,
-        COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} THEN r.amount_minor END), 0) AS spent
+        COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} THEN r.amount_minor END), 0) AS spent,
+        COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} AND r.date < ? THEN r.amount_minor END), 0) AS income_to_date,
+        COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} AND r.date < ? THEN r.amount_minor END), 0) AS spent_to_date
       FROM ${LedgerRules.totalRows} r
       WHERE r.date >= ? AND r.date < ?
       GROUP BY m ORDER BY m
-    ''', ['$from-01', tomorrow]);
+    ''', [tomorrow, tomorrow, '$from-01', nextMonth]);
     final months = [
       for (final r in monthRows) MonthTotals(r['m'] as String, r['income'] as int, r['spent'] as int)
     ];
+    final thisMonth = monthRows.where((r) => r['m'] == FinanceFacts.monthKey(now)).firstOrNull;
 
     final categoryRows = await db.rawQuery('''
       SELECT strftime('%Y-%m', r.date) AS m, r.type AS type, COALESCE(c.name, 'Uncategorised') AS category,
@@ -56,7 +61,7 @@ class FinanceFactsLoader {
       FROM ${LedgerRules.categoryRows} r LEFT JOIN category c ON c.id = r.category_id
       WHERE r.is_internal = 0 AND r.type IN ('expense', 'income') AND r.date >= ? AND r.date < ?
       GROUP BY m, r.type, category ORDER BY m, total DESC
-    ''', ['${FinanceFacts.monthKey(DateTime(now.year, now.month - 2))}-01', tomorrow]);
+    ''', ['${FinanceFacts.monthKey(DateTime(now.year, now.month - 2))}-01', nextMonth]);
     final byMonth = <String, Map<String, Map<String, double>>>{};
     for (final r in categoryRows) {
       final kind = r['type'] == 'income' ? 'income_by_category' : 'spending_by_category';
@@ -223,7 +228,7 @@ class FinanceFactsLoader {
       LIMIT $_recentCap
     ''', [now.subtract(const Duration(days: _recentDays)).toIso8601String().substring(0, 10), tomorrow]);
 
-    final asked = await _askedAbout(db, '$from-01', tomorrow,
+    final asked = await _askedAbout(db, '$from-01', nextMonth,
         merchant: merchant, category: category, month: month, year: year);
 
     return {
@@ -237,6 +242,9 @@ class FinanceFactsLoader {
         goalsPerMonthMinor: goalsNeed,
         debtPaymentsPerMonthMinor: debtPayments,
         debtPaymentsOutsideSpendingMinor: debtPaymentsOutsideSpending,
+        thisMonthToDate: thisMonth == null
+            ? null
+            : MonthTotals(thisMonth['m'] as String, thisMonth['income_to_date'] as int, thisMonth['spent_to_date'] as int),
         lastMonthSameDays:
             MonthTotals(FinanceFacts.monthKey(lastStart), sameTotals['income'] as int, sameTotals['spent'] as int),
         lastMonthSameDaysByCategory: {
@@ -305,13 +313,14 @@ class FinanceFactsLoader {
   /// Totals over every record for what the question names: spending at a
   /// merchant (by title, never a record marked Private) or in a category, or
   /// income and spending for a period that starts before [windowStart], the
-  /// first month sent. Null when it names none of these or nothing matches.
-  static Future<Map<String, Object?>?> _askedAbout(DatabaseExecutor db, String windowStart, String tomorrow,
+  /// first month sent. Records end before [until], as the months sent do.
+  /// Null when it names none of these or nothing matches.
+  static Future<Map<String, Object?>?> _askedAbout(DatabaseExecutor db, String windowStart, String until,
       {String? merchant, String? category, int? month, int? year}) async {
     final start = year == null ? null : DateTime(year, month ?? 1);
     final lower = start == null ? '' : _day(start);
-    final end = year == null ? tomorrow : _day(DateTime(year, month == null ? 13 : month + 1));
-    final upper = end.compareTo(tomorrow) < 0 ? end : tomorrow;
+    final end = year == null ? until : _day(DateTime(year, month == null ? 13 : month + 1));
+    final upper = end.compareTo(until) < 0 ? end : until;
     final period = start == null ? 'all dates' : month == null ? '$year' : FinanceFacts.monthKey(start);
     bool names(Object? text, String word) =>
         text is String && RegExp('(?:^|[^a-z0-9])${RegExp.escape(word.toLowerCase())}').hasMatch(text.toLowerCase());

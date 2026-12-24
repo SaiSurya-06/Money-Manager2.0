@@ -46,6 +46,20 @@ void main() {
       expect((s['this_month'] as Map)['spending_projected_for_month'], 51666.66, reason: '40,000 × 31 / 24');
     });
 
+    test('the projection never falls below what the month already holds, later-dated records included', () {
+      // 2,000 by the 24th and 10,000 booked for the 28th: 2,000 × 31 / 24 would be 2,583.33.
+      final m = FinanceFacts.summary(
+        today: today,
+        firstRecord: DateTime(2026, 12, 10),
+        months: const [MonthTotals('2026-12', 0, 1200000)],
+        thisMonthToDate: const MonthTotals('2026-12', 0, 200000),
+        billsPerMonthMinor: 0,
+        goalsPerMonthMinor: 0,
+        debtPaymentsPerMonthMinor: 0,
+      )['this_month'] as Map;
+      expect((m['spending_so_far'], m['spending_in_month'], m['spending_projected_for_month']), (2000.0, 12000.0, 12000.0));
+    });
+
     group('from the database', () {
       late Directory dir;
       late Database db;
@@ -83,7 +97,8 @@ void main() {
             'recurrence': recurrence, 'entry_kind': kind, 'entry_owner_id': owner, 'created_at': date,
           });
 
-      test('this month is set against the same days of last month, and nothing dated after today counts', () async {
+      test('this month is set against the same days of last month; one dated later counts in the month, not so far',
+          () async {
         final rent = await addCategory('UAT_Rent', 'expense');
         final food = await addCategory('UAT_Food', 'expense');
         final salary = await addCategory('UAT_Salary', 'income');
@@ -97,7 +112,7 @@ void main() {
           ('UAT_Lunch', food, 1000000, 'expense', '2026-11-20'),
           ('UAT_Salary', salary, 8000000, 'income', '2026-12-01'),
           ('UAT_House rent', rent, 2000000, 'expense', '2026-12-03'),
-          // Booked ahead of "today", 5 December: not spent yet.
+          // Booked ahead of "today", 5 December: in December, as the Dashboard counts it, but not spent yet.
           ('UAT_Concert', food, 250000, 'expense', '2026-12-12'),
           ('UAT_Insurance', food, 200000, 'expense', '2027-01-05'),
         ]) {
@@ -107,7 +122,9 @@ void main() {
         final facts = await FinanceFactsLoader.load(db, today: DateTime(2026, 12, 5));
         final month = (facts['summary'] as Map)['this_month'] as Map;
         expect((facts['months'] as List).map((m) => (m as Map)['month']).toList(), ['2026-10', '2026-11', '2026-12']);
-        expect((month['income_so_far'], month['spending_so_far']), (80000.0, 20000.0));
+        expect((month['income_so_far'], month['spending_so_far'], month['spending_in_month']), (80000.0, 20000.0, 22500.0));
+        final dec = (facts['months'] as List).cast<Map>().last;
+        expect((dec['spending'], dec['spending_by_category']), (22500.0, {'UAT_Rent': 20000.0, 'UAT_Food': 2500.0}));
         // 20,000 so far + (30,000 in all of November − 20,000 by 5 November), not 20,000 × 31 / 5.
         expect(month['spending_projected_for_month'], 30000.0);
         expect(month['same_days_last_month'], {

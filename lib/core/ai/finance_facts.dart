@@ -45,6 +45,8 @@ class FinanceFacts {
   /// month so far, and what income would cover spending (and goals).
   /// [lastMonthSameDays] is last month from the 1st through today's day, with
   /// its spending by category in [lastMonthSameDaysByCategory].
+  /// [thisMonthToDate] is this month through today, when [months] holds the
+  /// whole month with records dated later in it.
   static Map<String, Object?> summary({
     required DateTime today,
     required DateTime? firstRecord,
@@ -53,6 +55,7 @@ class FinanceFacts {
     required int goalsPerMonthMinor,
     required int debtPaymentsPerMonthMinor,
     int debtPaymentsOutsideSpendingMinor = 0,
+    MonthTotals? thisMonthToDate,
     MonthTotals? lastMonthSameDays,
     Map<String, double> lastMonthSameDaysByCategory = const {},
   }) {
@@ -70,14 +73,18 @@ class FinanceFacts {
             (m.incomeMinor != 0 || m.spentMinor != 0))
           m
     ];
-    final now = months.where((m) => m.month == current).firstOrNull ?? MonthTotals(current, 0, 0);
+    final whole = months.where((m) => m.month == current).firstOrNull ?? MonthTotals(current, 0, 0);
+    final now = thisMonthToDate ?? whole;
     final daysInMonth = DateTime(today.year, today.month + 1, 0).day;
     // When last month is a full month of records, the rest of this month is expected to cost what
     // the rest of last month did, so rent paid early is not multiplied; otherwise by days passed.
+    // Never below what the month already holds, records dated later in it included.
     final last = past.where((m) => m.month == lastMonthSameDays?.month).firstOrNull;
-    final projected = last != null && lastMonthSameDays != null
-        ? now.spentMinor + last.spentMinor - lastMonthSameDays.spentMinor
-        : now.spentMinor * daysInMonth ~/ today.day;
+    final projected = math.max(
+        whole.spentMinor,
+        last != null && lastMonthSameDays != null
+            ? now.spentMinor + last.spentMinor - lastMonthSameDays.spentMinor
+            : now.spentMinor * daysInMonth ~/ today.day);
 
     int? average(int Function(MonthTotals) f) =>
         past.isEmpty ? null : past.fold<int>(0, (s, m) => s + f(m)) ~/ past.length;
@@ -98,6 +105,8 @@ class FinanceFacts {
         'month': current,
         'income_so_far': rupees(now.incomeMinor),
         'spending_so_far': rupees(now.spentMinor),
+        // The whole month, as the Dashboard and the month figures count it.
+        'spending_in_month': rupees(whole.spentMinor),
         'days_passed': today.day,
         'days_in_month': daysInMonth,
         'spending_projected_for_month': rupees(projected),
