@@ -882,8 +882,10 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         color: AppColors.expense,
         text: "Your average Needs spending (${_money(_actualNeedsAvg)}) is higher than the recommended ${_money(_targetNeeds)}. Review bills or contracts to see where you can trim fixed costs.",
       ));
-    } else if (!_categoryTypes.containsValue('needs') && _categorySpendAverages.values.any((v) => v > 0)) {
-      // Unmarked categories count as Wants, so a Needs total of 0 is not praise-worthy.
+    } else if (!_categoryTypes.containsValue('needs') &&
+        _categoryTypes.keys.any((id) => (_categorySpendAverages[id] ?? 0) > 0)) {
+      // Unmarked categories count as Wants, so a Needs total of 0 is not praise-worthy. Only
+      // listed categories, as the Classify card shows only those.
       list.add(_buildRecommendationRow(
         icon: Icons.info_outline,
         color: Colors.blueAccent,
