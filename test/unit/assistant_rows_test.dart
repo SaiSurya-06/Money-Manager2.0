@@ -600,6 +600,20 @@ void main() {
             'You spent **₹750.50** at **swiggy** in November 2026, across **2** transactions.');
       });
 
+      test('OFF-12 money received from a name is said as received, not "You spent ₹0.00"', () async {
+        await add('From Rahul', 500000, 'income', '2026-12-12');
+        await add('UAT_Freelancing client', 1250050, 'income', '2026-11-20');
+        expect((await ask('How much did I receive from Rahul?')).coaching.summary,
+            'You received **₹5,000.00** from **rahul** in December 2026, across **1** transaction.');
+        // "got" no longer gives the whole month's income.
+        final got = await ask('How much have I got from freelancing in November?');
+        expect(got.plan.responseType, 'merchant_search');
+        expect(got.coaching.summary,
+            'You received **₹12,500.50** from **freelancing** in November 2026, across **1** transaction.');
+        expect((await plan('income from salary')).responseType, 'income_summary');
+        expect((await plan('salary received from UAT_Employer')).responseType, 'income_summary');
+      });
+
       test('a raise is labelled with the period it was worked out from, not "/month"', () async {
         await add('UAT_Salary', 1000000, 'income', '2026-11-02');
         final c = await ask('What if my income increases by 10% in November?');

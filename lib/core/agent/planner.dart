@@ -370,8 +370,13 @@ class RulePlanner implements Planner {
       intent = 'balance';
       responseType = 'account_balance';
     } else if (_has(clean, 'salary|income|earn|earning|earnings|earned|received|got')) {
-      responseType = 'income_summary';
-      merchant = category = targetType = null;
+      // Money from a name ("got from freelancing") is searched by that name; salary stays income.
+      if (merchant != null && !_has(clean, 'salary') && _has(clean, 'from ${RegExp.escape(merchant)}')) {
+        intent = responseType = 'merchant_search';
+      } else {
+        responseType = 'income_summary';
+        merchant = category = targetType = null;
+      }
     } else if (_has(clean, 'subscription|subscriptions|netflix|spotify|recurring')) {
       responseType = 'subscription_summary';
       merchant = category = targetType = null;

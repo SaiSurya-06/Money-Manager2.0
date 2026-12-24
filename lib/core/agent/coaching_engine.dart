@@ -263,6 +263,12 @@ class CoachingEngine implements FinancialEngine {
         return say('Your latest transactions${allDates ? '' : ' $inPeriod'}:\n\n$lines');
 
       case 'merchant_search':
+        // Money that only came in from the name ("received from Rahul") is not spending there.
+        if (expense == 0 && income > 0) {
+          final received = (metrics['transactionCount'] as int? ?? 0) - count;
+          return say('You received **${money(income)}** from **${plan.merchant}** $inPeriod, '
+              'across **$received** ${received == 1 ? 'transaction' : 'transactions'}.');
+        }
         return say(
           'You spent **${money(expense)}** at **${plan.merchant}** $inPeriod, across **$count** ${count == 1 ? 'transaction' : 'transactions'}.',
         );
