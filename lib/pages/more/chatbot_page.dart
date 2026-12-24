@@ -31,7 +31,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
-import '../../core/ai/ai_connection.dart';
+import '../../core/ai/ai_connection_store.dart';
 import '../../core/ai/entry_parser.dart';
 import '../../core/utils/ai_categorization_helper.dart';
 import '../../core/utils/category_icon_helper.dart';

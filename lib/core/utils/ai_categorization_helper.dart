@@ -148,7 +148,7 @@ class AiCategorizationHelper {
       }
     }
     // 3. Title words the user has used before point clearly to one category.
-    if (known.isNotEmpty && weights[ranked.first]! / sum >= 0.7) {
+    if (known.isNotEmpty && weights[ranked.first]! / sum >= 0.6) {
       return CategoryGuess(ranked.first, candidatesWith(ranked.first));
     }
     // 4. A well-known merchant word, when the user has that category.

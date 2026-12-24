@@ -1,0 +1,321 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:money_manager/core/ai/ai_assistant.dart';
+import 'package:money_manager/core/ai/ai_client.dart';
+import 'package:money_manager/core/ai/ai_connection.dart';
+import 'package:money_manager/core/ai/entry_parser.dart';
+import 'package:money_manager/core/utils/ai_categorization_helper.dart';
+import 'package:money_manager/models/account.dart';
+import 'package:money_manager/models/category.dart';
+import 'package:money_manager/models/transaction.dart';
+
+/// The bring-your-own-key assistant and typed records. Invented INR data only.
+void main() {
+  final today = DateTime(2026, 12, 24);
+  const key = 'test-key-not-real-0000';
+
+  AiConnection conn(AiProvider p, String model) =>
+      AiConnection(providerId: p.id, apiKey: key, model: model, baseUrl: p.baseUrl);
+
+  /// A client that answers every call with [reply] and keeps the requests it saw.
+  (AiClient, List<http.Request>) fake(AiConnection c, Object reply, {int status = 200}) {
+    final seen = <http.Request>[];
+    final client = AiClient(c, httpClient: MockClient((request) async {
+      seen.add(request);
+      return http.Response(reply is String ? reply : jsonEncode(reply), status,
+          headers: {'content-type': 'application/json'});
+    }));
+    return (client, seen);
+  }
+
+  Map<String, dynamic> openAiReply(Object json) => {
+        'choices': [
+          {'message': {'content': json is String ? json : jsonEncode(json)}}
+        ]
+      };
+
+  group('what leaves the phone', () {
+    test('a question sends only the fixed instruction, the date and the typed words', () async {
+      final (client, seen) = fake(conn(AiProvider.gemini, 'gemini-flash'),
+          openAiReply({'kind': 'question', 'answer': 'account_balance', 'period': {'kind': 'month'}}));
+      await AiAssistant(client, now: () => today).understand('how much is in my accounts');
+
+      expect(seen, hasLength(1));
+      final r = seen.single;
+      expect(r.url.toString(), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+      expect(r.headers['authorization'], 'Bearer $key');
+      expect(r.url.toString(), isNot(contains(key)));
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      expect(body.keys.toSet(), {'model', 'messages'});
+      expect(body['messages'], [
+        {'role': 'system', 'content': AiAssistant.instruction},
+        {'role': 'user', 'content': 'Today is 2026-12-24.\nMessage: how much is in my accounts'},
+      ]);
+    });
+
+    test('Claude gets its own format: key header, version, low effort, no sampling fields', () async {
+      final (client, seen) = fake(conn(AiProvider.claude, 'claude-opus-5-5'), {
+        'stop_reason': 'end_turn',
+        'content': [
+          {'type': 'thinking', 'thinking': ''},
+          {'type': 'text', 'text': '{"kind":"question","answer":"bills_due"}'},
+        ],
+      });
+      final text = await client.complete(system: 'S', user: 'U');
+      expect(text, '{"kind":"question","answer":"bills_due"}');
+      final r = seen.single;
+      expect(r.url.toString(), 'https://api.anthropic.com/v1/messages');
+      expect(r.headers['x-api-key'], key);
+      expect(r.headers['anthropic-version'], '2026-10-21');
+      expect(r.headers.containsKey('authorization'), isFalse);
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      expect(body['system'], 'S');
+      expect(body['messages'], [
+        {'role': 'user', 'content': 'U'}
+      ]);
+      expect(body['output_config'], {'effort': 'low'});
+      expect(body.containsKey('temperature'), isFalse);
+    });
+
+    test('an older Claude model gets no effort or fallback fields', () async {
+      final (client, seen) = fake(conn(AiProvider.claude, 'claude-haiku-4-5'), {
+        'stop_reason': 'end_turn',
+        'content': [
+          {'type': 'text', 'text': 'OK'}
+        ],
+      });
+      await client.complete(system: 'S', user: 'U');
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body.containsKey('output_config'), isFalse);
+      expect(body.containsKey('fallbacks'), isFalse);
+      expect(seen.single.headers.containsKey('anthropic-beta'), isFalse);
+    });
+
+    test('an error never repeats the key or the provider reply', () async {
+      final (client, _) = fake(conn(AiProvider.openAi, 'gpt-mini'),
+          '{"error":"Incorrect API key provided: $key"}', status: 401);
+      await expectLater(
+          client.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>()
+              .having((e) => e.message, 'message', isNot(contains(key)))
+              .having((e) => e.status, 'status', 401)));
+      expect(conn(AiProvider.openAi, 'gpt-mini').toString(), isNot(contains(key)));
+    });
+
+    test('a refusal is reported, not treated as an answer', () async {
+      final (client, _) = fake(conn(AiProvider.claude, 'claude-opus-5-5'),
+          {'stop_reason': 'refusal', 'content': <Object>[]});
+      await expectLater(client.complete(system: 'S', user: 'U'), throwsA(isA<AiException>()));
+    });
+  });
+
+  group('the AI reply is checked before use', () {
+    Future<AssistantIntent> understand(Object json, String message) {
+      final (client, _) = fake(conn(AiProvider.openAi, 'gpt-mini'), openAiReply(json));
+      return AiAssistant(client, now: () => today).understand(message);
+    }
+
+    test('a comparison without a second month compares with the month before', () async {
+      final intent = await understand({
+        'kind': 'question',
+        'answer': 'comparison',
+        'period': {'kind': 'month', 'month': 11, 'year': 2026},
+      }, 'compare november');
+      final plan = (intent as QuestionIntent).plan;
+      expect((plan.intent, plan.targetMonth, plan.targetYear), ('compare', 11, 2026));
+      expect((plan.comparisonMonth, plan.comparisonYear), (10, 2026));
+    });
+
+    test('bills drop item filters and still fetch the recurring rules', () async {
+      final plan = ((await understand({
+        'kind': 'question',
+        'answer': 'bills_due',
+        'merchant': 'netflix',
+        'category': 'food',
+        'period': {'kind': 'month'},
+      }, 'what bills are due')) as QuestionIntent)
+          .plan;
+      expect(plan.merchant, isNull);
+      expect(plan.category, isNull);
+      expect(plan.requiredTools, contains('subscription'));
+      expect((plan.targetMonth, plan.targetYear), (12, 2026));
+    });
+
+    test('a year question reads the whole year; a week question says it shows the month', () async {
+      final year = (await understand({
+        'kind': 'question',
+        'answer': 'category_spending',
+        'category': 'coffee',
+        'period': {'kind': 'year', 'year': 2026},
+      }, 'coffee this year')) as QuestionIntent;
+      expect((year.plan.targetMonth, year.plan.targetYear), (null, 2026));
+      expect(year.plan.category, 'Food', reason: 'the same category words as the offline reader');
+
+      final week = (await understand({
+        'kind': 'question',
+        'answer': 'category_spending',
+        'period': {'kind': 'other'},
+      }, 'food last week')) as QuestionIntent;
+      expect(week.notice, isNotNull);
+      expect((week.plan.targetMonth, week.plan.targetYear), (12, 2026));
+    });
+
+    test('a month out of range falls back to the current month', () async {
+      final plan = ((await understand({
+        'kind': 'question',
+        'answer': 'recent_transactions',
+        'period': {'kind': 'month', 'month': 13, 'year': 1990},
+      }, 'recent')) as QuestionIntent)
+          .plan;
+      expect((plan.targetMonth, plan.targetYear), (12, 2026));
+    });
+
+    test('an answer type the app does not have is refused', () async {
+      await expectLater(understand({'kind': 'question', 'answer': 'run_sql'}, 'drop tables'),
+          throwsA(isA<AiException>()));
+    });
+
+    test('an entry amount must be one the user typed', () async {
+      await expectLater(
+          understand({'kind': 'entry', 'type': 'expense', 'amount': 1000, 'title': 'Tea'}, 'paid 100 for tea'),
+          throwsA(isA<AiException>()));
+      final ok = await understand(
+          {'kind': 'entry', 'type': 'expense', 'amount': 100, 'title': 'Tea', 'from': 'cash'}, 'paid 100 for tea');
+      expect(ok, isA<AiEntryIntent>().having((e) => e.amount, 'amount', 100).having((e) => e.fromAccount, 'from', 'cash'));
+    });
+
+    test('JSON is found inside a code fence', () {
+      expect(AiClient.jsonObject('```json\n{"kind":"question"}\n```'), {'kind': 'question'});
+      expect(AiClient.jsonObject('no json here'), isNull);
+    });
+  });
+
+  group('connection setup', () {
+    test('keys with a unique prefix pick their service; a bare sk- key does not', () {
+      expect(AiProvider.detect('sk-ant-abc'), AiProvider.claude);
+      expect(AiProvider.detect('AIzaSyAbc'), AiProvider.gemini);
+      expect(AiProvider.detect('nvapi-abc'), AiProvider.nvidia);
+      expect(AiProvider.detect('sk-or-v1-abc'), AiProvider.openRouter);
+      expect(AiProvider.detect('gsk_abc'), AiProvider.groq);
+      expect(AiProvider.detect('sk-abc'), isNull);
+    });
+
+    test('only https, or http to this device, is accepted for a custom address', () {
+      expect(isAllowedAiBaseUrl('https://example.com/v1'), isTrue);
+      expect(isAllowedAiBaseUrl('http://10.0.2.2:8080/v1'), isTrue);
+      expect(isAllowedAiBaseUrl('http://example.com/v1'), isFalse);
+      expect(isAllowedAiBaseUrl('not a url'), isFalse);
+    });
+
+    test('the saved connection reads back, and a broken one reads as none', () {
+      final c = conn(AiProvider.nvidia, 'meta/llama-3.1-8b-instruct');
+      final back = AiConnection.fromJson(c.toJson())!;
+      expect((back.providerId, back.apiKey, back.model, back.baseUrl),
+          (c.providerId, c.apiKey, c.model, c.baseUrl));
+      expect(AiConnection.fromJson('{broken'), isNull);
+    });
+
+    test('the default model follows the service preference, else the first listed', () {
+      expect(AiClient.pickDefaultModel(AiProvider.claude, ['claude-haiku-5-5', 'claude-opus-5-5']), 'claude-opus-5-5');
+      expect(AiClient.pickDefaultModel(AiProvider.gemini, ['gemini-pro', 'gemini-x-flash']), 'gemini-x-flash');
+      expect(AiClient.pickDefaultModel(AiProvider.custom, ['b', 'a']), 'b');
+      expect(AiClient.pickDefaultModel(AiProvider.custom, []), isNull);
+    });
+  });
+
+  group('typed records, read on the phone', () {
+    final created = DateTime(2026, 1, 1);
+    Account account(int id, String name) => Account(
+        id: id, name: name, type: 'Bank', balance: 0, icon: 'a', color: '000000', isShared: false, createdAt: created);
+    final accounts = [account(1, 'Cash'), account(2, 'HDFC Savings'), account(3, 'HDFC')];
+
+    test('an expense, with the title left after the amount and small words', () {
+      final e = EntryParser.parse('spent 100 on pani puri', accounts, today: today)!;
+      expect((e.type, e.amount, e.title, e.date, e.accountId), ('expense', 100.0, 'Pani puri', today, null));
+    });
+
+    test('income with paise, an account and yesterday', () {
+      final e = EntryParser.parse('got salary 50,000.50 in HDFC Savings yesterday', accounts, today: today)!;
+      expect((e.type, e.amount, e.title, e.accountId), ('income', 50000.50, 'Salary', 2));
+      expect(e.date, DateTime(2026, 12, 23));
+    });
+
+    test('a transfer names where it came from and went to', () {
+      final e = EntryParser.parse('moved 2k from HDFC to Cash', accounts, today: today)!;
+      expect((e.type, e.amount, e.accountId, e.toAccountId), ('transfer', 2000.0, 3, 1));
+    });
+
+    test('"sent" to a person is spending; to an own account it is a transfer', () {
+      expect(EntryParser.parse('sent 500 to Ravi', accounts, today: today)!.type, 'expense');
+      expect(EntryParser.parse('sent 500 to Cash', accounts, today: today)!.type, 'transfer');
+    });
+
+    test('questions and unclear records are never saved', () {
+      expect(EntryParser.parse('how much did I spend on food', accounts), isNull);
+      expect(EntryParser.parse('spent 100?', accounts), isNull);
+      expect(EntryParser.parse('spent 100 on 5 nov', accounts), isNull, reason: 'two numbers: not sure which is the amount');
+      expect(EntryParser.parse('pani puri 100', accounts), isNull, reason: 'no money word');
+      expect(EntryParser.looksLikeEntry('spent 100 on 5 nov'), isTrue);
+      expect(EntryParser.looksLikeEntry('show my food spending'), isFalse);
+    });
+  });
+
+  group('category from the user\'s own history', () {
+    Category cat(int id, String name, [String type = 'expense']) =>
+        Category(id: id, name: name, icon: 'category', color: '757575', isDefault: false, type: type);
+    final cats = [cat(1, 'Food'), cat(2, 'Transport'), cat(3, 'Snacks'), cat(4, 'Shopping')];
+    var n = 0;
+    Transaction tx(String title, int categoryId, {String type = 'expense', int? to}) => Transaction(
+          id: ++n,
+          accountId: 1,
+          categoryId: categoryId,
+          title: title,
+          amount: 50,
+          type: type,
+          date: DateTime(2026, 12, 1),
+          isPrivate: false,
+          createdAt: DateTime(2026, 12, 1),
+          transferToAccountId: to,
+        );
+
+    test('a word never seen before is not guessed; the most used categories are offered', () {
+      final history = [tx('Lunch', 1), tx('Dinner', 1), tx('Lunch', 1), tx('Bus', 2)];
+      final g = AiCategorizationHelper.guess('Pani puri', 'expense', history, cats);
+      expect(g.isSure, isFalse);
+      expect(g.candidates.first, 1);
+      expect(g.candidates, hasLength(4));
+    });
+
+    test('after the user files it once, the same title is sure', () {
+      final history = [tx('Lunch', 1), tx('Pani puri', 3)];
+      final g = AiCategorizationHelper.guess('pani puri', 'expense', history, cats);
+      expect((g.isSure, g.categoryId), (true, 3));
+    });
+
+    test('a known word in a new title is sure when the history is clear', () {
+      final history = [tx('Rapido office', 2), tx('Rapido home', 2), tx('Rapido airport', 2), tx('Lunch', 1)];
+      final g = AiCategorizationHelper.guess('Rapido to mall', 'expense', history, cats);
+      expect((g.isSure, g.categoryId), (true, 2));
+    });
+
+    test('a word filed under two categories equally is asked about', () {
+      final history = [tx('Tea', 1), tx('Tea', 3)];
+      final g = AiCategorizationHelper.guess('Tea', 'expense', history, cats);
+      expect(g.isSure, isFalse);
+      expect(g.candidates.take(2).toSet(), {1, 3});
+    });
+
+    test('transfers and card payments are not learned from', () {
+      final history = [tx('Pani puri', 4, type: 'transfer'), tx('Pani puri', 4, to: 2)];
+      expect(AiCategorizationHelper.guess('Pani puri', 'expense', history, cats).isSure, isFalse);
+    });
+
+    test('a title naming a category files it there', () {
+      final g = AiCategorizationHelper.guess('Shopping at mall', 'expense', const [], cats);
+      expect((g.isSure, g.categoryId), (true, 4));
+    });
+  });
+}

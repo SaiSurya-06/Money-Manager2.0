@@ -130,6 +130,9 @@ class EntryParser {
       final m = RegExp('(?<![a-z0-9])${RegExp.escape(name)}(?![a-z0-9])').firstMatch(lower);
       if (m != null) found.add((id: a.id!, at: m.start, name: name));
     }
+    // "HDFC Savings" also contains "HDFC": keep only the longer name there.
+    found.removeWhere((a) => found.any((b) =>
+        b.name.length > a.name.length && b.at <= a.at && a.at + a.name.length <= b.at + b.name.length));
     found.sort((x, y) => x.at.compareTo(y.at));
     return found;
   }

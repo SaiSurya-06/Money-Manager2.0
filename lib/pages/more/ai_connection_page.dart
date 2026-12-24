@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection.dart';
+import '../../core/ai/ai_connection_store.dart';
 
 /// Connect the assistant to the user's own AI account: paste a key, tap Connect.
 class AiConnectionPage extends ConsumerStatefulWidget {
