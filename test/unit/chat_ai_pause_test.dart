@@ -11,14 +11,14 @@ void main() {
     }
   });
 
-  test('a timeout, rate limit, outage or no status pauses the AI for two minutes', () {
-    for (final status in [null, 408, 429, 500, 502, 503]) {
+  test('a timeout, rate limit or outage pauses the AI for two minutes', () {
+    for (final status in [408, 429, 500, 502, 503]) {
       expect(chatAiPausedUntil(status, now), DateTime(2026, 12, 25, 10, 32), reason: '$status');
     }
   });
 
-  test('any other failure does not pause the AI', () {
-    for (final status in [400, 413, 422]) {
+  test('any other failure, or one with no status such as a refused or unreadable reply, does not pause the AI', () {
+    for (final status in [null, 400, 413, 422]) {
       expect(chatAiPausedUntil(status, now), isNull, reason: '$status');
     }
   });

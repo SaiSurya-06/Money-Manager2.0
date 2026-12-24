@@ -56,10 +56,12 @@ bool? chatBareRecord(String text, String? title) {
 
 /// Until when the chat answers on the phone without asking the AI, after the AI failed with [status] at
 /// [now]: until the connection changes for a key or model the service refuses, two minutes for a timeout,
-/// rate limit, outage or no status (no internet), and null, not at all, for any other failure.
+/// rate limit or outage, and null, not at all, for any other failure. No status is not paused: it is also
+/// given for a reply about one message (a refusal, an empty or unreadable answer).
+// shortcut: no internet is not paused either, as it has no status; pause it once AiException marks network failures.
 DateTime? chatAiPausedUntil(int? status, DateTime now) => switch (status) {
       401 || 402 || 403 || 404 => DateTime(9999),
-      null || 408 || 429 => now.add(const Duration(minutes: 2)),
+      408 || 429 => now.add(const Duration(minutes: 2)),
       int s when s >= 500 => now.add(const Duration(minutes: 2)),
       _ => null,
     };
@@ -186,6 +188,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// The connection whose AI failed, and until when it is not asked. Saving a connection makes a new
   /// object, so a changed key or model is asked again at once.
   ({AiConnection connection, DateTime until})? _aiPause;
+
+  /// Whether [_understand] found, by the AI's reading only, a record inside a question ([chatBareRecord] false).
+  bool _aiReadRecordInQuestion = false;
 
   void _pauseAi(AiConnection connection, AiException e) {
     final until = chatAiPausedUntil(e.status, DateTime.now());
@@ -598,7 +603,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           );
         });
       }
-      if (bare == false) await _addBotText(_notRecorded);
+      if (bare == false || _aiReadRecordInQuestion) await _addBotText(_notRecorded);
     } catch (e, stack) {
       AppLogger.e('Assistant could not answer', error: e, stackTrace: stack, tag: 'ChatbotPage');
       if (mounted) {
@@ -682,6 +687,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// ledger answer (a record to add, or a question about something other than
   /// the user's own money), after replying. [bare] is [chatBareRecord] of [text].
   Future<ExecutionPlan?> _understand(String text, bool? bare) async {
+    _aiReadRecordInQuestion = false;
     // Records are added in Quick add; checked here before any AI call.
     if (bare == true) {
       await _sendToQuickAdd(text);
@@ -719,9 +725,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             return null;
           case AiEntryIntent():
             // The same gate as the phone's, with the AI's reading of a record the phone could not read.
-            if (bare == null && chatBareRecord(text, intent.title) == true) {
-              await _sendToQuickAdd(text);
-              return null;
+            if (bare == null) {
+              final aiBare = chatBareRecord(text, intent.title);
+              if (aiBare == true) {
+                await _sendToQuickAdd(text);
+                return null;
+              }
+              // A record in a question: answered, with the Quick add hint after it.
+              _aiReadRecordInQuestion = aiBare == false;
             }
             return RulePlanner().plan(text, _conversationMemory);
         }
@@ -758,6 +769,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final reply = await _askAi(connection, (stopped) async {
         final db = await AppDatabase.instance.database;
         facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
+        // Stopped while the figures were read: they are never sent.
+        if (stopped()) throw const ChatStopped();
         return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
             onText: (soFar) {
           final visible = AiAssistant.visibleText(soFar);
