@@ -112,6 +112,9 @@ class ChatMessage {
   final List<UiComponent>? uiComponents;
   final FinancialScores? scores;
 
+  /// Questions offered as chips after a plain answer, such as one the AI wrote. Not saved.
+  final List<String>? followUps;
+
   ChatMessage({
     required this.text,
     required this.isMe,
@@ -120,6 +123,7 @@ class ChatMessage {
     this.chartWidget,
     this.uiComponents,
     this.scores,
+    this.followUps,
   });
 
   ChatMessage withChart(Widget chart) => ChatMessage(
@@ -130,6 +134,7 @@ class ChatMessage {
         chartWidget: chart,
         uiComponents: uiComponents,
         scores: scores,
+        followUps: followUps,
       );
 }
 
@@ -643,19 +648,19 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return null;
   }
 
-  /// The chart the phone's own answer to [text] shows, for an answer the AI wrote. Null when it shows none
-  /// or could not be worked out: the AI's answer is then shown alone.
-  Future<({Widget chart, String type})?> _phoneChart(String text) async {
+  /// The chart and follow-up questions the phone's own answer to [text] has, for an answer the AI wrote.
+  /// Null when they could not be worked out: the AI's answer is then shown alone.
+  Future<({Widget? chart, String? type, List<String> followUps})?> _phoneExtras(String text) async {
     try {
       final c = await _workOut(text, await RulePlanner().plan(text, _conversationMemory));
       if (c == null || !mounted) return null;
       final spec = _chartSpec(c);
       final symbol = CurrencyFormatter.getSymbol(ref.read(authProvider).profile?.preferredCurrency ?? 'USD');
       final chart = chatChartFromSaved(spec, symbol);
-      return chart == null ? null : (chart: chart, type: spec!['type'] as String);
+      return (chart: chart, type: chart == null ? null : spec!['type'] as String, followUps: c.coaching.followUps);
     } catch (e) {
       // The error type only: the message can hold the user's figures.
-      AppLogger.w('Chart for an AI answer could not be worked out: ${e.runtimeType}', tag: 'ChatbotPage');
+      AppLogger.w('Chart and follow-ups for an AI answer could not be worked out: ${e.runtimeType}', tag: 'ChatbotPage');
       return null;
     }
   }
@@ -751,9 +756,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         });
       });
       // The phone's chart for the question stays under the AI's words, and is redrawn when the chat reopens.
-      final chart = await _phoneChart(text);
+      // Its follow-up questions are offered as chips; they are not saved.
+      final extras = await _phoneExtras(text);
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}',
-          chart: chart?.chart, chartType: chart?.type);
+          chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;
     } on ChatStopped {
       if (shown.isNotEmpty) {
@@ -833,12 +839,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   }
 
   /// An assistant line that is kept in the history, with the [chart] of [chartType] under it.
-  Future<void> _addBotText(String text, {Widget? chart, String? chartType}) async {
+  Future<void> _addBotText(String text, {Widget? chart, String? chartType, List<String>? followUps}) async {
     await _saveMessageToDb(text, false, chartType);
     if (!mounted) return;
     setState(() {
       _streaming = null; // a finished answer takes the place of the one being written
-      _messages.add(ChatMessage(text: text, isMe: false, timestamp: DateTime.now(), chartWidget: chart));
+      _messages.add(ChatMessage(
+          text: text, isMe: false, timestamp: DateTime.now(), chartWidget: chart, followUps: followUps));
     });
     _scrollToBottom();
   }
@@ -1874,13 +1881,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     ];
 
     // The newest answer's follow-ups, also when a note came after it.
-    final lastMsg = _messages.reversed.takeWhile((m) => !m.isMe).where((m) => m.uiComponents != null).firstOrNull;
+    final lastMsg = _messages.reversed
+        .takeWhile((m) => !m.isMe)
+        .where((m) => m.uiComponents != null || m.followUps != null)
+        .firstOrNull;
     if (lastMsg != null) {
-      final fComp = lastMsg.uiComponents!.firstWhere(
+      final fComp = lastMsg.uiComponents?.firstWhere(
         (c) => c.type == UiComponentType.followUps,
         orElse: () => UiComponent(type: UiComponentType.followUps, data: {'list': <String>[]})
       );
-      final list = List<String>.from(fComp.data['list'] as List? ?? []);
+      final list = lastMsg.followUps ?? List<String>.from(fComp?.data['list'] as List? ?? []);
       if (list.isNotEmpty) {
         chips = list;
       }
@@ -1919,6 +1929,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             child: TextField(
               controller: _textController,
               onSubmitted: _handleSubmitted,
+              // A long question wraps over up to four lines; the keyboard keeps its send key.
+              minLines: 1,
+              maxLines: 4,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.send,
               style: const TextStyle(fontSize: 13),
               decoration: InputDecoration(
                 hintText: "Ask about your finances...",

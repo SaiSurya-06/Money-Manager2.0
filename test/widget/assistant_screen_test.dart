@@ -153,7 +153,7 @@ void main() {
 
     // The keyboard's own send key, the Send button and a suggestion chip.
     await tester.enterText(find.byType(TextField), 'Recent transactions');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     await tester.tap(find.byTooltip('Send'));
     await tester.tap(find.widgetWithText(ActionChip, 'Recent transactions'));
@@ -337,6 +337,27 @@ void main() {
     await settle(tester, () => find.byType(ChatBarChart).evaluate().isNotEmpty);
     expect(find.byType(ChatBarChart), findsOneWidget);
     expect(find.textContaining('UAT_AI answer'), findsOneWidget, reason: 'the AI text stays a plain bubble');
+  });
+
+  testWidgets('F14 a long question wraps in the box, the send key sends, and a chip keeps the draft', (tester) async {
+    await open(tester, welcome);
+    final box = tester.widget<TextField>(find.byType(TextField));
+    expect(box.maxLines, 4);
+    expect(box.textInputAction, TextInputAction.send);
+
+    await tester.enterText(find.byType(TextField), 'UAT_draft question');
+    await tester.tap(find.widgetWithText(ActionChip, 'Account balances'));
+    await tester.pump();
+    await settle(tester, () => answerCard.evaluate().isNotEmpty && sendEnabled(tester));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'UAT_draft question');
+
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await settle(tester, () => sendEnabled(tester));
+    final asked = [for (final r in await savedRows(tester)) if (r['is_me'] == 1) r['text']];
+    expect(asked, ['Account balances', 'UAT_draft question'], reason: 'the send key sent the draft');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
   });
 
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {
