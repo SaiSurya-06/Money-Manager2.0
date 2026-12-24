@@ -135,6 +135,36 @@ void main() {
     }
   });
 
+  test('Stop aborts the request itself, streamed or not, and a busy server is not asked again after it', () async {
+    final sent = <http.BaseRequest>[];
+    // Like the real client, the request ends with RequestAbortedException once its trigger completes.
+    final client = AiClient(conn(AiProvider.claude, 'claude-sonnet-5-5'),
+        httpClient: MockClient.streaming((request, _) async {
+          sent.add(request);
+          await (request as http.Abortable).abortTrigger;
+          throw http.RequestAbortedException(request.url);
+        }));
+    for (final onText in [null, (String _) {}]) {
+      final stop = Completer<void>();
+      final answer = client.complete(system: 'S', user: 'U', onText: onText, cancel: stop.future);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      stop.complete();
+      await expectLater(answer, throwsA(isA<AiException>().having((e) => e.network, 'network', false)));
+    }
+    expect(sent, hasLength(2));
+
+    var asked = 0;
+    final stop = Completer<void>();
+    final busy = AiClient(conn(AiProvider.gemini, 'gemini-3.8-flash'), httpClient: MockClient((_) async {
+      asked++;
+      stop.complete(); // tapped while the busy reply comes back
+      return http.Response('{}', 503);
+    }));
+    await expectLater(busy.complete(system: 'S', user: 'U', cancel: stop.future),
+        throwsA(isA<AiException>().having((e) => e.status, 'status', 503)));
+    expect(asked, 1);
+  });
+
   test('no connection is marked as a network failure; a refused or empty reply is not', () async {
     Future<AiException> failure(Future<http.Response> Function() reply,
         {AiProvider provider = AiProvider.gemini, String model = 'gemini-3.8-flash'}) async {

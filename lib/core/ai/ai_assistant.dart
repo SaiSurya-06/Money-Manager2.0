@@ -118,9 +118,11 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
 
   /// The user's AI answers [question] from [facts]. [recent] is the last few
   /// questions and answers, so a follow-up such as "and last month?" works.
-  /// With [onText] the answer streams: see [visibleText] for what to show.
+  /// With [onText] the answer streams: see [visibleText] for what to show. [cancel] aborts the request.
   Future<AiAnswer> answer(String question, Map<String, Object?> facts,
-      {List<({String question, String answer})> recent = const [], void Function(String soFar)? onText}) async {
+      {List<({String question, String answer})> recent = const [],
+      void Function(String soFar)? onText,
+      Future<void>? cancel}) async {
     final today = now();
     final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
     final history = [
@@ -131,6 +133,7 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
       user: 'Today is $date.\nMy records (JSON): ${jsonEncode(facts)}\n'
           '${history.isEmpty ? '' : 'Earlier in this chat:\n$history\n'}Question: $question',
       onText: onText,
+      cancel: cancel,
     );
     return parseAnswer(reply);
   }
@@ -173,12 +176,13 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
   }
 
   /// [accounts] stay on the phone: their names only keep digits such as "HDFC 1234" from counting as a
-  /// typed amount.
+  /// typed amount. [cancel] aborts the request.
   Future<AssistantIntent> understand(String message,
-      {ConversationMemory? memory, List<Account> accounts = const []}) async {
+      {ConversationMemory? memory, List<Account> accounts = const [], Future<void>? cancel}) async {
     final today = now();
     final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
-    final reply = await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message');
+    final reply =
+        await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message', cancel: cancel);
     final json = AiClient.jsonObject(reply);
     if (json == null) throw const AiException('The AI reply could not be read.');
     return switch (json['kind']) {

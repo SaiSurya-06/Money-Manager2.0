@@ -165,15 +165,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   Completer<void>? _stop;
 
   /// [call] as the AI's request, which the user can stop: then [ChatStopped] is thrown at once and the late
-  /// reply is dropped. [call] gets whether Stop was tapped, so a late streamed part is not shown.
-  // shortcut: the request is abandoned, not cancelled, as AiClient takes no cancel trigger: it runs on until the
-  // reply ends or stalls past AiClient's timeout. Pass the Stop future to AiClient once it takes one.
-  Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped) call) async {
+  /// reply is dropped. [call] gets whether Stop was tapped, so a late streamed part is not shown, and the Stop
+  /// future, which it passes to AiClient so the request itself is aborted and stops using the key.
+  Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped, Future<void> cancel) call) async {
     final stop = _stop = Completer<void>();
     _askedAt = DateTime.now();
     if (mounted) setState(() => _asking = connection.provider.label);
     try {
-      return await chatUnlessStopped(call(() => stop.isCompleted), stop.future);
+      return await chatUnlessStopped(call(() => stop.isCompleted, stop.future), stop.future);
     } finally {
       if (identical(_stop, stop)) _stop = null;
       if (mounted) setState(() => _asking = null);
@@ -715,7 +714,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
     if (connection != null) {
       try {
-        final intent = await _askAi(connection, (_) => AiAssistant(AiClient(connection)).understand(text));
+        final intent = await _askAi(
+            connection, (_, cancel) => AiAssistant(AiClient(connection)).understand(text, cancel: cancel));
         switch (intent) {
           case QuestionIntent():
             if (intent.notice != null) await _addBotText(intent.notice!);
@@ -766,12 +766,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         ? '\n${connection.model} · ${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s'
         : '';
     try {
-      final reply = await _askAi(connection, (stopped) async {
+      final reply = await _askAi(connection, (stopped, cancel) async {
         final db = await AppDatabase.instance.database;
         facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
-        return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
+        return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
             onText: (soFar) {
           final visible = AiAssistant.visibleText(soFar);
           if (stopped() || visible == shown || !mounted) return;

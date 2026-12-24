@@ -93,24 +93,33 @@ class AiClient {
 
   /// The model's text reply to [user] under the instruction [system]. With [onText] the reply
   /// streams, and [onText] gets the text so far each time more arrives. [allowEmpty] takes an
-  /// empty reply as an answer: the connection check needs only a reply.
+  /// empty reply as an answer: the connection check needs only a reply. When [cancel] completes, the
+  /// request is aborted, so the service stops working (and billing) on it, and it is not tried again.
   Future<String> complete(
-      {required String system, required String user, void Function(String soFar)? onText, bool allowEmpty = false}) async {
+      {required String system,
+      required String user,
+      void Function(String soFar)? onText,
+      bool allowEmpty = false,
+      Future<void>? cancel}) async {
     final id = '$_base ${connection.model}';
     final extras = !_plain.contains(id) && (_isClaude ? _claudeEffort || _claudeFallbacks : _reasoning.isNotEmpty);
+    final stop = cancel == null ? null : Completer<void>();
+    cancel?.then((_) {
+      if (!stop!.isCompleted) stop.complete();
+    });
     try {
-      return await _complete(system, user, onText, allowEmpty, extras: extras);
+      return await _complete(system, user, onText, allowEmpty, extras: extras, stop: stop);
     } on AiException catch (e) {
       // A model that does not take a speed field answers 400 or 422; it is asked once more without.
-      if (!extras || !const {400, 422}.contains(e.status)) rethrow;
-      final text = await _complete(system, user, onText, allowEmpty, extras: false);
+      if (!extras || !const {400, 422}.contains(e.status) || (stop?.isCompleted ?? false)) rethrow;
+      final text = await _complete(system, user, onText, allowEmpty, extras: false, stop: stop);
       _plain.add(id);
       return text;
     }
   }
 
   Future<String> _complete(String system, String user, void Function(String)? onText, bool allowEmpty,
-      {required bool extras}) async {
+      {required bool extras, Completer<void>? stop}) async {
     final stream = onText != null;
     final body = jsonEncode(_isClaude
         ? {
@@ -136,8 +145,8 @@ class AiClient {
           });
     final url = Uri.parse(_isClaude ? '$_base/messages' : '$_base/chat/completions');
     final text = withoutThinking(stream
-            ? await _stream(url, body, onText)
-            : _replyText(await _send('POST', url, body)) ?? '')
+            ? await _stream(url, body, onText, stop)
+            : _replyText(await _send('POST', url, body, stop)) ?? '')
         .trim();
     if (text.isEmpty && !allowEmpty) {
       throw const AiException('The AI sent an empty reply. Try again, or pick another model.');
@@ -155,8 +164,8 @@ class AiClient {
 
   String? _replyText(Map<String, dynamic> json) => _isClaude ? _claudeText(json) : _openAiText(json);
 
-  /// Sends a streaming request; [onText] gets the text so far as it arrives.
-  Future<String> _stream(Uri url, String body, void Function(String) onText) async {
+  /// Sends a streaming request; [onText] gets the text so far as it arrives. A completed [stop] aborts it.
+  Future<String> _stream(Uri url, String body, void Function(String) onText, Completer<void>? stop) async {
     var shown = '';
     void show(String text) {
       shown = text;
@@ -164,17 +173,18 @@ class AiClient {
     }
 
     try {
-      return await _streamOnce(url, body, show);
+      return await _streamOnce(url, body, show, stop);
     } on AiException catch (e) {
-      // A busy server is asked once more, as in [_send], unless words were already shown.
-      if (shown.isNotEmpty || !_busy.contains(e.status)) rethrow;
+      // A busy server is asked once more, as in [_send], unless words were already shown or it was stopped.
+      if (shown.isNotEmpty || !_busy.contains(e.status) || (stop?.isCompleted ?? false)) rethrow;
       await Future<void>.delayed(retryDelay);
-      return _streamOnce(url, body, show);
+      if (stop?.isCompleted ?? false) rethrow;
+      return _streamOnce(url, body, show, stop);
     }
   }
 
-  Future<String> _streamOnce(Uri url, String body, void Function(String) onText) {
-    final abort = Completer<void>();
+  Future<String> _streamOnce(Uri url, String body, void Function(String) onText, Completer<void>? stop) {
+    final abort = _abortOn(stop);
     return _guard(() async {
         final request = http.AbortableRequest('POST', url, abortTrigger: abort.future)
           ..headers.addAll(_headers)
@@ -356,19 +366,28 @@ class AiClient {
   // answers a moment later.
   static const _busy = {500, 502, 503, 504, 529};
 
-  Future<Map<String, dynamic>> _send(String method, Uri url, [String? body]) async {
+  /// An abort trigger for one request, completed by a timeout or by [stop].
+  static Completer<void> _abortOn(Completer<void>? stop) {
+    final abort = Completer<void>();
+    stop?.future.then((_) {
+      if (!abort.isCompleted) abort.complete();
+    });
+    return abort;
+  }
+
+  Future<Map<String, dynamic>> _send(String method, Uri url, [String? body, Completer<void>? stop]) async {
     // A sent request cannot be sent again, so each try builds its own.
     Future<http.Response> once() {
-      final abort = Completer<void>();
+      final abort = _abortOn(stop);
       final request = http.AbortableRequest(method, url, abortTrigger: abort.future)..headers.addAll(_headers);
       if (body != null) request.body = body;
       return _guard(() => _http.send(request).then(http.Response.fromStream).timeout(timeout), abort);
     }
 
     var response = await once();
-    if (_busy.contains(response.statusCode)) {
+    if (_busy.contains(response.statusCode) && !(stop?.isCompleted ?? false)) {
       await Future<void>.delayed(retryDelay);
-      response = await once();
+      if (!(stop?.isCompleted ?? false)) response = await once();
     }
     if (response.statusCode != 200) throw _failure(response.statusCode, response.bodyBytes);
     return _decode(response.bodyBytes);
@@ -415,12 +434,13 @@ class AiClient {
     try {
       return await call();
     } on TimeoutException {
-      abort?.complete();
+      if (abort != null && !abort.isCompleted) abort.complete();
       throw _tooSlow;
     } on SocketException {
       throw const AiException.network('No internet connection. Your data is safe; the AI just could not be reached.');
     } on http.RequestAbortedException {
-      throw _tooSlow; // only a timeout cancels a request
+      // A timeout is caught above, so only the caller's cancel aborts a request this way.
+      throw const AiException('The answer was stopped.');
     } on http.ClientException {
       throw const AiException.network('Could not reach the AI service. Check your connection and try again.');
     }
