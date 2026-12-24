@@ -1,5 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/models/debt_loan.dart';
+import 'package:money_manager/pages/debts/debts_page.dart';
 
 /// Payoff figures on the Debts page. Disposable INR data.
 void main() {
@@ -17,5 +19,19 @@ void main() {
     expect(loan('UAT_Bike', 1000, 12, 600).monthsToPayoff, 2);
     expect(loan('UAT_Bike', 1000, 0, 300).monthsToPayoff, 4);
     expect(loan('UAT_Card', 100000, 24, 500).monthsToPayoff, -1);
+  });
+
+  testWidgets('DEBT-3 the schedule says why it has no rows', (tester) async {
+    Future<void> show(DebtLoan debt) => tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: AmortizationScheduleWidget(debt: debt, currency: 'INR'))));
+    await show(loan('UAT_Family', 50000, 0, 0));
+    expect(find.text('No monthly payment is set.'), findsOneWidget);
+    await show(loan('UAT_Card', 100000, 24, 2000));
+    expect(find.text('The payment only covers the interest, so the balance stays the same.'),
+        findsOneWidget);
+    await show(loan('UAT_Card', 100000, 24, 500));
+    expect(find.textContaining('does not cover the interest'), findsOneWidget);
+    await show(loan('UAT_Home', 500000, 10, 10623.52));
+    expect(find.textContaining('Amortization Schedule'), findsOneWidget);
   });
 }

@@ -14,6 +14,9 @@ import '../../models/account.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
 
+/// A yearly rate as typed, with up to two decimals: 8.65, 10, 10.35.
+String _rate(double percent) => NumberFormat('0.##').format(percent);
+
 class DebtsPage extends ConsumerStatefulWidget {
   const DebtsPage({super.key});
 
@@ -202,7 +205,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                       children: [
                                         const Text('Interest Rate', style: TextStyle(fontSize: 10, color: Colors.grey)),
                                         const SizedBox(height: 2),
-                                        Text('${debt.interestRate.toStringAsFixed(1)}%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                        Text('${_rate(debt.interestRate)}%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                       ],
                                     ),
                                     Column(
@@ -243,7 +246,9 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                             child: Text(
                                               payoffMonths == -1
                                                   ? 'Will never pay off with current payment.'
-                                                  : 'Timeline: $payoffMonths months (Interest: ${CurrencyFormatter.format(totalInterest, currency)})',
+                                                  : payoffMonths == 0
+                                                      ? 'Paid off'
+                                                      : 'Timeline: $payoffMonths months (Interest: ${CurrencyFormatter.format(totalInterest, currency)})',
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w500,
@@ -529,12 +534,19 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 12),
 
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: TextFormField(
                       controller: _interestController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Interest Rate %', prefixIcon: Icon(Icons.percent)),
+                      decoration: const InputDecoration(
+                        labelText: 'Interest Rate %',
+                        prefixIcon: Icon(Icons.percent),
+                        // The payoff maths reads the rate as yearly.
+                        helperText: '% a year. Cards often show a monthly rate: 3.5% a month is 42% a year.',
+                        helperMaxLines: 4,
+                      ),
                       validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid rate' : null,
                     ),
                   ),
@@ -636,12 +648,20 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
     DateTime paymentDate = widget.debt.startDate.isAfter(DateTime.now())
         ? widget.debt.startDate
         : DateTime.now();
-    if (payment <= tempBalance * rate && tempBalance > 0) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
+    // In paise, as the lender charges it: one month's interest against the payment.
+    final interestMinor = widget.debt.monthInterestMinor;
+    final paymentMinor = widget.debt.monthlyPaymentMinorUnits;
+    if (widget.debt.balanceMinorUnits > 0 && paymentMinor <= interestMinor) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text(
-          'The monthly payment does not cover the interest, so this debt will keep growing.',
-          style: TextStyle(fontSize: 12, color: AppColors.expense),
+          paymentMinor == 0
+              ? 'No monthly payment is set.'
+              : paymentMinor < interestMinor
+                  ? 'The monthly payment does not cover the interest, so this debt will keep growing.'
+                  : 'The payment only covers the interest, so the balance stays the same.',
+          style: TextStyle(
+              fontSize: 12, color: paymentMinor < interestMinor ? AppColors.expense : Colors.grey),
         ),
       );
     }
@@ -853,7 +873,7 @@ class StrategyComparisonCard extends StatelessWidget {
                       ...avalancheList.map((d) => Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(
-                          '- ${d.name} (${d.interestRate.toStringAsFixed(1)}%)',
+                          '- ${d.name} (${_rate(d.interestRate)}%)',
                           style: const TextStyle(fontSize: 10),
                         ),
                       )),
