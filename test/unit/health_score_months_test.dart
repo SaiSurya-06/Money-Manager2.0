@@ -33,9 +33,9 @@ void main() {
         'start_date': '2024-01-01', 'created_at': '2024-01-01',
       });
 
-  Future<void> goal(String name, int targetMinor) => db.insert('savings_goal', {
+  Future<void> goal(String name, int targetMinor, {DateTime? by}) => db.insert('savings_goal', {
         'name': name, 'target_amount': targetMinor / 100, 'target_amount_minor': targetMinor,
-        'current_amount': 0.0, 'current_amount_minor': 0,
+        'current_amount': 0.0, 'current_amount_minor': 0, 'target_date': by?.toIso8601String(),
         'color': '000000', 'icon': 'x', 'created_at': now.toIso8601String(),
       });
 
@@ -123,6 +123,16 @@ void main() {
     final state = await loaded();
     expect(state.completedHistory, isEmpty);
     expect(state.aiGoalProjections.single.monthsRemaining, closeTo(4, 1e-9));
+  });
+
+  test('AN-04 a dated goal is on track from one finished month, with its odds worked out', () async {
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(1, 10)); // 1,00,000 last month
+    await ledger.entry(bank, food, 'expense', 8000000, date: day(1, 12)); // saved 20,000
+    await goal('UAT_Trip', 12000000, by: DateTime(now.year + 1, now.month, now.day)); // 1,20,000 in a year
+
+    final trip = (await loaded()).aiGoalProjections.single;
+    expect(trip.status, 'On Track', reason: '6 months at 20,000 a month, not Lagging on empty months');
+    expect(trip.probability, closeTo(100, 0.01), reason: 'about 2,40,000 expected against 1,20,000 needed');
   });
 
   test('AN-09 a paid-off loan is not a monthly payment in the score', () async {
