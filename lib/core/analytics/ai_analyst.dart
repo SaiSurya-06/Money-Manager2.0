@@ -106,32 +106,14 @@ class AiAnalyst {
     Map<String, List<double>> categoryMonthlyHistories,
   ) {
     final totalHistory = history.map((e) => e.expense).toList();
-    double predicted = totalHistory.isEmpty ? 0.0 : totalHistory.last;
-    double rSquared = 0.0;
-    String confidence = 'Low';
+    final fit = _forecastSeries(totalHistory);
+    final double predicted = fit.predicted;
+    final double rSquared = fit.rSquared;
+    final String confidence = fit.confidence;
     String direction = 'stable';
     double changePct = 0.0;
 
-    final n = totalHistory.length;
-    if (n >= 2) {
-      predicted = FinancialEngine.forecastDoubleExponentialSmoothing(totalHistory);
-      // Goodness of fit: how well the same model, run on the months before each month,
-      // predicted that month. At least two such months are needed, otherwise the
-      // confidence stays 'Low' (Audit v2 #95).
-      if (n >= 4) {
-        final actual = totalHistory.sublist(2);
-        final meanY = actual.reduce((a, b) => a + b) / actual.length;
-        double ssResiduals = 0.0;
-        double ssTotal = 0.0;
-        for (int i = 2; i < n; i++) {
-          final oneStep = FinancialEngine.forecastDoubleExponentialSmoothing(totalHistory.sublist(0, i));
-          ssResiduals += math.pow(totalHistory[i] - oneStep, 2);
-          ssTotal += math.pow(totalHistory[i] - meanY, 2);
-        }
-        rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : (ssResiduals == 0 ? 1.0 : 0.0);
-        confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
-      }
-
+    if (totalHistory.length >= 2) {
       final previous = totalHistory.last;
       if (previous > 0) {
         changePct = (predicted - previous) / previous * 100;
@@ -142,7 +124,7 @@ class AiAnalyst {
     // Category-level forecasts
     final Map<String, double> categoryForecasts = {};
     categoryMonthlyHistories.forEach((catName, spends) {
-      categoryForecasts[catName] = FinancialEngine.forecastDoubleExponentialSmoothing(spends);
+      categoryForecasts[catName] = _forecastSeries(spends).predicted;
     });
 
     return AiSpendingForecast(
@@ -152,6 +134,36 @@ class AiAnalyst {
       confidenceRating: confidence,
       changePercentage: changePct,
       categoryForecasts: categoryForecasts,
+    );
+  }
+
+  /// Next month of [series] (oldest first) by Holt's smoothing, with how well the same model,
+  /// run on the months before each month, predicted that month. At least two such months are
+  /// needed, otherwise the confidence stays 'Low' (Audit v2 #95). A trend that does not fit
+  /// (always so under four months) is not projected: next month is last month, so a partial
+  /// first month or a category first used last month is no '+80%' rise (A10).
+  static ({double predicted, double rSquared, String confidence}) _forecastSeries(List<double> series) {
+    final n = series.length;
+    if (n == 0) return (predicted: 0.0, rSquared: 0.0, confidence: 'Low');
+    double rSquared = 0.0;
+    String confidence = 'Low';
+    if (n >= 4) {
+      final actual = series.sublist(2);
+      final meanY = actual.reduce((a, b) => a + b) / actual.length;
+      double ssResiduals = 0.0;
+      double ssTotal = 0.0;
+      for (int i = 2; i < n; i++) {
+        final oneStep = FinancialEngine.forecastDoubleExponentialSmoothing(series.sublist(0, i));
+        ssResiduals += math.pow(series[i] - oneStep, 2);
+        ssTotal += math.pow(series[i] - meanY, 2);
+      }
+      rSquared = ssTotal > 0 ? (1 - (ssResiduals / ssTotal)).clamp(0.0, 1.0) : (ssResiduals == 0 ? 1.0 : 0.0);
+      confidence = rSquared >= 0.7 ? 'High' : (rSquared >= 0.4 ? 'Medium' : 'Low');
+    }
+    return (
+      predicted: confidence == 'Low' ? series.last : FinancialEngine.forecastDoubleExponentialSmoothing(series),
+      rSquared: rSquared,
+      confidence: confidence,
     );
   }
 

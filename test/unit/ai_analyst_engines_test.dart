@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/analytics/ai_analyst.dart';
 import 'package:money_manager/models/savings_goal.dart';
 import 'package:money_manager/models/transaction.dart';
+import 'package:money_manager/providers/analytics_provider.dart';
 
 /// AiAnalyst behind the Analytics forecast, anomalies and goal timelines, on invented INR data
 /// (engines pass 1).
@@ -47,6 +48,31 @@ void main() {
       expect(flagged.map((a) => a.amount), [15000]);
       expect(flagged.single.averageAmount, closeTo(490, 1e-9));
       expect(AiAnalyst.detectAnomalies(fiveSaturdays(800), {3: 'Food'}, 'INR'), isEmpty);
+    });
+  });
+
+  group('A10 a trend that does not fit is not projected', () {
+    List<MonthlyComparison> months(List<double> spent) =>
+        [for (final e in spent) MonthlyComparison(month: 'UAT', income: 80000, expense: e)];
+
+    test('a partial first month then 50,000 forecasts 50,000, not a +80% rise', () {
+      for (final spent in [<double>[10000, 50000], <double>[10000, 50000, 50000, 50000]]) {
+        final f = AiAnalyst.calculateForecast(months(spent), const {
+          'Food': [0, 5000],
+          'Travel': [3000, 5000, 5000, 5000],
+        });
+        expect(f.predictedExpense, 50000);
+        expect(f.trendDirection, 'stable');
+        expect(f.changePercentage, 0);
+        expect(f.categoryForecasts, {'Food': 5000, 'Travel': 5000});
+      }
+    });
+
+    test('a steady rise that fits is still projected', () {
+      final f = AiAnalyst.calculateForecast(months([40000, 45000, 50000, 55000]), const {});
+      expect(f.confidenceRating, 'High');
+      expect(f.trendDirection, 'upward');
+      expect(f.predictedExpense, greaterThan(55000));
     });
   });
 }
