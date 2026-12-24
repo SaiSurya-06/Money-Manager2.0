@@ -163,6 +163,46 @@ void main() {
         expect(s['spendable_balance'], 350000.0);
       });
 
+      test('debts carry months and interest left, a linked debt names its account, goals their pace', () async {
+        final food = await addCategory('UAT_Food', 'expense');
+        final salary = await addCategory('UAT_Salary', 'income');
+        final bank = await addAccount('UAT_Bank', 50000000);
+        final card = await addAccount('UAT_Card', -6000000, type: 'Credit Card');
+        await add(bank, 'UAT_Salary', salary, 8500000, 'income', '2026-08-01');
+        Future<void> debt(String name, int balanceMinor, int paymentMinor, double rate, {int? linked}) =>
+            db.insert('debt_loan', {
+              'name': name, 'type': 'loan', 'balance': balanceMinor / 100, 'balance_minor': balanceMinor,
+              'original_amount': 90000, 'original_amount_minor': 9000000, 'interest_rate': rate,
+              'monthly_payment': paymentMinor / 100, 'monthly_payment_minor': paymentMinor,
+              'start_date': '2026-01-01', 'created_at': '2026-01-01', 'linked_account_id': linked,
+            });
+        await debt('UAT_Home loan', 180000000, 2500000, 8.5);
+        // The tracker says 50,000, but the card it is linked to owes 60,000.
+        await debt('UAT_Card debt', 5000000, 500000, 36, linked: card);
+        await debt('UAT_Family loan', 2000000, 0, 0);
+        final car = await db.insert('savings_goal', {
+          'name': 'UAT_Car', 'target_amount': 800000, 'target_amount_minor': 80000000, 'current_amount': 160000,
+          'current_amount_minor': 16000000, 'target_date': '2028-06-30', 'color': '0', 'icon': 'x', 'created_at': '2026-01-01',
+        });
+        for (final m in ['09', '10', '11', '12']) {
+          await add(bank, 'Savings: UAT_Car', food, 600000, 'expense', '2026-$m-05', kind: 'goal_contribution', owner: car);
+        }
+        await add(bank, 'Withdrawal: UAT_Car', salary, 300000, 'income', '2026-10-20', kind: 'goal_withdrawal', owner: car);
+
+        final facts = await FinanceFactsLoader.load(db, today: today);
+        final debts = {for (final d in (facts['debts'] as List).cast<Map>()) d['name']: d};
+        expect((debts['UAT_Home loan']!['months_to_pay_off'], debts['UAT_Home loan']!['interest_left']), (102, 726617.2));
+        expect(debts['UAT_Card debt'], {
+          'name': 'UAT_Card debt', 'type': 'loan', 'balance_is_account': 'UAT_Card',
+          'interest_rate_percent_per_year': 36.0, 'monthly_payment': 5000.0,
+          'months_to_pay_off': 16, 'interest_left': 15497.98,
+        }, reason: "worked out on the card's 60,000, not the tracker's 50,000");
+        expect(debts['UAT_Family loan']!.containsKey('months_to_pay_off'), isFalse, reason: 'no monthly payment');
+        // Sep–Nov: 6,000 × 3 − 3,000 = 15,000, so 5,000 a month; 6,40,000 left takes 128 months.
+        final goal = (facts['goals'] as List).single as Map;
+        expect((goal['saved_per_month_recently'], goal['months_to_target_at_that_pace']), (5000.0, 128));
+      });
+
       test('splits count once, internal moves are left out, and private titles and notes never go', () async {
         Future<int> cat(String n, String t) =>
             db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});

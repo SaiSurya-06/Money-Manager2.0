@@ -81,20 +81,29 @@ class FinanceFactsLoader {
     ''', sameDays);
 
     final worth = await NetWorth.load(db);
-    final debts = [
-      for (final d in worth.debts)
-        if (d.balanceMinorUnits <= 0)
-          {'name': d.name, 'type': d.type, 'status': 'paid off'}
-        else
-          {
-            'name': d.name,
-            'type': d.type,
-            'balance': d.balance,
-            'interest_rate_percent_per_year': d.interestRate,
-            'monthly_payment': d.monthlyPayment,
-            'months_to_pay_off': d.monthsToPayoff < 0 ? 'never at this payment' : d.monthsToPayoff,
-          }
-    ];
+    final accountNames = {for (final a in worth.accounts) a.id: a.name};
+    final debts = <Map<String, Object?>>[];
+    for (final d in worth.debts) {
+      if (d.balanceMinorUnits <= 0) {
+        debts.add({'name': d.name, 'type': d.type, 'status': 'paid off'});
+        continue;
+      }
+      // A debt linked to an active account owes what that account owes, as net worth counts it:
+      // its balance is that account's, already in accounts, so it is named, not repeated.
+      final linked = accountNames[d.linkedAccountId];
+      final owed = d.withLinkedBalance(worth.accounts);
+      final months = owed.monthsToPayoff;
+      debts.add({
+        'name': d.name,
+        'type': d.type,
+        if (linked != null) 'balance_is_account': linked else 'balance': d.balance,
+        'interest_rate_percent_per_year': d.interestRate,
+        'monthly_payment': d.monthlyPayment,
+        if (owed.balanceMinorUnits > 0 && d.monthlyPaymentMinorUnits > 0)
+          'months_to_pay_off': months < 0 ? 'never at this payment' : months,
+        if (months > 0 && owed.totalInterestPaid > 0) 'interest_left': owed.totalInterestPaid,
+      });
+    }
     // A paid-off debt asks for nothing more. A payment on a debt linked to an active account is
     // recorded as a transfer, so average spending leaves it out.
     // shortcut: a linked loan's EMI typed as a plain expense instead is then counted twice; no rule
@@ -106,6 +115,15 @@ class FinanceFactsLoader {
         .where((d) => activeAccounts.contains(d.linkedAccountId))
         .fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
 
+    // Money put into each goal less money taken out, per month, over the last 3 full months.
+    final goalMoves = await db.rawQuery('''
+      SELECT entry_owner_id AS goal, strftime('%Y-%m', date) AS m,
+        SUM(CASE WHEN entry_kind = '${LedgerRules.goalContribution}' THEN 1 ELSE -1 END * amount_minor) AS net
+      FROM transaction_log
+      WHERE parent_id IS NULL AND entry_kind IN ('${LedgerRules.goalContribution}', '${LedgerRules.goalWithdrawal}')
+        AND date >= ? AND date < ?
+      GROUP BY goal, m
+    ''', ['${FinanceFacts.monthKey(DateTime(now.year, now.month - 3))}-01', '${FinanceFacts.monthKey(now)}-01']);
     var goalsNeed = 0;
     final goals = <Map<String, Object?>>[];
     for (final g in worth.goals) {
@@ -117,12 +135,26 @@ class FinanceFactsLoader {
         perMonth = left ~/ (monthsLeft < 1 ? 1 : monthsLeft);
         goalsNeed += perMonth;
       }
+      // Only full months since both the records and the goal began.
+      final start = firstRecord != null && firstRecord.isAfter(g.createdAt) ? firstRecord : g.createdAt;
+      final paceMonths = math.min(3, FinanceFacts.fullMonths(start, now));
+      final since = FinanceFacts.monthKey(DateTime(now.year, now.month - paceMonths));
+      final pace = paceMonths == 0
+          ? 0
+          : goalMoves
+                  .where((r) => r['goal'] == g.id && (r['m'] as String).compareTo(since) >= 0)
+                  .fold<int>(0, (s, r) => s + (r['net'] as int)) ~/
+              paceMonths;
       goals.add({
         'name': g.name,
         'target': g.targetAmount,
         'saved': g.currentAmount,
         'target_date': due == null ? null : FinanceFacts.monthKey(due),
         'saving_needed_per_month': perMonth == null ? null : rupees(perMonth),
+        if (left > 0 && paceMonths > 0) ...{
+          'saved_per_month_recently': rupees(pace),
+          if (pace > 0) 'months_to_target_at_that_pace': (left + pace - 1) ~/ pace,
+        },
       });
     }
 
