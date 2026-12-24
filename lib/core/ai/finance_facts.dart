@@ -194,7 +194,8 @@ class AnswerConfidence {
     final known = <double>[];
     void walk(Object? v) {
       if (v is num) {
-        known.add(v.toDouble());
+        // An answer writes an amount owed or short without its minus ("the card owes 60,000").
+        known.add(v.toDouble().abs());
       } else if (v is Map) {
         v.values.forEach(walk);
       } else if (v is List) {

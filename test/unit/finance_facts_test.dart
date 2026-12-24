@@ -350,6 +350,8 @@ void main() {
           reason: "the facts' own currency symbol is read");
       expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
       expect(rated('Spending ₹65,000 less ₹16,000 kept is ₹49,000.'), startsWith('Confidence: High (92%)'));
+      expect(rated('The card owes ₹60,000.', {'accounts': [{'balance': -60000.0}]}), startsWith('Confidence: High (92%)'),
+          reason: 'an amount owed is written without its minus');
       expect(
           AnswerConfidence.rate(fullMonths: 24, answer: 'About ₹65,000 a month.', facts: {
             'summary': {'months_averaged': 0, 'average_monthly_spending': 65000.0},
