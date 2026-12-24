@@ -159,8 +159,9 @@ class AnswerConfidence {
   }
 
   /// From the months of records behind the answer, the share of its money
-  /// figures found in [facts] (or shown in the answer as the sum or difference
-  /// of two checked figures), and the AI's own rating when it gave one.
+  /// figures found in [facts] (or the sum or difference of two siblings there,
+  /// or shown in the answer as the sum or difference of two checked figures),
+  /// and the AI's own rating when it gave one.
   static AnswerConfidence rate({
     required int fullMonths,
     String? answer,
@@ -202,14 +203,33 @@ class AnswerConfidence {
 
   static int _uncheckedFigures(String answer, Object facts) {
     final known = <double>[];
-    void walk(Object? v) {
+    // Sums and differences of siblings: the numbers under one map, or under one key across a
+    // list ("target − saved", "November − October", "bank + cash").
+    final pairs = <double>[];
+    void pair(List<double> g) {
+      for (var i = 0; i < g.length; i++) {
+        for (var j = i + 1; j < g.length; j++) {
+          pairs..add((g[i] + g[j]).abs())..add((g[i] - g[j]).abs());
+        }
+      }
+    }
+
+    void walk(Object? v, {bool siblings = true}) {
       if (v is num) {
         // An answer writes an amount owed or short without its minus ("the card owes 60,000").
         known.add(v.toDouble().abs());
       } else if (v is Map) {
-        v.values.forEach(walk);
+        if (siblings) pair([for (final x in v.values) if (x is num) x.toDouble()]);
+        // Two of the latest records added together are no figure the user asked for.
+        v.forEach((k, x) => walk(x, siblings: siblings && k != 'recent_records'));
       } else if (v is List) {
-        v.forEach(walk);
+        final maps = v.whereType<Map>();
+        for (final k in siblings ? {for (final m in maps) ...m.keys} : const <Object?>{}) {
+          pair([for (final m in maps) if (m[k] case final num x) x.toDouble()]);
+        }
+        for (final x in v) {
+          walk(x, siblings: siblings);
+        }
       }
     }
 
@@ -220,7 +240,9 @@ class AnswerConfidence {
         if (_figureValue(m) case final x? when x > 0) x
     ];
     bool near(double a, double b, double share) => (a - b).abs() <= math.max(1, b.abs() * share);
-    final checked = [for (final x in figures) known.any((k) => near(x, k, 0.01))];
+    final checked = [
+      for (final x in figures) known.any((k) => near(x, k, 0.01)) || pairs.any((p) => near(x, p, 0.001))
+    ];
     // A sum or difference of two checked figures the answer shows is checked too
     // ("65,000 + 16,000 = 81,000"); a chain of sums is checked over the rounds.
     for (var grew = true; grew;) {

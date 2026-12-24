@@ -356,14 +356,28 @@ void main() {
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 99).percent, 92);
     });
 
-    test('lakh, k and rupees are read; a sum counts only when the answer shows it; no averaged month is never High', () {
+    test('lakh, k and rupees are read; a sum counts when the answer shows it or its parts sit together; '
+        'no averaged month is never High', () {
       String rated(String answer, [Object? other]) =>
           AnswerConfidence.rate(fullMonths: 6, answer: answer, facts: other ?? facts).line;
-      // 81,000 is 65,000 + 16,000, but the answer does not show the sum.
-      for (final made in ['You need about ₹1.2 lakh a month.', 'Save ₹95k by June.', 'Keep 95,000 rupees aside.', 'Aim for ₹81,000.',
+      for (final made in ['You need about ₹1.2 lakh a month.', 'Save ₹95k by June.', 'Keep 95,000 rupees aside.',
           'Aim for Rs.1,23,457 a month.', 'Aim for INR1,23,457.']) {
         expect(rated(made), endsWith("1 figure is the AI's own estimate"), reason: made);
       }
+      // Two figures side by side in the facts: 65,000 + 16,000, target − saved, December − November.
+      final more = {
+        ...facts,
+        'goals': [{'name': 'UAT_Car', 'target': 100000.0, 'saved': 60000.0}],
+        'months': [{'month': '2026-11', 'spending': 30000.0}, {'month': '2026-12', 'spending': 33200.0}],
+      };
+      for (final derived in ['Aim for ₹81,000.', 'You still need ₹40,000 for the Car goal.',
+          'Spending rose by ₹3,200 from November to December.']) {
+        expect(rated(derived, more), startsWith('Confidence: High (92%)'), reason: derived);
+      }
+      expect(rated('Two of your latest records come to ₹1,700.', {
+        ...facts,
+        'recent_records': [{'amount': 1200.0}, {'amount': 500.0}],
+      }), endsWith('estimate'), reason: 'two of the latest records are not a figure the phone worked out');
       expect(rated('About KD 950 a month.', {'currency': 'KWD', ...facts}), endsWith('estimate'),
           reason: "the facts' own currency symbol is read");
       expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
