@@ -33,7 +33,7 @@ class AiProvider {
       'https://opencode.ai/inference/openai/v1',
       modelsUrl: 'https://opencode.ai/inference/v1/models', preferred: ['haiku', 'mini', 'flash']);
   static const nvidia = AiProvider('nvidia', 'NVIDIA', AiFormat.openAi,
-      'https://integrate.api.nvidia.com/v1', preferred: ['instruct']);
+      'https://integrate.api.nvidia.com/v1', preferred: ['flash', 'mini', 'instruct']);
   static const openRouter = AiProvider('openrouter', 'OpenRouter', AiFormat.openAi,
       'https://openrouter.ai/api/v1', preferred: ['flash', 'mini', 'haiku']);
   static const groq = AiProvider('groq', 'Groq', AiFormat.openAi,

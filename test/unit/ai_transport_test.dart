@@ -111,6 +111,53 @@ void main() {
   });
 
   group('the model Connect picks', () {
+    test('models that cannot chat are left out, and NVIDIA starts from its fast chat models', () async {
+      final (nvidia, _) = fake(conn(AiProvider.nvidia, ''), list: {
+        'data': [
+          {'id': 'nvidia/riva-translate-4b-instruct-v2'},
+          {'id': 'bigcode/starcoder2-15b'},
+          {'id': 'fastino/gliner2-pii'},
+          {'id': 'nvidia/nvclip'},
+          {'id': 'nvidia/uat-decision-8b', 'supported_endpoints': ['/v1/decisions', '/v1/systemone']},
+          {'id': 'nvidia/uat-chat', 'supported_endpoints': ['/v1/chat/completions']},
+          {'id': 'nvidia/uat-unlisted', 'supported_endpoints': <String>[]},
+          {'id': 'z-ai/glm-5.3-flash'},
+          {'id': 'minimaxai/minimax-m3.1-flash'},
+          {'id': 'thinkingmachines/inkling-2-mini'},
+        ]
+      });
+      final models = await nvidia.listModels();
+      expect(models, ['minimaxai/minimax-m3.1-flash', 'nvidia/uat-chat', 'nvidia/uat-unlisted',
+          'thinkingmachines/inkling-2-mini', 'z-ai/glm-5.3-flash']);
+      expect(AiClient.rankModels(AiProvider.nvidia, models).take(3),
+          ['z-ai/glm-5.3-flash', 'minimaxai/minimax-m3.1-flash', 'thinkingmachines/inkling-2-mini']);
+
+      final (router, _) = fake(conn(AiProvider.openRouter, ''), list: {
+        'data': [
+          {'id': 'amazon/uat-1.0:batch', 'endpoints': ['/api/v1/batches']},
+          {'id': 'amazon/uat-1.0', 'endpoints': ['/api/v1/chat/completions', '/api/v1/responses']},
+        ]
+      });
+      expect(await router.listModels(), ['amazon/uat-1.0']);
+
+      final (openCode, _) = fake(conn(AiProvider.openCode, ''), list: {
+        'data': [
+          {'id': 'uat-luna-decision', 'type': 'decision'},
+          {'id': 'uat-omni-flash', 'type': 'video'},
+          {'id': 'uat-haiku', 'type': 'chat'},
+        ]
+      });
+      expect(await openCode.listModels(), ['uat-haiku']);
+
+      // Claude marks every entry "model"; all of them chat.
+      final (claude, _) = fake(conn(AiProvider.claude, ''), list: {
+        'data': [
+          {'id': 'claude-sonnet-5-5', 'type': 'model'},
+        ]
+      });
+      expect(await claude.listModels(), ['claude-sonnet-5-5']);
+    });
+
     test('a dated snapshot is the same version as its alias, so the alias comes first', () {
       expect(AiClient.rankModels(AiProvider.openAi, ['gpt-5-mini-2025-08-07', 'gpt-5.4-mini-2026-03-17', 'gpt-5.4-mini', 'gpt-5.1-mini', 'gpt-5-mini']),
           ['gpt-5.4-mini', 'gpt-5.4-mini-2026-03-17', 'gpt-5.1-mini', 'gpt-5-mini', 'gpt-5-mini-2025-08-07']);

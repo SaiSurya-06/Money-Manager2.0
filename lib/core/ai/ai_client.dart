@@ -259,6 +259,14 @@ class AiClient {
     final ids = <String>[];
     for (final m in data) {
       if (m is! Map || m['id'] is! String) continue;
+      // NVIDIA and OpenRouter name the paths a model answers on, and OpenCode its kind: some
+      // models take only decisions, batches, images or speech.
+      final listed = m['supported_endpoints'] ?? m['endpoints'];
+      final paths = listed is List ? listed.whereType<String>() : const <String>[];
+      if (paths.isNotEmpty && !paths.any((p) => p.endsWith('/chat/completions'))) continue;
+      if (const ['embedding', 'image', 'video', 'speech', 'transcription', 'realtime', 'decision'].contains(m['type'])) {
+        continue;
+      }
       // Gemini lists ids as "models/<id>" but takes the bare id in requests.
       final id = (m['id'] as String).replaceFirst(RegExp(r'^models/'), '');
       // shortcut: kept in memory, so after a restart these get low effort again until Connect your
@@ -266,9 +274,10 @@ class AiClient {
       if (connection.providerId == 'openrouter' && !_lowEffortHelps(m['reasoning'])) _plain.add('$_base $id');
       ids.add(id);
     }
-    // Image, speech and embedding models cannot answer text questions.
+    // Image, speech, embedding, translation, code-completion and extraction models cannot answer
+    // text questions.
     const notChat = ['embed', 'image', 'tts', 'whisper', 'audio', 'speech', 'moderation', 'video',
-        'dall-e', 'transcri', 'rerank', 'guard'];
+        'dall-e', 'transcri', 'rerank', 'guard', 'translate', 'starcoder', 'gliner', 'clip'];
     return ids.where((id) => !notChat.any(id.toLowerCase().contains)).toList()..sort();
   }
 
