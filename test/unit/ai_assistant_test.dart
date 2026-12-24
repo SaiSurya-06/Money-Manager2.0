@@ -537,6 +537,18 @@ void main() {
       expect(read('sent 500 to meera'), 'expense 500.0 Meera');
     });
 
+    test('a note that someone will pay the user back keeps it from being income; "us" is the user, not the US', () {
+      expect(read('ravi paid 500 to me'), 'income 500.0 Ravi');
+      for (final paid in ['spent 800 on cab, office will pay me back', 'paid 500 for the book ravi gave me']) {
+        expect(read(paid), isNull, reason: 'the user paid, so not sure which way it went: $paid');
+      }
+      final client = EntryParser.parse('client paid us 50000 in HDFC', accounts, today: today)!;
+      expect((client.type, client.title, client.accountId), ('income', 'Client', 3));
+      expect(read('mom gave us 2000 for groceries'), 'income 2000.0 Mom for groceries');
+      expect(read('paid US visa fee 16000'), 'expense 16000.0 US visa fee');
+      expect(EntryParser.parse('moved 2000 to US stocks', accounts, today: today)!.type, 'transfer');
+    });
+
     test('a card bill paid is a move into the card; a purchase on the card stays spending', () {
       final withCard = [account(1, 'HDFC'), account(3, 'SBI Card').copyWith(type: 'Credit Card')];
       ParsedEntry? card(String text) => EntryParser.parse(text, withCard, today: today);

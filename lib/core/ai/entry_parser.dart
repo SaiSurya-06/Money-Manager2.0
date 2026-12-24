@@ -38,8 +38,10 @@ class EntryParser {
   };
   static const _incomeVerbs = {'received', 'got', 'earned', 'credited'};
   static const _transferVerbs = {'transferred', 'transfer', 'moved', 'move', 'sent'};
-  // Someone else paid the user: "ravi paid me 500", "mom gave me 2000", "ravi transferred 500 to me".
-  static final _toMe = RegExp(r'\b(?:paid|pay|gave|sent|send|transferred|transfer)\s+me\b|\bto\s+me\b');
+  // Someone else paid the user: "ravi paid me 500", "client paid us 50000", "ravi transferred 500 to me".
+  // "us" before another word is the country: "paid US visa fee 16000", "moved 2000 to US stocks".
+  static final _toMe = RegExp(
+      r'\b(?:paid|pay|gave|sent|send|transferred|transfer|to)\s+(me|us(?!\s+(?!(?:in|into|for|on|via|by|from|rs|inr)\b)[a-z]))\b');
   static final _gotPaid = RegExp(r'\b(?:got|get)\s+paid\b');
   // A card's bill right after its name ("sbi card bill", "sbi credit card dues"), or a card bill unnamed.
   static final _billAfter = RegExp(r'^\s+(?:credit\s+)?(?:card\s+)?(?:bill|due|dues|payment)\b');
@@ -232,13 +234,17 @@ class EntryParser {
     final amount = found.single;
     if (amount.value <= 0) return null;
 
-    final words = RegExp(r"[a-z]+").allMatches(lower).map((m) => m.group(0)!).toSet();
+    final tokens = RegExp(r"[a-z]+").allMatches(lower).map((m) => m.group(0)!).toList();
+    final words = tokens.toSet();
 
     String? type;
-    final toMe = _toMe.hasMatch(lower);
+    final toMe = _toMe.firstMatch(lower)?[1]; // "me" or "us"
     final gotPaid = _gotPaid.hasMatch(lower);
-    if (toMe || gotPaid) {
-      type = 'income'; // "ravi paid me 500", "got paid 50000": money that came in
+    if (toMe != null || gotPaid) {
+      // "ravi paid me 500", "got paid 50000": money that came in. A second paying verb ("spent 800 on cab,
+      // office will pay me back") means the user paid as well: not sure which way it went.
+      if (tokens.where((t) => _expenseVerbs.contains(t) || _transferVerbs.contains(t)).length > 1) return null;
+      type = 'income';
     } else if (words.any(_transferVerbs.contains)) {
       // "sent 500 to Ravi" is spending unless it names one of the user's accounts as the target.
       final target = _after(lower, 'to', named);
@@ -285,7 +291,7 @@ class EntryParser {
     }
 
     final date = dated.date ?? _day(today ?? DateTime.now());
-    final title = _title(text, amount.start, amount.end, named, skip: {if (toMe) 'me', if (gotPaid) 'get'});
+    final title = _title(text, amount.start, amount.end, named, skip: {if (toMe != null) toMe, if (gotPaid) 'get'});
     return ParsedEntry(
       type: type,
       amount: amount.value,
