@@ -656,5 +656,24 @@ void main() {
       final g = AiCategorizationHelper.guess('Shopping at mall', 'expense', const [], cats);
       expect((g.isSure, g.categoryId), (true, 4));
     });
+
+    test('merchant words match whole words only, and common Indian names are known', () {
+      final seeded = [cat(1, 'Food'), cat(2, 'Transport'), cat(5, 'Rent'), cat(6, 'Utilities')];
+      for (final asked in ['Cabbage', 'Gift for parent', 'Business lunch', 'Watermelon']) {
+        expect(AiCategorizationHelper.guess(asked, 'expense', const [], seeded).isSure, isFalse, reason: asked);
+      }
+      expect(AiCategorizationHelper.guess('Swiggy', 'expense', const [], seeded).categoryId, 1);
+      expect(AiCategorizationHelper.guess('Jio recharge', 'expense', const [], seeded).categoryId, 6);
+      expect(AiCategorizationHelper.guess('Cabs to airport', 'expense', const [], seeded).categoryId, 2);
+    });
+
+    test('small words are not learned, and a merchant word for another category is asked about', () {
+      final history = [for (var i = 0; i < 70; i++) tx('Lunch at office', 1), for (var i = 0; i < 30; i++) tx('Bus to office', 2)];
+      final withFun = [...cats, cat(7, 'Entertainment')];
+      expect(AiCategorizationHelper.guess('Movie at PVR', 'expense', history, withFun).categoryId, 7);
+      final mixed = AiCategorizationHelper.guess('Movie with office friends', 'expense', history, withFun);
+      expect((mixed.isSure, mixed.candidates.first), (false, 7));
+      expect(AiCategorizationHelper.guess('Lunch at canteen', 'expense', history, withFun).categoryId, 1);
+    });
   });
 }

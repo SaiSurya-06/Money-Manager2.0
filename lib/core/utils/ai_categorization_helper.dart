@@ -147,19 +147,22 @@ class AiCategorizationHelper {
         return CategoryGuess(c.id, candidatesWith(c.id));
       }
     }
-    // 3. Title words the user has used before point clearly to one category.
+    final keyword = _keywordCategory(clean, eligible);
+    // 3. Title words the user has used before point clearly to one category. A merchant word for
+    // another category ("Movie with office friends") makes it a question, that category first.
     if (known.isNotEmpty && weights[ranked.first]! / sum >= 0.6) {
+      if (keyword != null && keyword != ranked.first) return CategoryGuess(null, candidatesWith(keyword));
       return CategoryGuess(ranked.first, candidatesWith(ranked.first));
     }
     // 4. A well-known merchant word, when the user has that category.
-    final keyword = _keywordCategory(clean, eligible);
     if (keyword != null) return CategoryGuess(keyword, candidatesWith(keyword));
     return CategoryGuess(null, candidatesWith(null));
   }
 
   static int? _keywordCategory(String lowerTitle, List<Category> categories) {
     for (final entry in _fallbackKeywords.entries) {
-      if (!lowerTitle.contains(entry.key)) continue;
+      // Whole words, plural allowed: "cab" is not in "cabbage", nor "rent" in "parent".
+      if (!RegExp('(?<![a-z])${RegExp.escape(entry.key)}(?:s|es)?(?![a-z])').hasMatch(lowerTitle)) continue;
       for (final c in categories) {
         if (c.name.toLowerCase().contains(entry.value.toLowerCase())) return c.id;
       }
@@ -167,12 +170,15 @@ class AiCategorizationHelper {
     return null;
   }
 
+  // Small words say nothing about a category: the "at" of "Lunch at office" must not file "Movie at PVR".
+  static const _smallWords = {'on', 'for', 'at', 'to', 'from', 'in', 'into', 'via', 'by', 'with', 'of', 'the', 'an', 'and', 'my'};
+
   static List<String> _tokenize(String text) {
     return text
         .toLowerCase()
         .replaceAll(RegExp(r'[^\w\s]'), '')
         .split(RegExp(r'\s+'))
-        .where((t) => t.length >= 2)
+        .where((t) => t.length >= 2 && !_smallWords.contains(t))
         .toList();
   }
 
@@ -184,7 +190,13 @@ class AiCategorizationHelper {
     'bus': 'Transport',
     'metro': 'Transport',
     'train': 'Transport',
-    
+    'ola': 'Transport',
+    'rapido': 'Transport',
+    'irctc': 'Transport',
+    'petrol': 'Transport',
+    'diesel': 'Transport',
+    'fastag': 'Transport',
+
     'starbucks': 'Food',
     'mcdonald': 'Food',
     'burger': 'Food',
@@ -192,17 +204,27 @@ class AiCategorizationHelper {
     'cafe': 'Food',
     'coffee': 'Food',
     'dine': 'Food',
-    'restaur': 'Food',
+    'restaurant': 'Food',
     'grocery': 'Food',
     'supermarket': 'Food',
-    
+    'swiggy': 'Food',
+    'zomato': 'Food',
+    'blinkit': 'Food',
+    'zepto': 'Food',
+    'bigbasket': 'Food',
+    'dmart': 'Food',
+
     'netflix': 'Entertainment',
     'spotify': 'Entertainment',
     'steam': 'Entertainment',
     'hulu': 'Entertainment',
     'cinema': 'Entertainment',
     'movie': 'Entertainment',
-    
+    'pvr': 'Entertainment',
+    'inox': 'Entertainment',
+    'hotstar': 'Entertainment',
+    'bookmyshow': 'Entertainment',
+
     'salary': 'Salary',
     'payroll': 'Salary',
     'bonus': 'Salary',
@@ -210,18 +232,26 @@ class AiCategorizationHelper {
     'rent': 'Rent',
     'landlord': 'Rent',
     
+    'electricity': 'Utilities',
     'electric': 'Utilities',
     'power': 'Utilities',
     'water': 'Utilities',
     'gas': 'Utilities',
     'telecom': 'Utilities',
     'internet': 'Utilities',
-    
+    'jio': 'Utilities',
+    'airtel': 'Utilities',
+    'recharge': 'Utilities',
+    'broadband': 'Utilities',
+
     'hospital': 'Health',
     'doctor': 'Health',
     'clinic': 'Health',
     'pharmacy': 'Health',
     'dentist': 'Health',
+    'pharmeasy': 'Health',
+    'medplus': 'Health',
+    '1mg': 'Health',
   };
 
   static int? _keywordMatch(String lowerTitle, List<Category> categories) {
