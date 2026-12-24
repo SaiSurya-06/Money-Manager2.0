@@ -757,6 +757,13 @@ void main() {
       expect(AiCategorizationHelper.guess('Lunch at canteen', 'expense', history, withFun).categoryId, 1);
     });
 
+    test("a merchant word the user files under their own category stays there, over the built-in list", () {
+      final own = [cat(1, 'Food'), cat(2, 'Transport'), cat(9, 'Groceries'), cat(10, 'Fuel')];
+      final history = [for (var i = 0; i < 20; i++) tx('Blinkit order', 9), for (var i = 0; i < 20; i++) tx('Petrol HP', 10)];
+      expect(AiCategorizationHelper.guess('Blinkit milk', 'expense', history, own).categoryId, 9);
+      expect(AiCategorizationHelper.guess('Petrol Indian Oil', 'expense', history, own).categoryId, 10);
+    });
+
     test('a record saved under a subcategory teaches the subcategory, not its parent', () {
       const chaat = Category(id: 8, name: 'Chaat', icon: 'category', color: '757575', isDefault: false, type: 'expense', parentId: 1);
       final g = AiCategorizationHelper.guess('Pani puri', 'expense', [tx('Pani puri', 1, sub: 8)], [...cats, chaat]);

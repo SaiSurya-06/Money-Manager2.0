@@ -69,22 +69,29 @@ class AiCategorizationHelper {
     }
     final keyword = _keywordCategory(clean, eligible);
     // 3. Title words the user has used before point clearly to one category. A merchant word for
-    // another category ("Movie with office friends") makes it a question, that category first.
+    // another category ("Movie with office friends") makes it a question, that category first, unless
+    // the user files that word under the winner more often ("Blinkit" in their own Groceries).
     if (known.isNotEmpty && weights[ranked.first]! / sum >= 0.6) {
-      if (keyword != null && keyword != ranked.first) return CategoryGuess(null, candidatesWith(keyword));
+      if (keyword != null &&
+          keyword.id != ranked.first &&
+          (words[ranked.first]?[keyword.word] ?? 0) <= (words[keyword.id]?[keyword.word] ?? 0)) {
+        return CategoryGuess(null, candidatesWith(keyword.id));
+      }
       return CategoryGuess(ranked.first, candidatesWith(ranked.first));
     }
     // 4. A well-known merchant word, when the user has that category.
-    if (keyword != null) return CategoryGuess(keyword, candidatesWith(keyword));
+    if (keyword != null) return CategoryGuess(keyword.id, candidatesWith(keyword.id));
     return CategoryGuess(null, candidatesWith(null));
   }
 
-  static int? _keywordCategory(String lowerTitle, List<Category> categories) {
+  /// The category of the first well-known merchant word in [lowerTitle], and that word as written.
+  static ({int id, String word})? _keywordCategory(String lowerTitle, List<Category> categories) {
     for (final entry in _fallbackKeywords.entries) {
       // Whole words, plural allowed: "cab" is not in "cabbage", nor "rent" in "parent".
-      if (!RegExp('(?<![a-z])${RegExp.escape(entry.key)}(?:s|es)?(?![a-z])').hasMatch(lowerTitle)) continue;
+      final m = RegExp('(?<![a-z])${RegExp.escape(entry.key)}(?:s|es)?(?![a-z])').firstMatch(lowerTitle);
+      if (m == null) continue;
       for (final c in categories) {
-        if (c.name.toLowerCase().contains(entry.value.toLowerCase())) return c.id;
+        if (c.name.toLowerCase().contains(entry.value.toLowerCase())) return (id: c.id!, word: m[0]!);
       }
     }
     return null;
