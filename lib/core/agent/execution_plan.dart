@@ -194,21 +194,29 @@ class ConversationMemory {
                 ? DateTime(last.comparisonYear!, last.comparisonMonth!)
                 : DateTime(targetYear, targetMonth - 1))
             : null;
+    // An answer about all of the user's money ("and my income?") takes no earlier filter, only the
+    // period: the planner clears the filters for it, and a cleared filter is not one left unsaid.
+    final whole = const {'income_summary', 'savings_rate', 'bills_due', 'subscription_summary'}
+        .contains(newPlan.responseType);
     final merged = ExecutionPlan(
       intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
       responseType: responseType,
-      merchant: newEntity ? newPlan.merchant : last.merchant,
-      category: newEntity ? newPlan.category : last.category,
-      minAmount: newPlan.minAmount ?? last.minAmount,
-      maxAmount: newPlan.maxAmount ?? last.maxAmount,
+      merchant: whole || newEntity ? newPlan.merchant : last.merchant,
+      category: whole || newEntity ? newPlan.category : last.category,
+      minAmount: whole ? newPlan.minAmount : newPlan.minAmount ?? last.minAmount,
+      maxAmount: whole ? newPlan.maxAmount : newPlan.maxAmount ?? last.maxAmount,
       targetMonth: targetMonth,
       targetYear: targetYear,
       comparisonMonth: before?.month ?? newPlan.comparisonMonth,
       comparisonYear: before?.year ?? newPlan.comparisonYear,
-      paymentMethod: newPlan.paymentMethod ?? last.paymentMethod,
-      // A day or week is the period itself, so it goes when the follow-up takes another period.
-      timeFilter: newPlan.timeFilter ?? (keepPeriod || !RulePlanner.readsDays(last.timeFilter) ? last.timeFilter : null),
-      targetType: newPlan.targetType ?? last.targetType,
+      paymentMethod: whole ? newPlan.paymentMethod : newPlan.paymentMethod ?? last.paymentMethod,
+      // A day or week is the period itself, so it goes when the follow-up takes another period. Any
+      // other time filter ("weekend") is a filter, which an answer about all money does not take.
+      timeFilter: newPlan.timeFilter ??
+          ((keepPeriod && RulePlanner.readsDays(last.timeFilter)) || (!whole && !RulePlanner.readsDays(last.timeFilter))
+              ? last.timeFilter
+              : null),
+      targetType: whole ? newPlan.targetType : newPlan.targetType ?? last.targetType,
       requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : last.requiredTools,
       requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : last.requiredStrategies,
       needsForecast: newPlan.needsForecast || last.needsForecast,

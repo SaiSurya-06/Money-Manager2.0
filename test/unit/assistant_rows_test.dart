@@ -489,6 +489,47 @@ void main() {
         expect(p.merchant, isNull);
         expect((p.targetMonth, p.comparisonMonth), (11, 10));
       });
+
+      test('M1 a follow-up about income or the savings rate takes none of the earlier filters', () async {
+        await add('UAT_Salary', 9000000, 'income', '2026-11-01');
+        await add('Swiggy order', 80000, 'expense', '2026-11-05');
+        await add('UAT_Rent', 4680000, 'expense', '2026-11-03');
+        Future<FinancialContext> follow(String first, String q) async {
+          final memory = ConversationMemory();
+          memory.mergeNewPlan(await planner().plan(first, memory), query: first);
+          return run(q, memory.mergeNewPlan(await planner().plan(q, memory), query: q));
+        }
+
+        // 90,000.00 in; 800.00 + 46,800.00 spent; 42,400.00 left, 47.1% of income.
+        const income = 'You recorded **₹90,000.00** of income in November 2026. Spending in November 2026 was '
+            '**₹47,600.00**, so income minus spending is **₹42,400.00**.';
+        const rate = 'You saved **47.1%** of your income in November 2026: **₹90,000.00** came in, '
+            '**₹47,600.00** was spent, and **₹42,400.00** was left.';
+        final swiggy = await follow('How much did I spend at Swiggy in November?', 'what about my income?');
+        expect((swiggy.plan.responseType, swiggy.plan.merchant, swiggy.plan.targetType, swiggy.plan.targetMonth),
+            ('income_summary', null, null, 11));
+        expect(swiggy.coaching.summary, income);
+        expect((await follow('How much did I spend in November?', 'What about my income?')).coaching.summary, income);
+        expect((await follow('expenses below 5000 in november', 'what about my income?')).coaching.summary, income);
+        expect((await follow('How much did I spend by card in November?', 'And my savings rate?')).coaching.summary, rate);
+        // Another follow-up still keeps the merchant.
+        final october = await follow('How much did I spend at Swiggy in November?', 'what about October?');
+        expect((october.plan.merchant, october.plan.targetType, october.plan.targetMonth), ('swiggy', 'expense', 10));
+      });
+
+      test('M1 a follow-up about income keeps a day as its period, but not a weekend filter', () async {
+        Future<ExecutionPlan> follow(String first, String q) async {
+          final memory = ConversationMemory();
+          memory.mergeNewPlan(await planner().plan(first, memory), query: first);
+          return memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+        }
+
+        final today = await follow('How much did I spend today?', 'what about my income?');
+        expect((today.responseType, today.timeFilter, today.targetMonth, today.targetYear, today.targetType),
+            ('income_summary', 'today', null, null, null));
+        final weekend = await follow('spending on weekends in November', 'and my income?');
+        expect((weekend.responseType, weekend.timeFilter, weekend.targetMonth), ('income_summary', null, 11));
+      });
     });
 
     group('OFF-02 the income that covers the spending', () {
