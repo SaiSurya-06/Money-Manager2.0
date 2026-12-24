@@ -158,6 +158,24 @@ void main() {
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 99).percent, 92);
     });
 
+    test('lakh, k and rupees are read; a sum counts only when the answer shows it; no averaged month is never High', () {
+      String rated(String answer, [Object? other]) =>
+          AnswerConfidence.rate(fullMonths: 6, answer: answer, facts: other ?? facts).line;
+      // 81,000 is 65,000 + 16,000, but the answer does not show the sum.
+      for (final made in ['You need about ₹1.2 lakh a month.', 'Save ₹95k by June.', 'Keep 95,000 rupees aside.', 'Aim for ₹81,000.']) {
+        expect(rated(made), endsWith("1 figure is the AI's own estimate"), reason: made);
+      }
+      expect(rated('About KD 950 a month.', {'currency': 'KWD', ...facts}), endsWith('estimate'),
+          reason: "the facts' own currency symbol is read");
+      expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
+      expect(rated('Spending ₹65,000 less ₹16,000 kept is ₹49,000.'), startsWith('Confidence: High (92%)'));
+      expect(
+          AnswerConfidence.rate(fullMonths: 24, answer: 'About ₹65,000 a month.', facts: {
+            'summary': {'months_averaged': 0, 'average_monthly_spending': 65000.0},
+          }).line,
+          'Confidence: Medium (55%) · less than one full month of records');
+    });
+
     test('an offline answer that fell back to the overview says so', () {
       expect(AnswerConfidence.rate(fullMonths: 4, unmatchedQuestion: true).line,
           startsWith('Confidence: Low (40%) · I could not match this question exactly'));

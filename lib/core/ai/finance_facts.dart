@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import '../utils/money.dart';
+
 /// Income and spending of one calendar month, in paise, counted with the
 /// shared ledger rules (transfers, card payments and goal moves left out,
 /// split parts counted once).
@@ -107,11 +111,24 @@ class AnswerConfidence {
   /// The line shown under an answer.
   String get line => 'Confidence: $label ($percent%) · $reason';
 
-  static final _rupeeFigure = RegExp(r'(?:₹|\brs\.?|\binr)\s*([\d,]+(?:\.\d+)?)', caseSensitive: false);
+  /// A money figure: a currency mark before the number or a word such as
+  /// "rupees" after it, with any k, lakh or crore ("1.2 lakh", "95k").
+  static RegExp _moneyFigure(String symbol) => RegExp(
+      r'(?:(₹|[$€£¥]|\brs\b\.?|\binr\b' '${symbol.isEmpty ? '' : '|${RegExp.escape(symbol)}'}' r')\s*)?'
+      r'(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)\b)?(?:\s*(rupees?\b|rs\b\.?|inr\b))?',
+      caseSensitive: false);
 
-  /// From the months of records behind the answer, the share of its rupee
-  /// figures found in [facts] (or as a sum or difference of two of them), and
-  /// the AI's own rating when it gave one.
+  static double? _figureValue(RegExpMatch m) {
+    if (m[1] == null && m[4] == null) return null; // a bare number is a count or a date, not money
+    final unit = (m[3] ?? '').toLowerCase();
+    final times = unit.isEmpty ? 1 : unit == 'k' || unit == 'thousand' ? 1e3 : unit.startsWith('c') ? 1e7 : 1e5;
+    final n = double.tryParse(m[2]!.replaceAll(',', ''));
+    return n == null ? null : n * times;
+  }
+
+  /// From the months of records behind the answer, the share of its money
+  /// figures found in [facts] (or shown in the answer as the sum or difference
+  /// of two checked figures), and the AI's own rating when it gave one.
   static AnswerConfidence rate({
     required int fullMonths,
     String? answer,
@@ -119,17 +136,20 @@ class AnswerConfidence {
     int? aiRating,
     bool unmatchedQuestion = false,
   }) {
-    var percent = fullMonths >= 6
+    // With no month averaged, the figures rest on part of this month alone: never High.
+    final Object? summary = facts is Map ? facts['summary'] : null;
+    final months = summary is Map && summary['months_averaged'] == 0 ? 0 : fullMonths;
+    var percent = months >= 6
         ? 92
-        : fullMonths >= 3
+        : months >= 3
             ? 85
-            : fullMonths >= 1
+            : months >= 1
                 ? 72
                 : 55;
     final reasons = <String>[
-      fullMonths == 0
+      months == 0
           ? 'less than one full month of records'
-          : 'based on $fullMonths full month${fullMonths == 1 ? '' : 's'} of records',
+          : 'based on $months full month${months == 1 ? '' : 's'} of records',
     ];
     if (unmatchedQuestion) {
       percent = percent < 40 ? percent : 40;
@@ -160,25 +180,27 @@ class AnswerConfidence {
     }
 
     walk(facts);
-    // shortcut: pairs only from the first 300 figures, so a long history stays fast; raise if answers
-    // that quote sums of older months are marked as estimates.
-    final pool = known.take(300).toList();
-    bool close(double a, double b) => (a - b).abs() <= (b.abs() * 0.01 < 1 ? 1 : b.abs() * 0.01);
-    bool found(double x) {
-      if (pool.any((k) => close(x, k))) return true;
-      for (var i = 0; i < pool.length; i++) {
-        for (var j = i + 1; j < pool.length; j++) {
-          if (close(x, pool[i] + pool[j]) || close(x, (pool[i] - pool[j]).abs())) return true;
+    final Object? code = facts is Map ? facts['currency'] : null;
+    final figures = [
+      for (final m in _moneyFigure(code is String ? Money.getSymbol(code).trim() : '').allMatches(answer))
+        if (_figureValue(m) case final x? when x > 0) x
+    ];
+    bool near(double a, double b, double share) => (a - b).abs() <= math.max(1, b.abs() * share);
+    final checked = [for (final x in figures) known.any((k) => near(x, k, 0.01))];
+    // A sum or difference of two checked figures the answer shows is checked too
+    // ("65,000 + 16,000 = 81,000"); a chain of sums is checked over the rounds.
+    for (var grew = true; grew;) {
+      grew = false;
+      for (var i = 0; i < figures.length; i++) {
+        for (var j = 0; j < figures.length && !checked[i]; j++) {
+          for (var k = j + 1; k < figures.length && !checked[i]; k++) {
+            if (i == j || i == k || !checked[j] || !checked[k]) continue;
+            final (a, b) = (figures[j], figures[k]);
+            if (near(figures[i], a + b, 0.001) || near(figures[i], (a - b).abs(), 0.001)) checked[i] = grew = true;
+          }
         }
       }
-      return false;
     }
-
-    var unchecked = 0;
-    for (final m in _rupeeFigure.allMatches(answer)) {
-      final x = double.tryParse(m.group(1)!.replaceAll(',', ''));
-      if (x != null && x > 0 && !found(x)) unchecked++;
-    }
-    return unchecked;
+    return checked.where((c) => !c).length;
   }
 }
