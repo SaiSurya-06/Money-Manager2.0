@@ -150,4 +150,17 @@ class LedgerRules {
   /// Spending that counts against a budget. Every budget comparison uses this (#20).
   static String budgetSpending(String r) =>
       '${spending(r)} AND $r.is_budget_included = 1';
+
+  /// Whether category alias [c] is the system 'Total Budget' category, whose budget is the
+  /// Budgets page's overall cap (as overallBudgetCategoryId reads it).
+  static String isOverallCap(String c) =>
+      "($c.name = 'Total Budget' AND ($c.is_system = 1 OR $c.is_default = 1))";
+
+  /// Paise that budget alias [b] (its category aliased [c]) has spent in its month. The overall
+  /// cap counts all budget spending but its own category, as the Budgets page does (FR-4).
+  static String budgetSpentMinor(String b, String c) => '''COALESCE((SELECT SUM(r.amount_minor)
+      FROM $categoryRows r
+      WHERE ${budgetSpending('r')} AND r.date >= $b.month || '-01' AND r.date < date($b.month || '-01', '+1 month')
+        AND CASE WHEN ${isOverallCap(c)} THEN r.category_id != $b.category_id
+          ELSE r.category_id = $b.category_id END), 0)''';
 }

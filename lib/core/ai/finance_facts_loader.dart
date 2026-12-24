@@ -91,14 +91,15 @@ class FinanceFactsLoader {
     final accountNames = {for (final a in worth.accounts) a.id: a.name};
     final debts = <Map<String, Object?>>[];
     for (final d in worth.debts) {
-      if (d.balanceMinorUnits <= 0) {
+      // A debt linked to an active account owes what that account owes, as net worth and the
+      // Debts page count it: its balance is that account's, already in accounts, so it is named,
+      // not repeated.
+      final owed = d.withLinkedBalance(worth.accounts);
+      if (owed.balanceMinorUnits <= 0) {
         debts.add({'name': d.name, 'type': d.type, 'status': 'paid off'});
         continue;
       }
-      // A debt linked to an active account owes what that account owes, as net worth counts it:
-      // its balance is that account's, already in accounts, so it is named, not repeated.
       final linked = accountNames[d.linkedAccountId];
-      final owed = d.withLinkedBalance(worth.accounts);
       final months = owed.monthsToPayoff;
       debts.add({
         'name': d.name,
@@ -115,7 +116,7 @@ class FinanceFactsLoader {
     // recorded as a transfer, so average spending leaves it out.
     // shortcut: a linked loan's EMI typed as a plain expense instead is then counted twice; no rule
     // tells it apart without comparing names, which NetWorth forbids. Revisit if such entries get tagged.
-    final open = [for (final d in worth.debts) if (d.balanceMinorUnits > 0) d];
+    final open = [for (final d in worth.debts) if (d.withLinkedBalance(worth.accounts).balanceMinorUnits > 0) d];
     final activeAccounts = {for (final a in worth.accounts) a.id};
     final debtPayments = open.fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
     final debtPaymentsOutsideSpending = open
@@ -167,9 +168,7 @@ class FinanceFactsLoader {
 
     final budgets = await db.rawQuery('''
       SELECT c.name AS category, b.limit_amount AS limit_amount,
-        COALESCE((SELECT SUM(r.amount_minor) FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
-            AND r.date >= b.month || '-01' AND r.date < date(b.month || '-01', '+1 month')), 0) AS spent
+        ${LedgerRules.budgetSpentMinor('b', 'c')} AS spent
       FROM budget b JOIN category c ON b.category_id = c.id
       WHERE b.month = ?
     ''', [FinanceFacts.monthKey(now)]);

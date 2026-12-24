@@ -2,6 +2,7 @@ import '../core/finance/net_worth.dart';
 import 'debts_provider.dart';
 import 'savings_goals_provider.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show debugPrintStack;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/app_logger.dart';
@@ -578,11 +579,19 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final Map<int, Map<String, double>> historyByCatAndMonth = {};
       // What the finished months had spent by today's day of the month, per category (AN-06).
       final Map<int, double> historyByThisDay = {};
+      // This month's spending already entered for later days, per category (FR-1).
+      final Map<int, double> laterThisMonth = {};
 
       for (var row in txRows) {
         final dateStr = row['date'] as String;
         // An entry dated after today has not happened yet; a time part on today's date is fine (MISS-2).
-        if (dateStr.substring(0, 10).compareTo(todayStr) > 0) continue;
+        if (dateStr.substring(0, 10).compareTo(todayStr) > 0) {
+          if (dateStr.startsWith(currentMonth) && row['type'] == 'expense' && countsCategory(row)) {
+            final catId = row['category_id'] as int;
+            laterThisMonth[catId] = (laterThisMonth[catId] ?? 0.0) + (row['amount'] as num).toDouble();
+          }
+          continue;
+        }
         final date = DateTime.tryParse(dateStr) ?? now;
         final catId = row['category_id'] as int;
         final amount = (row['amount'] as num).toDouble();
@@ -646,10 +655,13 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         final histAvg = categoryHistoricalAverage[catId] ?? 0.0;
         // Spent so far plus what a finished month went on to spend after this day of it, so
         // rent paid on the 1st is not multiplied by the days in the month. Without a finished
-        // month this month's pace is all there is (AN-06).
+        // month this month's pace is all there is (AN-06). A bill already entered for a later
+        // day stands in for that rest, not on top of it, as monthEndSpendMinor counts it (FR-1).
+        final later = laterThisMonth[catId] ?? 0.0;
+        final soFar = curSpend - later;
         final projected = completedMonths.isEmpty
-            ? (curSpend / elapsedDaysSafe) * totalDaysInMonth
-            : curSpend + histAvg - (historyByThisDay[catId] ?? 0.0) / completedMonths.length;
+            ? math.max((soFar / elapsedDaysSafe) * totalDaysInMonth, curSpend)
+            : soFar + math.max(later, histAvg - (historyByThisDay[catId] ?? 0.0) / completedMonths.length);
 
         categoryTrendsList.add(CategoryTrend(
           categoryId: catId,
@@ -695,29 +707,44 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final transactionCount = LedgerRules.totalTransactions(transactions).length;
       final last6MonthsIncome = scoredHistory.map((e) => e.income).toList();
       
-      // A paid-off debt keeps its row and EMI, but nothing is paid on it any more (AN-09).
-      final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan WHERE balance_minor > 0");
+      // A paid-off debt keeps its row and EMI, but nothing is paid on it any more (AN-09). A debt
+      // linked to an active account owes what that account owes, as the Debts page reads it (FR-2).
+      final List<Map<String, dynamic>> debtData = await db.rawQuery('''
+        SELECT SUM(d.monthly_payment) AS total FROM debt_loan d
+        LEFT JOIN account a ON a.id = d.linked_account_id AND a.is_archived = 0
+        WHERE CASE WHEN a.id IS NULL THEN d.balance_minor > 0 ELSE a.balance_minor < 0 END''');
       final debtPayments = debtData.isNotEmpty ? (debtData.first['total'] as num?)?.toDouble() ?? 0.0 : 0.0;
 
       // Savings and Investments budgets are money set aside, so going past them is not
       // overspending, as on the Money Map (#31, MISS-1).
       final List<Map<String, dynamic>> budgetsData = await db.rawQuery('''
-        SELECT b.limit_amount, COALESCE((SELECT SUM(r.amount_minor) / 100.0
-          FROM ${LedgerRules.categoryRows} r
-          WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
-            AND r.date >= b.month || '-01' AND r.date < date(b.month || '-01', '+1 month')), 0) AS spent
-        FROM budget b WHERE b.month = ?
+        SELECT b.limit_amount, ${LedgerRules.budgetSpentMinor('b', 'c')} / 100.0 AS spent,
+          ${LedgerRules.isOverallCap('c')} AS is_overall
+        FROM budget b LEFT JOIN category c ON c.id = b.category_id WHERE b.month = ?
           AND COALESCE(b.group_name, '') NOT IN (${savingsBudgetGroups.map((_) => '?').join(', ')})
       ''', [currentMonth, ...savingsBudgetGroups]);
       double totalBudgetLimits = 0.0;
       double exceededAmount = 0.0;
+      double? capLimit;
+      double capOver = 0.0;
       for (var b in budgetsData) {
         final limit = (b['limit_amount'] as num).toDouble();
         final spend = (b['spent'] as num).toDouble();
+        if (b['is_overall'] == 1) {
+          capLimit = limit;
+          capOver = spend - limit;
+          continue;
+        }
         totalBudgetLimits += limit;
         if (spend > limit) {
           exceededAmount += (spend - limit);
         }
+      }
+      // The overall cap holds the category budgets' spending, so when it is set the month is
+      // measured on it, and an overspend inside it counts once, as the budget analyzer does (FR-4).
+      if (capLimit != null && capLimit > 0) {
+        totalBudgetLimits = capLimit;
+        if (capOver > exceededAmount) exceededAmount = capOver;
       }
       final budgetCompliance = totalBudgetLimits > 0 
           ? ((totalBudgetLimits - exceededAmount) / totalBudgetLimits * 100).clamp(0.0, 100.0) 

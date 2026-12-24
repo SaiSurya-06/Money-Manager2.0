@@ -308,19 +308,50 @@ void main() {
         expect((goal['saved_per_month_recently'], goal['months_to_target_at_that_pace']), (5000.0, 128));
       });
 
+      test('a linked loan whose account owes nothing is paid off, and the overall cap counts all budget spending', () async {
+        final food = await addCategory('UAT_Food', 'expense');
+        final rent = await addCategory('UAT_Rent', 'expense');
+        final cap = await db.insert('category',
+            {'name': 'Total Budget', 'icon': 'x', 'color': '000000', 'type': 'expense', 'is_system': 1});
+        final bank = await addAccount('UAT_Bank', 50000000);
+        final loanAccount = await addAccount('UAT_Car loan account', 0, type: 'Credit Card');
+        await db.insert('debt_loan', {
+          'name': 'UAT_Car loan', 'type': 'loan', 'balance': 50000, 'balance_minor': 5000000,
+          'original_amount': 90000, 'original_amount_minor': 9000000, 'interest_rate': 9.5,
+          'monthly_payment': 10000, 'monthly_payment_minor': 1000000,
+          'start_date': '2026-01-01', 'created_at': '2026-01-01', 'linked_account_id': loanAccount,
+        });
+        await add(bank, 'UAT_Lunch', food, 3000000, 'expense', '2026-12-05');
+        await add(bank, 'UAT_Flat', rent, 4000000, 'expense', '2026-12-06');
+        for (final (category, limit) in [(cap, 5000000), (food, 2000000)]) {
+          await db.insert('budget', {'category_id': category, 'month': '2026-12', 'limit_amount': limit / 100, 'limit_amount_minor': limit});
+        }
+
+        final facts = await FinanceFactsLoader.load(db, today: today);
+        // The tracker still says 50,000, but the account it is paid into is cleared, as the Debts page shows.
+        expect((facts['debts'] as List).single, {'name': 'UAT_Car loan', 'type': 'loan', 'status': 'paid off'});
+        final s = facts['summary'] as Map;
+        expect((s['debt_payments_per_month'], s['debt_payments_not_in_spending_per_month']), (0.0, 0.0));
+        final budgets = {for (final b in (facts['budgets_this_month'] as List).cast<Map>()) b['category']: b['spent']};
+        expect(budgets, {'Total Budget': 70000.0, 'UAT_Food': 30000.0},
+            reason: 'the overall cap is set against all budget spending, as on the Budgets page');
+      });
+
       test('splits count once, internal moves are left out, and private titles and notes never go', () async {
         Future<int> cat(String n, String t) =>
             db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});
         final food = await cat('UAT_Food', 'expense');
         final salary = await cat('UAT_Salary', 'income');
         final rent = await cat('UAT_Rent', 'expense');
-        Future<int> acct(String n, int minor) => db.insert('account', {
-              'name': n, 'type': 'Bank', 'balance': minor / 100, 'balance_minor': minor,
+        Future<int> acct(String n, int minor, {String type = 'Bank'}) => db.insert('account', {
+              'name': n, 'type': type, 'balance': minor / 100, 'balance_minor': minor,
               'initial_balance': minor / 100, 'initial_balance_minor': minor,
               'icon': 'x', 'color': '#000000', 'is_shared': 0, 'created_at': '2026-01-01',
             });
         final bank = await acct('UAT_Bank', 10000000);
         final cash = await acct('UAT_Cash', 500000);
+        // The account the home loan is paid into: it still owes 10,000.
+        final loanAccount = await acct('UAT_Home loan account', -1000000, type: 'Credit Card');
         Future<int> tx(String title, int category, int minor, String type, String date,
                 {String? note, int private = 0, int? parent, int? to, String recurrence = 'none'}) =>
             db.insert('transaction_log', {
@@ -354,7 +385,7 @@ void main() {
             });
         await debt('Car loan', 5000000, 500000);
         // Paid through its linked account: a transfer, so not in spending.
-        await debt('Home loan', 1000000, 200000, linked: cash);
+        await debt('Home loan', 1000000, 200000, linked: loanAccount);
         await debt('Old phone', 0, 300000);
 
         final facts = await FinanceFactsLoader.load(db, today: today);
@@ -382,7 +413,8 @@ void main() {
             reason: 'a split is one record, under the categories its parts went to');
         expect(all, isNot(contains('UAT_NOTE_TEXT')));
         expect(all, isNot(contains('for someone')));
-        expect(facts['net_worth'], 75000.0, reason: '₹1,05,000 in accounts + ₹20,000 goal − ₹50,000 loan');
+        expect(facts['net_worth'], 65000.0,
+            reason: '₹1,05,000 in bank and cash − ₹10,000 the loan account owes + ₹20,000 goal − ₹50,000 loan');
       });
     });
   });

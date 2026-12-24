@@ -94,4 +94,14 @@ void main() {
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     expect(trend('UAT_Travel').projectedMonthEnd, closeTo(3000 / now.day * daysInMonth, 1e-6));
   });
+
+  test('FR-1 a bill already entered for later this month is projected once, not on top of the usual rest', () async {
+    // Needs a later day this month that the finished months also have.
+    if (now.day >= 28) return;
+    await ledger.entry(bank, travel, 'expense', 500000, date: day(2, 28)); // 5,000 on the 28th
+    await ledger.entry(bank, travel, 'expense', 500000, date: day(1, 28));
+    await ledger.entry(bank, travel, 'expense', 500000, date: day(0, 28)); // this month's, entered ahead
+    final trend = await trends();
+    expect(trend('UAT_Travel').projectedMonthEnd, closeTo(5000, 1e-9));
+  });
 }
