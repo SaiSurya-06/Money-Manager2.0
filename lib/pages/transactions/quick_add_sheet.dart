@@ -90,7 +90,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     });
     try {
       final entry = await _read(text);
-      if (entry != null) await _record(entry);
+      if (entry != null && mounted) await _record(entry); // closed while the AI answered: save nothing
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -108,6 +108,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     final accounts = ref.read(accountsProvider).orderedActiveAccounts;
     if (accounts.isEmpty) {
       _show(note: 'Add an account first, then you can add records here.');
+      return null;
+    }
+    if (EntryParser.readDate(text) == null) {
+      _show(note: 'That date is not a real day, or two dates are written, so nothing was saved.');
       return null;
     }
     final local = EntryParser.parse(text, accounts);

@@ -191,6 +191,15 @@ void main() {
       expect(await understand({'kind': 'other'}, 'how much tax can I save under 80C'), isA<OffTopicIntent>());
     });
 
+    test('general advice is spotted on the phone too, without a key; own-data questions are not', () {
+      for (final q in ['how much tax can I save under 80C', 'what is GST', 'should I invest in mutual funds', 'how to save tax']) {
+        expect(AiAssistant.looksLikeGeneralAdvice(q), isTrue, reason: q);
+      }
+      for (final q in ['how much tax did I pay this year', 'How to save more?', 'how much SIP did I pay']) {
+        expect(AiAssistant.looksLikeGeneralAdvice(q), isFalse, reason: q);
+      }
+    });
+
     test('a date written in the message is read on the phone, and its day is not an amount', () async {
       final e = await understand(
           {'kind': 'entry', 'type': 'expense', 'amount': 250, 'title': 'Biryani', 'date': '2026-11-09'}, 'biryani 250 on 5 nov');
@@ -311,6 +320,7 @@ void main() {
 
     test('numbers that are not dates stay what they are', () {
       expect(dateOf('bought 1/2 kg onions for 40'), isNot(DateTime(2026, 2, 1)));
+      expect(dateOf('spent 40 on 1/2 plate momos'), isNot(DateTime(2026, 2, 1)));
       final e = EntryParser.parse('paid 50 march rent', accounts, today: today)!;
       expect((e.amount, e.title, e.date), (50.0, 'March rent', today));
     });

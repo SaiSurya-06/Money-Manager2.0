@@ -79,7 +79,7 @@ class EntryParser {
     // Day first, as written in India: "5/11", "05-11-2025". Without a year it must follow "on",
     // and never before a unit ("1/2 kg").
     RegExp(r'(?<![\d.,/])(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})(?![\d/])', caseSensitive: false),
-    RegExp(r'(?<=\bon\s)(\d{1,2})[/-](\d{1,2})(?![\d/.,])(?!\s*(?:kg|g|gm|l|ml|ltr|litres?|dozen)\b)',
+    RegExp(r'(?<=\bon\s)(\d{1,2})[/-](\d{1,2})(?![\d/.,])(?!\s*(?:kg|g|gm|l|ml|ltr|litres?|dozen|plates?|packets?|pieces?|pcs|cups?|bottles?)\b)',
         caseSensitive: false),
     RegExp(r'\b(last\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', caseSensitive: false),
   ];

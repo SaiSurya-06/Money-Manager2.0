@@ -549,6 +549,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           'Type it there, for example "spent 100 on pani puri on 5 nov". Here I answer questions about your money.');
       return null;
     }
+    if (AiAssistant.looksLikeGeneralAdvice(text)) {
+      await _addBotText(_ownDataOnly);
+      return null;
+    }
     final connection = ref.read(aiConnectionProvider);
     if (connection != null) {
       try {

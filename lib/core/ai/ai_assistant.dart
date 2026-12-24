@@ -51,6 +51,17 @@ class AiAssistant {
     'income_summary', 'bills_due', 'subscription_summary', 'affordability', 'financial_review',
   };
 
+  // shortcut: a short list of advice topics the ledger cannot hold, checked on the phone so the
+  // rule also holds without a key; bare "tax", "SIP" or "shares" stay questions, since they can be
+  // the user's own categories. Widen it if users report general questions answered from the ledger.
+  static final _generalAdvice = RegExp(
+      r'\b(?:80c|80ccd|80d|gst|itr|tds|tax (?:regime|slab|slabs|saving|savings|planning)|save (?:on )?tax|'
+      r'tax[- ]saving|invest in|should i invest|mutual funds?)\b',
+      caseSensitive: false);
+
+  /// Whether [text] asks for general tax or investment advice rather than about the user's records.
+  static bool looksLikeGeneralAdvice(String text) => _generalAdvice.hasMatch(text);
+
   static const instruction = '''
 You read one message typed into a personal finance app and turn it into JSON. You never see the user's records; the app does every calculation itself. Reply with a single JSON object and nothing else.
 
@@ -66,6 +77,7 @@ Otherwise it is a question about the user's money. Reply:
 Rules:
 - "comparison" is for comparing two months or asking why spending went up or down.
 - "affordability" is for "can I afford" or "should I buy".
+- Asking how to save more, or where the money goes, is a question about the user's money: use "financial_review".
 - period.kind is "other" when the message asks about a week, a day or a range of dates.
 - When no period is named, use the current month. Work out "last month" from today's date.
 - Amounts are rupees unless another currency is written. "2k" is 2000, "1 lakh" is 100000.''';
