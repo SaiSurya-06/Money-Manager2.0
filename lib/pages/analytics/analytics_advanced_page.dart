@@ -13,6 +13,23 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
 
+/// The Compare tab's rows by category name, in rupees: 'current' from [current] and 'previous'
+/// from [previous]. Names are not unique, so rows sharing one are added together (MISS-5).
+@visibleForTesting
+Map<String, Map<String, double>> mergeCompareRows(
+    List<Map<String, dynamic>> current, List<Map<String, dynamic>> previous) {
+  final merged = <String, Map<String, double>>{};
+  void add(List<Map<String, dynamic>> rows, String key) {
+    for (final row in rows) {
+      final amounts = merged.putIfAbsent(row['name'] as String, () => {'current': 0, 'previous': 0});
+      amounts[key] = amounts[key]! + ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
+    }
+  }
+  add(current, 'current');
+  add(previous, 'previous');
+  return merged;
+}
+
 class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
   const AnalyticsAdvancedPage({super.key});
 
@@ -334,19 +351,9 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         final period1 = data['period1']!;
         final period2 = data['period2']!;
 
-        // Merge categories
-        final Map<String, Map<String, double>> merged = {};
-        for (var row in period1) {
-          final name = row['name'] as String;
-          merged.putIfAbsent(name, () => {'current': 0, 'previous': 0});
-          merged[name]!['current'] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
-          merged[name]!['color'] = 0;
-        }
-        for (var row in period2) {
-          final name = row['name'] as String;
-          merged.putIfAbsent(name, () => {'current': 0, 'previous': 0});
-          merged[name]!['previous'] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
-        }
+        // Merge categories. Two categories can share a name (an archived 'Food' and a new one),
+        // so their amounts are added, not overwritten (MISS-5).
+        final merged = mergeCompareRows(period1, period2);
 
         final entries = merged.entries.toList()..sort((a, b) => b.value['current']!.compareTo(a.value['current']!));
 
@@ -647,10 +654,11 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
               final hex = '0xFF$colorHex';
               final catColor = Color(int.tryParse(hex) ?? 0xFF757575);
 
-              // Map month -> amount
+              // Map month -> amount; two categories with this name add up (MISS-5).
               final Map<String, double> monthAmounts = {};
               for (var row in catData) {
-                monthAmounts[row['month'] as String] = ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
+                final month = row['month'] as String;
+                monthAmounts[month] = (monthAmounts[month] ?? 0.0) + ((row['total_minor'] as num?)?.toInt() ?? 0) / 100;
               }
 
               final spots = <FlSpot>[];
