@@ -44,7 +44,7 @@ class RecommendationService implements Capability<List<FinancialInsight>> {
       // already holds the category budgets' spending (R1).
       final overallId = overallBudgetCategoryId(context.snapshot.categories);
       final ids = {for (final b in context.snapshot.budgets) b.categoryId};
-      final budgeted = overallId != null && ids.contains(overallId)
+      final budgeted = context.snapshot.budgets.any((b) => b.categoryId == overallId && b.limitAmount > 0)
           ? budgetSpends(context.snapshot.transactions, const {}, allExcept: overallId)
           : budgetSpends(context.snapshot.transactions, ids);
       final int? usualMinor = monthEndSpendMinor(budgeted, now);

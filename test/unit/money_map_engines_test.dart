@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/analytics/analyzers/budget_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/cash_flow_predictor.dart';
 import 'package:money_manager/core/analytics/analyzers/expense_analyzer.dart';
+import 'package:money_manager/core/analytics/analyzers/spending_predictor.dart';
 import 'package:money_manager/core/analytics/capability.dart';
 import 'package:money_manager/core/analytics/financial_snapshot.dart';
 import 'package:money_manager/core/analytics/models/money_intelligence_report.dart';
@@ -214,11 +216,12 @@ void main() {
           reason: '2,000 against the cap, not 2,000 + 2,000 against 62,000');
     });
 
-    test('an overspend inside the cap lowers budget compliance once', () async {
+    /// Food spending on 3 December against an overall cap of [cap] and Food 20,000, on the 5th.
+    Future<OrchestratorContext> analysed(double foodSpent, double cap) async {
       final context = OrchestratorContext(FinancialSnapshot(
-        transactions: [tx('expense', food, 45000, DateTime(2026, 12, 3))], categories: categories,
+        transactions: [tx('expense', food, foodSpent, DateTime(2026, 12, 3))], categories: categories,
         budgets: [
-          const Budget(id: 1, categoryId: overall, month: '2026-12', limitAmount: 40000),
+          Budget(id: 1, categoryId: overall, month: '2026-12', limitAmount: cap),
           const Budget(id: 2, categoryId: food, month: '2026-12', limitAmount: 20000),
         ],
         goals: const [], debts: const [], accounts: [bank(200000)], selectedMonth: '2026-12',
@@ -226,10 +229,28 @@ void main() {
       ));
       context.expenseAnalysis = await ExpenseAnalyzer().execute(context);
       await BudgetAnalyzer().execute(context);
+      return context;
+    }
+
+    test('an overspend inside the cap lowers budget compliance once', () async {
+      final context = await analysed(45000, 40000);
       expect(context.totalBudgetLimits, 40000);
       expect(context.budgetedSpent, 45000);
       // Food is 25,000 over, which holds the cap's 5,000: 25,000 of 40,000, not 30,000 of 60,000.
       expect(context.budgetCompliance, closeTo(37.5, 1e-9));
+    });
+
+    test('the projected balance takes off what is left of the cap only', () async {
+      final context = await analysed(2000, 40000);
+      await SpendingPredictor().execute(context);
+      final trend = await CashFlowPredictor().execute(context);
+      expect(trend['2026-12-31'], closeTo(200000 - 38000, 0.01), reason: 'not the 18,000 left of Food as well');
+    });
+
+    test('an overall cap of 0 is no cap: the Food budget is measured alone', () async {
+      final context = await analysed(2000, 0);
+      expect(context.totalBudgetLimits, 20000);
+      expect(context.budgetedSpent, 2000);
     });
   });
 

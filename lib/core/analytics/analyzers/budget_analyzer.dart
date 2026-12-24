@@ -133,8 +133,8 @@ class BudgetAnalyzer implements Capability<BudgetAnalysis> {
 
     // The overall cap already holds the category budgets' spending, so when it is set the month
     // is measured on it alone, and an overspend inside it is counted once (R1).
-    double budgetedSpent = statuses.fold(0.0, (sum, s) => sum + s.spent);
-    final overall = statuses.where((s) => s.categoryId == overallId).firstOrNull;
+    double budgetedSpent = statuses.where((s) => s.categoryId != overallId).fold(0.0, (sum, s) => sum + s.spent);
+    final overall = statuses.where((s) => s.categoryId == overallId && s.limit > 0).firstOrNull;
     if (overall != null) {
       totalBudgetLimits = overall.limit;
       budgetedSpent = overall.spent;

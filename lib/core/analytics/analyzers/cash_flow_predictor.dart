@@ -47,7 +47,7 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
     if (budgetAnalysis != null) {
       // What is left of an overall cap already holds what is left of the category budgets (R1).
       final overallId = overallBudgetCategoryId(context.snapshot.categories);
-      final overall = budgetAnalysis.categoryStatuses.where((s) => s.categoryId == overallId);
+      final overall = budgetAnalysis.categoryStatuses.where((s) => s.categoryId == overallId && s.limit > 0);
       for (var status in overall.isNotEmpty ? overall : budgetAnalysis.categoryStatuses) {
         if (!status.isOverspent && status.limit > status.spent) {
           // Approximate remaining bills budget
