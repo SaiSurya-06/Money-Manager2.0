@@ -230,6 +230,18 @@ void main() {
         expect(figures.expenseCount, 1);
         expect(figures.totalIncomeMinor, 0);
       });
+
+      test('give no savings rate when no income was recorded (MR-09)', () {
+        final rent = Transaction(
+          id: 1, accountId: 1, categoryId: 3, title: 'UAT_Rent', amount: 30000.0, type: 'expense',
+          date: DateTime(2026, 3, 3), isPrivate: false, createdAt: DateTime(2026, 3, 1),
+        );
+
+        expect(IncomeExpenseFigures.compute([rent]).noIncomeNote, startsWith('Deficit'));
+        expect(IncomeExpenseFigures.compute([]).noIncomeNote,
+            'No income or spending was recorded this month.');
+        expect(IncomeExpenseFigures.compute(transactions).noIncomeNote, isNull);
+      });
     });
 
     test('SHA-256 checksum calculation is deterministic', () {

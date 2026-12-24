@@ -80,6 +80,17 @@ void main() {
     expect(await listedMonths(), {'2026-06'});
   });
 
+  test('the automatic report for last month skips a month with nothing recorded (MR-09)', () async {
+    final db = await database.database;
+    await service.checkAndGeneratePreviousMonthReports(1, 'INR');
+    expect(await db.query('monthly_report_catalog'), isEmpty);
+
+    final now = DateTime.now();
+    await rent(DateTime(now.year, now.month - 1, 15));
+    await service.checkAndGeneratePreviousMonthReports(1, 'INR');
+    expect(await db.query('monthly_report_catalog'), hasLength(1));
+  });
+
   test('a pair made before its month ended stays listed but the next generation rebuilds it', () async {
     final now = DateTime.now();
     final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';

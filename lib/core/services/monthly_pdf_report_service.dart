@@ -209,6 +209,13 @@ class IncomeExpenseFigures {
   /// The five largest expenses, largest first.
   final List<Transaction> topExpenses;
 
+  /// What the report says about savings when no income was recorded: there is no rate.
+  String? get noIncomeNote => totalIncomeMinor != 0
+      ? null
+      : totalExpenseMinor > 0
+          ? 'Deficit: spending exceeded income, and no income was recorded this month.'
+          : 'No income or spending was recorded this month.';
+
   static IncomeExpenseFigures compute(List<Transaction> transactions) {
     var totalIncomeMinor = 0;
     var totalExpenseMinor = 0;
@@ -378,6 +385,11 @@ class MonthlyPdfReportService {
   Future<void> checkAndGeneratePreviousMonthReports(int profileId, String currency) async {
     final now = DateTime.now();
     final month = DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1));
+    final db = await AppDatabase.instance.database;
+    // A month with nothing recorded gets no automatic report and no notification.
+    final recorded = await db.query('transaction_log', columns: ['id'],
+        where: 'date >= ? AND date < ?', whereArgs: DateHelpers.monthRange(month), limit: 1);
+    if (recorded.isEmpty) return;
     await generateReportsForMonth(profileId, month, isAuto: true, currency: currency);
   }
 
@@ -648,7 +660,9 @@ class MonthlyPdfReportService {
                 _buildSummaryBlock('Total Income ($incomeCount)', CurrencyFormatter.format(totalIncome, currency), PdfColors.green800),
                 _buildSummaryBlock('Total Expenses ($expenseCount)', CurrencyFormatter.format(totalExpense, currency), PdfColors.red800),
                 _buildSummaryBlock('Net Savings', CurrencyFormatter.format(netSavings, currency), netSavings >= 0 ? PdfColors.green800 : PdfColors.red800),
-                _buildSummaryBlock('Savings Rate', '${savingsRate.toStringAsFixed(1)}%', savingsRate >= 20 ? PdfColors.green800 : PdfColors.orange800),
+                _buildSummaryBlock('Savings Rate',
+                    figures.noIncomeNote == null ? '${savingsRate.toStringAsFixed(1)}%' : 'No income recorded',
+                    savingsRate >= 20 ? PdfColors.green800 : PdfColors.orange800),
               ],
             ),
           ),
@@ -741,9 +755,9 @@ class MonthlyPdfReportService {
           pw.Text('6. Observations & Recommendations', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColors.red900)),
           pw.SizedBox(height: 6),
           pw.Bullet(
-            text: savingsRate >= 20.0
+            text: figures.noIncomeNote ?? (savingsRate >= 20.0
                 ? 'Strong Savings Rate: You saved ${savingsRate.toStringAsFixed(1)}% of your income this month, exceeding the 20% benchmark.'
-                : 'Savings Alert: Your savings rate was ${savingsRate.toStringAsFixed(1)}%. Aim for 20% by curbing top discretionary expenses.',
+                : 'Savings Alert: Your savings rate was ${savingsRate.toStringAsFixed(1)}%. Aim for 20% by curbing top discretionary expenses.'),
             style: const pw.TextStyle(fontSize: 10),
           ),
           if (top5Expenses.isNotEmpty)
