@@ -378,8 +378,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (last == null || last.isMe) return;
       try {
         final fresh = await _dashboardText();
-        // Only while nothing was asked meanwhile, so it never lands under a newer question.
-        if (fresh == null || !mounted || _isTyping || _messages.isEmpty || !identical(_messages.last, last)) return;
+        // Only while nothing was asked meanwhile, so it never lands under a newer question. By its time,
+        // since a chart filled in meanwhile replaces the message object.
+        if (fresh == null || !mounted || _isTyping || _messages.isEmpty ||
+            !identical(_messages.last.timestamp, last.timestamp)) {
+          return;
+        }
         setState(() => _messages.add(ChatMessage(text: fresh, isMe: false, timestamp: DateTime.now())));
         _scrollToBottom();
       } catch (e) {
