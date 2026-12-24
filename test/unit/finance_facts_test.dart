@@ -311,6 +311,9 @@ void main() {
         expect(all, isNot(contains('Secret gift')));
         final secret = (facts['recent_records'] as List).cast<Map>().singleWhere((r) => r['title'] == 'Private record');
         expect(secret.keys.toSet(), {'title', 'type', 'amount'}, reason: 'a private record goes as its amount only');
+        final shop = (facts['recent_records'] as List).cast<Map>().singleWhere((r) => r['title'] == 'Big shop');
+        expect((shop['amount'], shop['category']), (7000.0, 'Split: UAT_Food, UAT_Rent'),
+            reason: 'a split is one record, under the categories its parts went to');
         expect(all, isNot(contains('UAT_NOTE_TEXT')));
         expect(all, isNot(contains('for someone')));
         expect(facts['net_worth'], 75000.0, reason: '₹1,05,000 in accounts + ₹20,000 goal − ₹50,000 loan');

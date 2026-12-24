@@ -210,7 +210,11 @@ class FinanceFactsLoader {
 
     final recent = await db.rawQuery('''
       SELECT r.title AS title, r.is_private AS is_private, r.type AS type, substr(r.date, 1, 10) AS day,
-        r.amount_minor AS amount_minor, COALESCE(c.name, 'Uncategorised') AS category, a.name AS account
+        r.amount_minor AS amount_minor, a.name AS account,
+        -- A split went to its parts' categories, as the category totals count it.
+        COALESCE((SELECT 'Split: ' || group_concat(name, ', ') FROM (SELECT DISTINCT pc.name AS name
+            FROM transaction_log s JOIN category pc ON pc.id = s.category_id WHERE s.parent_id = r.id ORDER BY pc.name)),
+          c.name, 'Uncategorised') AS category
       FROM ${LedgerRules.totalRows} r
         LEFT JOIN category c ON c.id = r.category_id
         LEFT JOIN account a ON a.id = r.account_id
