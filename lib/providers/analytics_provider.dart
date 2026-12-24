@@ -649,7 +649,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final transactionCount = LedgerRules.totalTransactions(transactions).length;
       final last6MonthsIncome = scoredHistory.map((e) => e.income).toList();
       
-      final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan");
+      // A paid-off debt keeps its row and EMI, but nothing is paid on it any more (AN-09).
+      final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan WHERE balance_minor > 0");
       final debtPayments = debtData.isNotEmpty ? (debtData.first['total'] as num?)?.toDouble() ?? 0.0 : 0.0;
 
       final List<Map<String, dynamic>> budgetsData = await db.rawQuery('''

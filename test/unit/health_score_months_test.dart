@@ -121,4 +121,15 @@ void main() {
     expect(state.completedHistory, isEmpty);
     expect(state.aiGoalProjections.single.monthsRemaining, closeTo(4, 1e-9));
   });
+
+  test('AN-09 a paid-off loan is not a monthly payment in the score', () async {
+    await ledger.entry(bank, salary, 'income', 6000000, date: day(1, 10)); // 60,000 last month
+    await ledger.entry(bank, food, 'expense', 3000000, date: day(1, 12)); // 30,000
+    await loan('UAT_CarLoan', balanceMinor: 0, emiMinor: 1500000); // paid off, EMI 15,000 kept
+    await loan('UAT_HomeLoan', balanceMinor: 30000000, emiMinor: 600000); // EMI 6,000
+
+    final state = await loaded();
+    expect(state.healthScore,
+        closeTo(score(income: 60000, expense: 30000, debt: 6000, incomes: [60000]), 1e-9));
+  });
 }
