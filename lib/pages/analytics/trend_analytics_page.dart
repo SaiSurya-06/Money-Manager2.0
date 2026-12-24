@@ -1,7 +1,6 @@
 import '../../providers/planning_state_provider.dart';
 import '../../core/database/database.dart';
 import '../../core/analytics/daily_budget_calculator.dart';
-import '../../core/analytics/analyzers/budget_analyzer.dart';
 import '../../core/database/daos/budget_dao.dart';
 import '../../models/budget.dart';
 import '../../core/finance/ledger_rules.dart';
@@ -245,20 +244,8 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     }
   }
 
-  // Budget compliance percentage
-  double budgetCompliance = 100.0;
-  if (budgets.isNotEmpty) {
-    int metBudgets = 0;
-    for (var b in budgets) {
-      final spent = budgetSpentMinor(transactions, b.categoryId,
-              now.toIso8601String().substring(0, 7)) /
-          100;
-      if (spent <= b.limitAmount) {
-        metBudgets++;
-      }
-    }
-    budgetCompliance = (metBudgets / budgets.length) * 100.0;
-  }
+  // The compliance the health score used, not a count of budgets met (AN-07).
+  final budgetCompliance = analyticsState.budgetCompliance ?? 100.0;
 
   // One health score for every screen (#66).
   final healthScore = analyticsState.displayedHealthScore;

@@ -345,6 +345,25 @@ void main() {
       expect({for (final c in pie) c.categoryName: c.amount}, {'Food': 1000.0});
     });
 
+    test('AN-07 Trend Analytics is given the budget compliance the health score used', () async {
+      final ym = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      final rent = await category('UAT_Rent', 'expense');
+      final day = DateTime(now.year, now.month, 1).toIso8601String();
+      Future<void> spend(int minor, int cat) => db.insert('transaction_log', {
+            'account_id': bank, 'category_id': cat, 'title': 'UAT_Spend', 'amount': minor / 100,
+            'amount_minor': minor, 'type': 'expense', 'date': day, 'recurrence': 'none', 'is_private': 0,
+            'created_at': day,
+          });
+      // Food 11,000 of 10,000 and rent 30,000 of 30,000: 1,000 over 40,000 is 97.5%, not one budget in two.
+      await BudgetDao.upsert(db, categoryId: food, month: ym, limitMinor: 1000000, groupName: null);
+      await BudgetDao.upsert(db, categoryId: rent, month: ym, limitMinor: 3000000, groupName: null);
+      await spend(1100000, food);
+      await spend(3000000, rent);
+      await loadAll();
+      await container.read(analyticsProvider.notifier).loadHealthScore();
+      expect(container.read(analyticsProvider).budgetCompliance, closeTo(97.5, 1e-9));
+    });
+
     test('the previous and next month rows are not in this month', () async {
       await seedCurrentMonth();
       final all = await allRows();

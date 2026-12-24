@@ -86,6 +86,8 @@ class AnalyticsState {
   final double todayMajorIncomeAmount;
   /// From [FinancialHealthCalculator]; null when its inputs are unavailable.
   final double? healthScore;
+  /// The budget compliance (0-100) inside [healthScore], so a screen names the figure the score used (AN-07).
+  final double? budgetCompliance;
   final AiSpendingForecast? aiForecast;
   final List<AiAnomaly> aiAnomalies;
   final List<AiGoalProjection> aiGoalProjections;
@@ -116,6 +118,7 @@ class AnalyticsState {
     this.todayMajorIncomeCategory = 'None',
     this.todayMajorIncomeAmount = 0.0,
     this.healthScore,
+    this.budgetCompliance,
     this.aiForecast,
     this.aiAnomalies = const [],
     this.aiGoalProjections = const [],
@@ -148,6 +151,7 @@ class AnalyticsState {
         todayMajorIncomeCategory: todayMajorIncomeCategory,
         todayMajorIncomeAmount: todayMajorIncomeAmount,
         healthScore: healthScore,
+        budgetCompliance: budgetCompliance,
         aiForecast: aiForecast,
         aiAnomalies: aiAnomalies,
         aiGoalProjections: aiGoalProjections,
@@ -754,6 +758,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         todayMajorIncomeCategory: todayMajorIncomeCategory,
         todayMajorIncomeAmount: todayMajorIncomeAmount,
         healthScore: healthScore,
+        budgetCompliance: budgetCompliance,
         aiForecast: aiForecast,
         aiAnomalies: aiAnomalies,
         aiGoalProjections: aiGoalProjections,
