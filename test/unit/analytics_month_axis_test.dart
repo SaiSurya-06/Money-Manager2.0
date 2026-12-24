@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/pages/analytics/trend_analytics_page.dart';
+import 'package:money_manager/pages/analytics/widgets/budgets_tab.dart';
 import 'package:money_manager/pages/analytics/widgets/trends_tab.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
@@ -46,6 +47,12 @@ class _Goals extends SavingsGoalsNotifier {
 }
 
 void main() {
+  test('the Cumulative Budget Usage axis draws no end label on top of the gridline next to it', () {
+    expect([for (final v in [0.0, 50.0, 100.0, 150.0, 154.0]) budgetAxisLabelShown(v, 50)],
+        [true, true, true, true, false]);
+    expect(budgetAxisLabelShown(37.5, 12.5), isTrue);
+  });
+
   testWidgets('AN-10 each month is named once under the Trends chart at 360 dp', (tester) async {
     tester.view.physicalSize = const Size(720, 1600); // 360 x 800 dp
     tester.view.devicePixelRatio = 2;

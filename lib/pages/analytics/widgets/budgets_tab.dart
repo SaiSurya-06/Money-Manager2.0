@@ -12,6 +12,14 @@ import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
+/// Whether the y-axis label at [value] is drawn. fl_chart also labels the axis ends, and an end off the
+/// [interval] grid (154%) would sit on top of the gridline label next to it (150%), so only grid values show.
+@visibleForTesting
+bool budgetAxisLabelShown(double value, double interval) {
+  final steps = value / interval;
+  return (steps - steps.round()).abs() < 1e-6;
+}
+
 class BudgetsTab extends ConsumerWidget {
   const BudgetsTab({super.key});
 
@@ -263,6 +271,7 @@ class BudgetsTab extends ConsumerWidget {
                           showTitles: true,
                           reservedSize: 36,
                           getTitlesWidget: (value, meta) {
+                            if (!budgetAxisLabelShown(value, meta.appliedInterval)) return const SizedBox.shrink();
                             return Text('${value.toInt()}%', style: const TextStyle(fontSize: 10, color: Colors.grey));
                           },
                         ),
