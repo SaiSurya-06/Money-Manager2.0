@@ -95,8 +95,10 @@ class RulePlanner implements Planner {
           if (!_isModalMay(clean, m)) m
       ];
 
-  /// A year named on its own: "this year", "last year", "in 2025".
-  static final _yearWord = RegExp(r'\b(this|last) year\b|\b(?:in|for|during)\s+(20\d{2})\b');
+  /// A year named on its own: "this year", "last year", "in 2025". A number marked as money
+  /// ("for 2000 rupees", "in 2000 rs", "2000/-", "2000.50") is an amount, as in AssistantAmounts.
+  static final _yearWord = RegExp(
+      r'\b(this|last) year\b|\b(?:in|for|during)\s+(20\d{2})\b(?!\.\d|\s*(?:/-|(?:rupees?|rs|inr|k|lakhs?|lacs?)\b))');
 
   /// Answers about one month, or about no period, which a named year or day does not change.
   static const monthAnswers = {'budget_status', 'goal_progress', 'comparison', 'affordability', 'income_needed'};

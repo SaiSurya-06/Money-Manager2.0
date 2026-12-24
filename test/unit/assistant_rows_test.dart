@@ -701,7 +701,10 @@ void main() {
         expect((p.targetMonth, p.targetYear), (null, year), reason: q);
       }
       // A model number or an amount is not a year.
-      for (final q in ['Budget status this year', 'How are my savings goals this year?', 'Can I afford a phone in 2026?', 'payments of 2000']) {
+      for (final q in [
+        'Budget status this year', 'How are my savings goals this year?', 'Can I afford a phone in 2026?', 'payments of 2000',
+        'show expenses for 2000 rupees', 'payments in 2000 rs', 'spent for 2000/-',
+      ]) {
         final p = await plan(q);
         expect((p.targetMonth, p.targetYear), (12, 2026), reason: q);
       }
