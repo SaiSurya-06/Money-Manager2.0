@@ -64,12 +64,20 @@ class MonthlyReportGenerator {
     }
   }
 
+  /// The month a report opens on: the newest of [months] (newest first) that is not after
+  /// [now], so an entry dated ahead does not open a future month.
+  static String openingMonth(List<String> months, DateTime now) {
+    final current = DateFormat('yyyy-MM').format(now);
+    return months.firstWhere((m) => m.compareTo(current) <= 0, orElse: () => months.first);
+  }
+
   /// Generate a detailed report for a specific month
   static Future<MonthlyReport> generateReportForMonth(
     String monthStr,
     List<Transaction> allTransactions,
-    String currency,
-  ) async {
+    String currency, {
+    DateTime? now,
+  }) async {
     final db = await AppDatabase.instance.database;
 
     // Parse the target month
@@ -192,20 +200,21 @@ class MonthlyReportGenerator {
     };
 
     // A month that is still running is not comparable with finished ones.
-    final now = DateTime.now();
-    final completed = monthStr == DateFormat('yyyy-MM').format(now)
-        ? history.sublist(0, history.length - 1)
-        : history;
+    final running = monthStr == DateFormat('yyyy-MM').format(now ?? DateTime.now());
+    final completed = running ? history.sublist(0, history.length - 1) : history;
     final firstActive = completed.indexWhere((m) => m.income != 0 || m.expense != 0);
-    final forecast = AiAnalyst.calculateForecast(
-        firstActive < 0 ? [] : completed.sublist(firstActive), categoryMonthlyHistories);
+    final active = firstActive < 0 ? <MonthlyComparison>[] : completed.sublist(firstActive);
+    final forecast = AiAnalyst.calculateForecast(active, categoryMonthlyHistories);
+    final usualIncome = active.isEmpty ? 0.0 : active.fold(0.0, (sum, m) => sum + m.income) / active.length;
 
     // 5. Generate AI Suggestions / Recommendations
     final List<String> suggestions = [];
 
     // Rule A: Savings Rate Recommendation
     // Spending with no income is a deficit too; the rate is undefined there (Audit v2 #55).
-    if (savings < 0) {
+    if (running && income < usualIncome && expense <= usualIncome) {
+      // Before payday: the usual income has not come in and spending has not passed it yet.
+    } else if (savings < 0) {
       suggestions.add(
         '⚠️ CRITICAL DEFICIT: Your spending exceeded income. We recommend cutting all non-essential dining/entertainment immediately and using cash envelopes to restrict outflow.'
       );

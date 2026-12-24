@@ -40,8 +40,9 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
           _reportMonths = months;
           _isLoadingMonths = false;
           if (months.isNotEmpty) {
-            _selectedReportMonth = months.first;
-            _loadSelectedReport(months.first);
+            final opening = MonthlyReportGenerator.openingMonth(months, DateTime.now());
+            _selectedReportMonth = opening;
+            _loadSelectedReport(opening);
           }
         });
       }
@@ -107,6 +108,11 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final categories = ref.watch(categoriesProvider).categories;
     final transactions = ref.watch(transactionsProvider).transactions;
+    // The progress bar's rule: a deficit or a month with no income is never shown in green.
+    final rate = _selectedReport?.savingsRate ?? 0;
+    final rateColor = rate >= 20.0
+        ? (isDark ? AppColors.income : AppColors.incomeLight)
+        : (rate > 0.0 ? Colors.blue : AppColors.expense);
 
     if (_isLoadingMonths) {
       return const Padding(
@@ -231,12 +237,14 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: (isDark ? AppColors.income : AppColors.incomeLight).withValues(alpha: 0.15),
+                        color: rateColor.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        'Savings Rate: ${_selectedReport!.savingsRate.toStringAsFixed(1)}%',
-                        style: TextStyle(color: isDark ? AppColors.income : AppColors.incomeLight, fontWeight: FontWeight.bold, fontSize: 11),
+                        _selectedReport!.totalIncome == 0
+                            ? 'No income'
+                            : 'Savings Rate: ${_selectedReport!.savingsRate.toStringAsFixed(1)}%',
+                        style: TextStyle(color: rateColor, fontWeight: FontWeight.bold, fontSize: 11),
                       ),
                     ),
                   ],
