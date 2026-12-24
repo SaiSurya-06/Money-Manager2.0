@@ -443,6 +443,16 @@ void main() {
       expect(seen.single.body, isNot(contains('test-key-not-real')));
     });
 
+    test('the instruction says what each easily misread figure means', () {
+      for (final key in [
+        'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
+        'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
+        'bills_still_due_this_month', 'next_due',
+      ]) {
+        expect(AiAssistant.accountantInstruction, contains(key), reason: key);
+      }
+    });
+
     test('sharing is on unless the user turns it off, and the choice is kept', () {
       final c = AiConnection.fromJson(
           jsonEncode({'provider': 'gemini', 'key': 'k', 'model': 'm', 'base': 'https://example.com'}))!;
