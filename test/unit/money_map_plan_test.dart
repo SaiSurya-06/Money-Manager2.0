@@ -5,6 +5,7 @@ import 'package:money_manager/core/analytics/money_intelligence_engine.dart';
 import 'package:money_manager/core/database/daos/budget_dao.dart';
 import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/transaction.dart';
 import 'package:money_manager/pages/more/budget_blueprint_page.dart';
@@ -502,6 +503,32 @@ void main() {
       final groups = {for (final b in await BudgetDao().getBudgetsForMonth(month)) b.categoryId: b.groupName};
       expect(groups, {food: 'Wants', rent: 'Needs'});
       expect(await limits(), {food: 300000, rent: 700000});
+    });
+  });
+
+  group('AN-07 VER-1 one spending limit for the Money Map and Trend Analytics', () {
+    const budgets = [
+      Budget(categoryId: 1, month: '2026-12', limitAmount: 8000, groupName: 'Needs'), // UAT_Groceries
+      Budget(categoryId: 2, month: '2026-12', limitAmount: 25000, groupName: 'Needs'), // UAT_Rent
+      Budget(categoryId: 3, month: '2026-12', limitAmount: 20000, groupName: 'Investments'), // UAT_SIP
+    ];
+
+    test('a completed plan gives its Needs and Wants share; otherwise the budgets outside Savings and Investments',
+        () {
+      int limit({int income = 0, bool completed = false}) =>
+          moneyMapLimitMinor(budgets, planIncomeMinor: income, needsPct: 50, wantsPct: 30, planCompleted: completed);
+      expect(limit(income: 10000000, completed: true), 8000000);
+      expect(limit(income: 10000000), 3300000, reason: 'a plan not completed leaves the budgets in charge');
+      expect(limit(), 3300000, reason: 'the SIP budget is money set aside, not a spending limit');
+      expect(moneyMapLimitMinor(const [], planIncomeMinor: 10000000, needsPct: 50, wantsPct: 30), 8000000);
+    });
+
+    test('an SIP booked in a set-aside category is not spending against that limit', () {
+      Transaction tx(int id, int category) => Transaction(
+          id: id, accountId: 1, categoryId: category, title: 'UAT_$id', amount: 1000, type: 'expense',
+          date: DateTime(2026, 12, 5), isPrivate: false, createdAt: DateTime(2026, 12, 5));
+      final kept = moneyMapSpending(budgets, [tx(1, 1), tx(2, 3), tx(3, 9)]);
+      expect([for (final t in kept) t.id], [1, 3]);
     });
   });
 }

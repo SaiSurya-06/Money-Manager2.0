@@ -17,6 +17,7 @@ import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/savings_goals_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/budgets_provider.dart';
+import '../../providers/monthly_budget_summary_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../models/category.dart';
 import '../../models/transaction.dart';
@@ -137,30 +138,26 @@ class DerivedAnalyticsValues {
   return (perDay: spent / days, days: days);
 }
 
-/// This month's budgets and spending limit, whatever month the Money Map is browsing.
-/// With no category budgets the limit is the plan's needs + wants share, as on the Money Map.
+/// This month's budgets and spending limit, whatever month the Money Map is browsing, by the Money Map's
+/// rule ([moneyMapLimitMinor]).
 final currentMonthBudgetsProvider =
     FutureProvider<({List<Budget> budgets, int limitMinor})>((ref) async {
   ref.watch(budgetsProvider.select((s) => s.budgets));
   ref.watch(planningStateProvider);
   final month = DateTime.now().toIso8601String().substring(0, 7);
   final budgets = await BudgetDao().getBudgetsForMonth(month);
-  if (budgets.isNotEmpty) {
-    return (
-      budgets: budgets,
-      limitMinor: budgets.fold<int>(0, (sum, b) => sum + b.limitAmountMinor),
-    );
-  }
   final db = await AppDatabase.instance.database;
-  final rows = await db.query('planning_meta', where: 'month = ?', whereArgs: [month]);
-  if (rows.isEmpty) return (budgets: budgets, limitMinor: 0);
-  final row = rows.first;
-  final stored = row['estimated_income_minor'] as int? ?? 0;
-  final income =
-      stored != 0 ? stored : ((row['estimated_income'] as num) * 100).round();
-  final basisPoints =
-      (((row['needs_pct'] as num) + (row['wants_pct'] as num)) * 100).round();
-  return (budgets: budgets, limitMinor: (income * basisPoints + 5000) ~/ 10000);
+  final row = (await db.query('planning_meta', where: 'month = ?', whereArgs: [month])).firstOrNull;
+  final stored = row?['estimated_income_minor'] as int? ?? 0;
+  final income = row == null ? 0 : stored != 0 ? stored : ((row['estimated_income'] as num) * 100).round();
+  return (
+    budgets: budgets,
+    limitMinor: moneyMapLimitMinor(budgets,
+        planIncomeMinor: income,
+        needsPct: (row?['needs_pct'] as num?)?.toDouble() ?? 0,
+        wantsPct: (row?['wants_pct'] as num?)?.toDouble() ?? 0,
+        planCompleted: row?['is_completed'] == 1),
+  );
 });
 
 final analyticsDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
@@ -275,7 +272,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     year: currentYear,
     month: currentMonth,
     monthlyBudgetMinor: thisMonth?.limitMinor ?? 0,
-    transactions: transactions,
+    transactions: moneyMapSpending(budgets, transactions),
   );
   // An overspent day stays negative, as on the Money Map (MISS-3); with no limit set there is
   // no allowance to be over, so it stays 0.
