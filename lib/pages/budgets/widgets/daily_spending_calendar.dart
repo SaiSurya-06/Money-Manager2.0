@@ -6,11 +6,13 @@ import '../../../core/analytics/daily_budget_calculator.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/money.dart';
 import '../../../models/category.dart';
+import '../../../models/transaction.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/budgets_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/monthly_budget_summary_provider.dart';
+import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../theme/app_theme.dart';
 
@@ -60,6 +62,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
         ref.watch(categoriesProvider.select((state) => state.categories));
     final accounts =
         ref.watch(accountsProvider.select((state) => state.accounts));
+    final transactions =
+        ref.watch(transactionsProvider.select((state) => state.transactions));
 
     final accountMap = {for (var a in accounts) a.id: a.name};
     final categoryMap = {for (var c in categories) c.id: c.name};
@@ -77,7 +81,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
         const SizedBox(height: 12),
 
         // 2. Category Filter Chips Row
-        _buildCategoryFilterRow(categories),
+        _buildCategoryFilterRow(categories, transactions),
 
         const SizedBox(height: 8),
 
@@ -151,8 +155,16 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     );
   }
 
-  Widget _buildCategoryFilterRow(List<Category> categories) {
+  Widget _buildCategoryFilterRow(
+      List<Category> categories, List<Transaction> transactions) {
     final colors = Theme.of(context).colorScheme;
+    final month = _selectedMonthDate;
+    // An archived category keeps its chip only in months it has entries.
+    final usedThisMonth = {
+      for (final t in transactions)
+        if (t.date.year == month.year && t.date.month == month.month)
+          t.categoryId,
+    };
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -176,7 +188,10 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
           ),
           const SizedBox(width: 8),
           ...categories
-              .where((c) => c.type == 'expense' || c.type == 'both')
+              .where((c) =>
+                  (c.type == 'expense' || c.type == 'both') &&
+                  !((c.isSystem || c.isDefault) && c.name == 'Total Budget') &&
+                  (!c.isArchived || usedThisMonth.contains(c.id)))
               .map((cat) {
             final isSelected = _selectedCategoryId == cat.id;
             return Padding(
@@ -265,8 +280,10 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
             ),
             const SizedBox(height: 10),
           ],
-          // Without a budget there is no allowance to roll over.
-          if (summary.today case final today? when hasBudget)
+          // Without a budget there is no allowance to roll over, and a past
+          // month has no today.
+          if (summary.today case final today?
+              when hasBudget && DateUtils.isSameDay(today.date, DateTime.now()))
             Text('Rollover into today: ${format(today.carriedInMinor)}'),
           const Text('Daily rollover stays within the selected month.'),
         ],
