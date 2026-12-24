@@ -287,11 +287,12 @@ class AiClient {
     return ids.where((id) => !notChat.any(id.toLowerCase().contains)).toList()..sort();
   }
 
-  /// Whether an OpenRouter list entry's [reasoning] says the model reasons by default, deeper than
-  /// low, and takes low: only then does low effort make it quicker instead of switching reasoning on.
+  /// Whether an OpenRouter list entry's [reasoning] leaves the model reasoning by default (it does
+  /// not say reasoning is off), deeper than low, and takes low: only then does low effort make it
+  /// quicker instead of switching reasoning on.
   static bool _lowEffortHelps(Object? reasoning) =>
       reasoning is Map &&
-      (reasoning['mandatory'] == true || reasoning['default_enabled'] == true) &&
+      (reasoning['mandatory'] == true || reasoning['default_enabled'] != false) &&
       !const ['none', 'minimal', 'low'].contains(reasoning['default_effort']) &&
       reasoning['supported_efforts'] is List &&
       (reasoning['supported_efforts'] as List).contains('low');

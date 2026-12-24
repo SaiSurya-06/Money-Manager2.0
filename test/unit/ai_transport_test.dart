@@ -76,9 +76,11 @@ void main() {
         return bodies.single['reasoning'];
       }
 
-      for (final plain in ['openai/uat-5.4-mini', 'google/uat-flash-lite', 'openai/uat-pro', 'anthropic/uat-haiku', 'openai/uat-4.1']) {
+      for (final plain in ['openai/uat-5.4-mini', 'google/uat-flash-lite', 'openai/uat-pro', 'openai/uat-4.1']) {
         expect(await reasoning(plain), isNull, reason: plain);
       }
+      // An entry that does not say reasoning is off keeps low, so it does not fall back to a deeper default.
+      expect(await reasoning('anthropic/uat-haiku'), {'effort': 'low'});
       expect(await reasoning('z-ai/uat-flash'), {'effort': 'low'});
     });
   });
