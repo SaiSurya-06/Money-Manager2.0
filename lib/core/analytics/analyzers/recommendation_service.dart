@@ -40,7 +40,14 @@ class RecommendationService implements Capability<List<FinancialInsight>> {
       final now = context.snapshot.selectedDate;
       // The budgets are set against what their own categories may come to by month end (A7):
       // spent so far plus what earlier months spent on the days still to come (A1).
-      final budgeted = budgetSpends(context.snapshot.transactions, {for (final b in context.snapshot.budgets) b.categoryId});
+      // An overall cap counts all budget-eligible spending, as its status does.
+      final overallId = overallBudgetCategoryId(context.snapshot.categories);
+      final ids = {for (final b in context.snapshot.budgets) b.categoryId};
+      final budgeted = [
+        ...budgetSpends(context.snapshot.transactions, ids),
+        if (overallId != null && ids.contains(overallId))
+          ...budgetSpends(context.snapshot.transactions, const {}, allExcept: overallId),
+      ];
       final int? usualMinor = monthEndSpendMinor(budgeted, now);
       final double spentSoFar = (context.budget?.categoryStatuses ?? const <BudgetCategoryStatus>[])
           .fold(0.0, (sum, s) => sum + s.spent);

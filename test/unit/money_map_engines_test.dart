@@ -15,12 +15,13 @@ import 'package:money_manager/models/transaction.dart';
 /// on invented INR data with fixed dates (engines pass 1: A1, A3, V1).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const salary = 1, rent = 2, food = 3, refunds = 5;
+  const salary = 1, rent = 2, food = 3, refunds = 5, overall = 9;
   final categories = [
     const Category(id: salary, name: 'Salary', icon: 'x', color: 'FFFFFF', isDefault: true, type: 'income'),
     const Category(id: rent, name: 'Rent', icon: 'x', color: 'FFFFFF', isDefault: true, type: 'expense'),
     const Category(id: food, name: 'Food', icon: 'x', color: 'FFFFFF', isDefault: true, type: 'expense'),
     const Category(id: refunds, name: 'Refunds', icon: 'x', color: 'FFFFFF', isDefault: true, type: 'income'),
+    const Category(id: overall, name: 'Total Budget', icon: 'x', color: 'FFFFFF', isDefault: true, isSystem: true, type: 'expense'),
   ];
   var nextId = 1;
   Transaction tx(String type, int cat, double amount, DateTime date) => Transaction(
@@ -178,6 +179,15 @@ void main() {
     expect(report.velocity.isAheadOfPace, isFalse);
     expect(report.velocity.dailyBurnRate, 20100, reason: 'the burn rate still counts all spending');
     expect(report.risk.overspendingProbability, lessThan(0.8));
+  });
+
+  test('A7 an overall cap alone is set against all budget-eligible spending', () async {
+    final day1 = DateTime(2026, 12, 1);
+    final report = await run([tx('income', salary, 80000, day1), tx('expense', food, 20000, DateTime(2026, 12, 4))],
+        DateTime(2026, 12, 10), budgets: [const Budget(id: 1, categoryId: overall, month: '2026-12', limitAmount: 31000)]);
+    expect(report.velocity.paceDriftPercentage, closeTo(100, 1e-9), reason: '2,000 a day against 1,000 a day');
+    expect(report.insights.singleWhere((i) => i.title.startsWith('Drift Warning')).impactAmount,
+        closeTo(20000 / 10 * 31 - 31000, 0.01));
   });
 
   test('A8 an EMI edit is never answered with the report from before it', () async {
