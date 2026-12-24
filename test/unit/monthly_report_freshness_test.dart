@@ -80,6 +80,17 @@ void main() {
     expect(await listedMonths(), {'2026-06'});
   });
 
+  test('a bulk category change removes the stored pair of its month', () async {
+    final entry = await rent(DateTime(2026, 7, 10));
+    await service.generateReportsForMonth(1, '2026-07', currency: 'INR');
+    expect(await listedMonths(), {'2026-07'});
+
+    final db = await database.database;
+    final food = (await db.query('category', where: "name = 'Food'", limit: 1)).first['id'] as int;
+    await dao.bulkChangeCategory([entry], food);
+    expect(await listedMonths(), isEmpty, reason: 'its expense categories changed');
+  });
+
   test('the automatic report for last month skips a month with nothing recorded (MR-09)', () async {
     final db = await database.database;
     await service.checkAndGeneratePreviousMonthReports(1, 'INR');

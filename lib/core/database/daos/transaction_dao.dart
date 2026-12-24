@@ -308,6 +308,7 @@ class TransactionDao {
         await txn.update('transaction_log', {'category_id': categoryId, 'subcategory_id': null},
             where: 'id = ?', whereArgs: [tx.id]);
       }
+      await _markMonthlyReportsOutdated(txn, [for (final tx in targets) tx.date]);
     });
   }
 
