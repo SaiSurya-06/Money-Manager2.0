@@ -68,6 +68,53 @@ class CoachingEngine implements FinancialEngine {
   Future<FinancialContext> execute(FinancialContext context) async =>
       context.copyWith(coaching: _answer(context));
 
+  /// The income that covers average spending, with the sum shown, from the
+  /// FinanceFacts.summary figures in [facts]. Goal saving is added when [query] names goals.
+  static String _incomeNeeded(Map<String, Object?> facts, String query) {
+    final s = facts['summary'] as Map<String, Object?>? ?? const {};
+    final month = s['this_month'] as Map<String, Object?>? ?? const {};
+    // In paise, so every sum shown adds up exactly.
+    int p(Map<String, Object?> m, String key) => (((m[key] as num?) ?? 0) * 100).round();
+    String rs(int minor) => money(minor / 100);
+    final months = s['months_averaged'] as int? ?? 0;
+    final averaged = s['average_monthly_spending'] != null;
+    final base = averaged ? p(s, 'average_monthly_spending') : p(month, 'spending_projected_for_month');
+    final loans = p(s, 'debt_payments_not_in_spending_per_month');
+    final need = p(s, 'income_needed_to_cover_spending');
+    if (!averaged && p(month, 'spending_so_far') <= 0 && loans <= 0) {
+      return 'No spending is recorded yet, so I cannot work out the income you need.';
+    }
+    final lines = [
+      averaged
+          ? 'Your average spending over $months full ${months == 1 ? 'month' : 'months'} is **${rs(base)}** a month.'
+          : 'There is no full month of records to average yet, so this is based on this month so far: '
+              '${rs(p(month, 'spending_so_far'))} spent in ${month['days_passed']} of ${month['days_in_month']} days, '
+              'on pace for **${rs(base)}**.',
+      loans > 0
+          ? 'To meet your expenses you need about **${rs(need)}** a month: '
+              '${rs(base)} spending + ${rs(loans)} loan payments to linked loan accounts = ${rs(need)}.'
+          : 'So to meet your expenses you need about **${rs(need)}** a month.',
+    ];
+    var total = need;
+    if (RegExp(r'\bgoals?\b').hasMatch(query.toLowerCase())) {
+      final goals = p(s, 'goal_saving_needed_per_month');
+      if (goals > 0) {
+        total = p(s, 'income_needed_to_cover_spending_and_goals');
+        lines.add('To also save what your goals need by their dates: '
+            '${rs(need)} + ${rs(goals)} for goals = **${rs(total)}** a month.');
+      } else {
+        lines.add('None of your goals needs a monthly amount by a target date, so nothing is added for them.');
+      }
+    }
+    final income = p(s, 'average_monthly_income');
+    if (s['average_monthly_income'] != null && income > 0) {
+      lines.add(income >= total
+          ? 'Your average income is ${rs(income)} a month, so ${rs(income - total)} is left after that.'
+          : 'Your average income is ${rs(income)} a month, so you are short by ${rs(total - income)} a month.');
+    }
+    return lines.join('\n\n');
+  }
+
   static CoachingResult _answer(FinancialContext context) {
     final plan = context.plan;
     final data = context.rawData;
@@ -151,6 +198,9 @@ class CoachingEngine implements FinancialEngine {
       case 'affordability':
         return say(context.decision.decisionText,
             insights: [context.decision.recommendationText]);
+
+      case 'income_needed':
+        return say(_incomeNeeded(data.facts, context.query));
 
       case 'comparison':
         final investigation = context.investigation;

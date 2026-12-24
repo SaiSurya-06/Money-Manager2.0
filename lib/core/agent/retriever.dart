@@ -1,5 +1,6 @@
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 
+import '../ai/finance_facts_loader.dart';
 import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
@@ -18,6 +19,8 @@ class RetrievedData {
   /// first. Only filled for a purchase question, and only from the first full
   /// month the records cover, so an empty history does not lower the average.
   final List<int> fullMonthSpendMinor;
+  /// FinanceFactsLoader figures, read only for an income-needed answer.
+  final Map<String, Object?> facts;
   final int? activeMonth;
   final int? activeYear;
 
@@ -29,6 +32,7 @@ class RetrievedData {
     required this.netWorth,
     this.recurring = const [],
     this.fullMonthSpendMinor = const [],
+    this.facts = const {},
     this.activeMonth,
     this.activeYear,
   });
@@ -227,6 +231,7 @@ class DatabaseRetriever {
       netWorth: netWorth,
       recurring: recurring,
       fullMonthSpendMinor: fullMonths,
+      facts: plan.responseType == 'income_needed' ? await FinanceFactsLoader.load(db) : const {},
       activeMonth: targetMonth,
       activeYear: targetYear,
     );

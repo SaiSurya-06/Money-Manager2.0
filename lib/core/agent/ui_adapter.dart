@@ -118,6 +118,7 @@ class UIAdapter {
       case 'category_spending':
       case 'bills_due':
       case 'income_summary':
+      case 'income_needed':
       case 'subscription_summary':
         components.add(UiComponent(
           type: UiComponentType.summary,

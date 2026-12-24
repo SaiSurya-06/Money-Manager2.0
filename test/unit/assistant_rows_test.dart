@@ -304,6 +304,72 @@ void main() {
       });
     });
 
+    group('OFF-02 the income that covers the spending', () {
+      // FinanceFactsLoader reads the real clock, so the full months are counted back from today.
+      final now = DateTime.now();
+      String day(int monthsBack, int d) {
+        final at = DateTime(now.year, now.month - monthsBack, d);
+        return '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+      }
+
+      Future<void> twoFullMonths() async {
+        await add('UAT_Salary', 6500000, 'income', day(2, 1));
+        await add('UAT_Rent', 3000000, 'expense', day(2, 5));
+        await add('UAT_Salary', 6500000, 'income', day(1, 1));
+        await add('UAT_Rent', 4000050, 'expense', day(1, 5));
+      }
+
+      test('average spending, plus payments to a linked loan account, plus goal saving when goals are asked', () async {
+        await twoFullMonths();
+        // Paid by transfer to its loan account, so the 5,000.00 a month is not in spending.
+        final loan = await account('UAT_Car loan', 'Loan', -24000000);
+        await db.insert('debt_loan', {
+          'name': 'UAT_Car loan', 'type': 'loan', 'balance': 240000.0, 'balance_minor': 24000000,
+          'original_amount': 300000.0, 'original_amount_minor': 30000000, 'interest_rate': 9.5,
+          'monthly_payment': 5000.0, 'monthly_payment_minor': 500000, 'start_date': '2026-01-10',
+          'created_at': '2026-01-10', 'linked_account_id': loan,
+        });
+        // 1,20,000.00 to save over 12 months: 10,000.00 a month.
+        await db.insert('savings_goal', {
+          'name': 'UAT_Emergency', 'target_amount': 120000.0, 'target_amount_minor': 12000000,
+          'current_amount': 0.0, 'current_amount_minor': 0, 'color': '000000', 'icon': 'x',
+          'created_at': '2026-01-01', 'target_date': DateTime(now.year, now.month + 12, 1).toIso8601String(),
+        });
+
+        final c = await ask('How much should I earn to meet my expenses and goals?');
+        expect(c.plan.responseType, 'income_needed');
+        // (30,000.00 + 40,000.50) / 2 = 35,000.25 a month.
+        expect(c.coaching.summary,
+            'Your average spending over 2 full months is **₹35,000.25** a month.\n\n'
+            'To meet your expenses you need about **₹40,000.25** a month: '
+            '₹35,000.25 spending + ₹5,000.00 loan payments to linked loan accounts = ₹40,000.25.\n\n'
+            'To also save what your goals need by their dates: ₹40,000.25 + ₹10,000.00 for goals = **₹50,000.25** a month.\n\n'
+            'Your average income is ₹65,000.00 a month, so ₹14,999.75 is left after that.');
+        expect(UIAdapter.adapt(c).map((u) => u.type), isNot(contains(UiComponentType.healthScore)));
+      });
+
+      test('an average spending question leads with the average', () async {
+        await twoFullMonths();
+        expect((await ask('What is my average monthly spending?')).coaching.summary,
+            'Your average spending over 2 full months is **₹35,000.25** a month.\n\n'
+            'So to meet your expenses you need about **₹35,000.25** a month.\n\n'
+            'Your average income is ₹65,000.00 a month, so ₹29,999.75 is left after that.');
+      });
+
+      test('with no full month yet the figure is this month so far, and with no records it says so', () async {
+        expect((await ask('how much income do i need to cover my expenses')).coaching.summary,
+            'No spending is recorded yet, so I cannot work out the income you need.');
+
+        await add('UAT_Shop', 1200000, 'expense', day(0, now.day));
+        final days = DateTime(now.year, now.month + 1, 0).day;
+        final pace = CoachingEngine.money((1200000 * days ~/ now.day) / 100);
+        expect((await ask('how much income do i need to cover my expenses')).coaching.summary,
+            'There is no full month of records to average yet, so this is based on this month so far: '
+            '₹12,000.00 spent in ${now.day} of $days days, on pace for **$pace**.\n\n'
+            'So to meet your expenses you need about **$pace** a month.');
+      });
+    });
+
     group('105 small inaccuracies', () {
       test('the merchant answer counts spending entries, not a refund', () async {
         await add('Swiggy order', 60000, 'expense', '2026-11-05');
@@ -384,6 +450,18 @@ void main() {
         expect((p.responseType, p.targetType), ('financial_review', null), reason: q);
       }
       expect((await plan('how to save more for my goals')).responseType, 'goal_progress');
+    });
+
+    test('OFF-02 what income covers the spending, and average spending, have their own answer', () async {
+      for (final q in [
+        'how much should I earn to meet my expenses', 'how much income do i need to cover my expenses',
+        'how much money do I need to earn', 'is my salary enough for my goals', 'What is my average monthly spending?',
+      ]) {
+        final p = await plan(q);
+        expect((p.responseType, p.targetType, p.category, p.merchant), ('income_needed', null, null, null), reason: q);
+      }
+      expect((await plan('what is my average monthly income')).responseType, 'income_summary');
+      expect((await plan('average food spending')).responseType, 'category_spending');
     });
   });
 

@@ -237,6 +237,12 @@ class RulePlanner implements Planner {
       // that happen to match the item or its price.
       merchant = category = paymentMethod = targetType = null;
       minAmount = maxAmount = null;
+    } else if ((_has(clean, 'earn|earning|earnings|income|salary') && _has(clean, 'need|needed|should|enough|meet|cover')) ||
+        (_has(clean, 'average') && _has(clean, 'spend|spending|spent|expense|expenses') && merchant == null && category == null)) {
+      // Worked out from the full-month averages, not from this month's rows.
+      responseType = 'income_needed';
+      merchant = category = paymentMethod = targetType = null;
+      minAmount = maxAmount = null;
     } else if (_has(clean, '(?:savings?|saving) rate|rate of saving') ||
         (_has(clean, 'did i save|have i saved|how much (?:did|have) i save') && !_has(clean, 'goal|goals'))) {
       // How much of income was kept, not progress toward goals.
