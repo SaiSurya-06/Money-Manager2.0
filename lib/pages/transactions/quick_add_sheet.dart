@@ -349,6 +349,25 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     }
   }
 
+  /// The account was guessed from the latest record when none was typed; this fixes it without Undo.
+  Future<void> _changeAccount(Transaction tx) async {
+    final options = <({int id, String label, IconData? icon})>[
+      for (final a in ref.read(accountsProvider).orderedActiveAccounts)
+        if (a.id != null && a.id != tx.transferToAccountId)
+          (id: a.id!, label: a.name, icon: Icons.account_balance_wallet_outlined),
+    ];
+    final question = tx.type == 'income' ? 'Which account did it go into?' : 'Which account did it come from?';
+    final picked = await _ask(_Choice(question, cancelLabel: 'Keep it', top: options, all: options));
+    if (picked == null || picked == tx.accountId || tx.id == null) return;
+    final moved = tx.copyWith(accountId: picked);
+    if (await ref.read(transactionsProvider.notifier).updateTransaction(moved, tx)) {
+      final name = options.where((o) => o.id == picked).firstOrNull?.label ?? 'the new account';
+      _show(saved: _find(tx.id!) ?? moved, note: 'Changed the account to $name.');
+    } else {
+      _show(saved: tx, note: ref.read(transactionsProvider).errorMessage ?? 'Could not change the account.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -433,13 +452,18 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                       Expanded(child: Text(_describe(saved), style: theme.textTheme.bodyLarge)),
                     ]),
                     const SizedBox(height: 8),
-                    Wrap(spacing: 8, children: [
+                    Wrap(spacing: 8, runSpacing: 8, children: [
                       if (saved.type != 'transfer')
                         OutlinedButton.icon(
                           onPressed: _busy ? null : () => _changeCategory(saved),
                           icon: const Icon(Icons.category_outlined, size: 16),
                           label: const Text('Change category'),
                         ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _changeAccount(saved),
+                        icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                        label: const Text('Change account'),
+                      ),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : () => _undo(saved),
                         icon: const Icon(Icons.undo, size: 16),
