@@ -71,7 +71,8 @@ class RecurrenceEngine {
     var virtualId = -1;
 
     for (final template in baseTxs) {
-      if (template.parentId != null) continue;
+      // datesThrough gives nothing for a row that does not repeat; skipping it saves the date work.
+      if (template.parentId != null || template.recurrence == 'none') continue;
       for (final date in datesThrough(template, limit)) {
         if (!date.isAfter(today)) continue;
         projected.add(template.copyWith(

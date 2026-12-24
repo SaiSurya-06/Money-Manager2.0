@@ -226,9 +226,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     c.answer.complete(id);
   }
 
-  Future<int?> _askCategory(String title, double amount, String type, {required String cancelLabel}) {
+  Future<int?> _askCategory(String title, double amount, String type,
+      {required String cancelLabel, CategoryGuess? guess}) {
     final options = _categoryOptions(type);
-    final guess = _guess(title, type);
+    guess ??= _guess(title, type); // the history is read once per record
     final byId = {for (final o in options) o.id: o};
     return _ask(_Choice(
       'Which category is this?',
@@ -280,8 +281,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     } else {
       final options = _categoryOptions(type);
       if (options.isEmpty) return _show(note: 'Add a category first, then you can add records here.');
-      categoryId = _guess(entry.title, type).categoryId ??
-          await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save");
+      final guess = _guess(entry.title, type);
+      categoryId =
+          guess.categoryId ?? await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save", guess: guess);
     }
     if (categoryId == null || accountId == null) return _show(note: 'Not saved. Nothing was added.');
     // A subcategory is saved under its parent, as the Add Transaction form saves it.
