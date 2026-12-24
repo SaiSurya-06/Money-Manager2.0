@@ -88,6 +88,9 @@ class FinanceFacts {
       'average_monthly_income': avgIncome == null ? null : rupees(avgIncome),
       'average_monthly_spending': avgSpent == null ? null : rupees(avgSpent),
       'average_monthly_surplus': avgIncome == null || avgSpent == null ? null : rupees(avgIncome - avgSpent),
+      // The surplus is before the loan payments made by transfer, which still leave the accounts.
+      if (avgIncome != null && avgSpent != null && debtPaymentsOutsideSpendingMinor > 0)
+        'average_left_after_loan_payments': rupees(avgIncome - avgSpent - debtPaymentsOutsideSpendingMinor),
       'this_month': {
         'month': current,
         'income_so_far': rupees(now.incomeMinor),

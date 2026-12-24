@@ -153,6 +153,16 @@ void main() {
         expect(await asked(month: 11, year: 2026), isNull, reason: 'the months sent already hold November');
       });
 
+      test('the spendable balance leaves out cards and investments, as the offline assistant does', () async {
+        await addAccount('UAT_Axis', 30000000);
+        await addAccount('UAT_Kotak', 5000000);
+        await addAccount('UAT_Regalia', -2000000, type: 'Credit Card');
+        await addAccount('UAT_Groww', 25000000, type: 'Investment');
+        await addAccount('UAT_Old wallet', 900000, archived: 1);
+        final s = (await FinanceFactsLoader.load(db, today: today))['summary'] as Map;
+        expect(s['spendable_balance'], 350000.0);
+      });
+
       test('splits count once, internal moves are left out, and private titles and notes never go', () async {
         Future<int> cat(String n, String t) =>
             db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});
@@ -214,6 +224,9 @@ void main() {
         expect((s['debt_payments_per_month'], s['debt_payments_not_in_spending_per_month']), (7000.0, 2000.0),
             reason: 'a paid-off debt asks for nothing; the linked loan is paid by transfer');
         expect((s['income_needed_to_cover_spending'], s['income_needed_to_cover_spending_and_goals']), (28000.0, 38000.0));
+        expect((s['average_monthly_surplus'], s['average_left_after_loan_payments']), (54000.0, 52000.0),
+            reason: 'the linked loan is paid out of the surplus');
+        expect(s['spendable_balance'], 105000.0, reason: 'UAT_Bank and UAT_Cash');
         expect((s['goal_saving_needed_per_month'], s['recurring_bills_per_month']), (10000.0, 20000.0));
         expect((s['this_month'] as Map)['spending_so_far'], 3500.0, reason: 'a private record still counts');
         expect(all, isNot(contains('Secret gift')));

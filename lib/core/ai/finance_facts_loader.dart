@@ -97,6 +97,8 @@ class FinanceFactsLoader {
     ];
     // A paid-off debt asks for nothing more. A payment on a debt linked to an active account is
     // recorded as a transfer, so average spending leaves it out.
+    // shortcut: a linked loan's EMI typed as a plain expense instead is then counted twice; no rule
+    // tells it apart without comparing names, which NetWorth forbids. Revisit if such entries get tagged.
     final open = [for (final d in worth.debts) if (d.balanceMinorUnits > 0) d];
     final activeAccounts = {for (final a in worth.accounts) a.id};
     final debtPayments = open.fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
@@ -189,7 +191,11 @@ class FinanceFactsLoader {
         lastMonthSameDaysByCategory: {
           for (final r in sameCategories) r['category'] as String: rupees(r['total'] as int),
         },
-      ),
+      )
+        // The offline assistant's rule: active accounts other than cards (debt) and investments.
+        ..['spendable_balance'] = rupees(worth.accounts
+            .where((a) => a.type != 'Credit Card' && a.type != 'Investment')
+            .fold<int>(0, (s, a) => s + a.balanceMinorUnits)),
       'net_worth': rupees(worth.minor),
       'accounts': [
         for (final a in worth.accounts) {'name': a.name, 'type': a.type, 'balance': a.balance}
