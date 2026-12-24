@@ -162,7 +162,12 @@ class DatabaseRetriever {
         args.add(plan.maxAmount);
       }
 
-      if (plan.targetType != null) {
+      // An answer that sets income against spending reads both, whatever words the question used
+      // ("savings rate after expenses") or the earlier question left.
+      final bothSides = const {'income_summary', 'savings_rate', 'budget_status', 'goal_progress'}
+              .contains(plan.responseType) ||
+          plan.intent == 'forecast';
+      if (plan.targetType != null && !bothSides) {
         conditions.add("t.type = ?");
         args.add(plan.targetType);
       }

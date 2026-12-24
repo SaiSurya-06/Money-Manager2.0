@@ -517,6 +517,28 @@ void main() {
         expect((october.plan.merchant, october.plan.targetType, october.plan.targetMonth), ('swiggy', 'expense', 10));
       });
 
+      test('C1 a savings rate, raise or budget question that names spending still reads the income', () async {
+        await add('UAT_Salary', 1000000, 'income', '2026-11-02');
+        await add('UAT_Shop', 250000, 'expense', '2026-11-05');
+        const rate = 'You saved **75.0%** of your income in November 2026: **₹10,000.00** came in, '
+            '**₹2,500.00** was spent, and **₹7,500.00** was left.';
+
+        final after = await ask('What is my savings rate after expenses in November?');
+        expect(after.plan.targetType, 'expense', reason: 'the planner still reads the spending word');
+        expect(after.coaching.summary, rate);
+        expect((await ask('What if my salary goes up by 10% and my expenses stay the same in November?')).scenario.scenarioSummary,
+            contains('+₹1,000.00 on the income recorded for November 2026'));
+        expect((await ask('How is my budget after what I spent in November?')).metrics['totalIncome'], 10000.0);
+        final memory = ConversationMemory();
+        for (final q in ['How much did I spend in November?', 'And my savings rate after expenses?']) {
+          final p = memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+          if (q.startsWith('And')) expect((await run(q, p)).coaching.summary, rate);
+        }
+        // A spending question still reads the spending only.
+        expect((await ask('How much did I spend in November?')).coaching.summary,
+            'For November 2026, the matching transactions add up to **₹2,500.00** spent.');
+      });
+
       test('M1 a follow-up about income keeps a day as its period, but not a weekend filter', () async {
         Future<ExecutionPlan> follow(String first, String q) async {
           final memory = ConversationMemory();
