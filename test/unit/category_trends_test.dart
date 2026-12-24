@@ -6,7 +6,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'real_ledger_support.dart';
 
 /// Advanced Analytics > Trends on the shipped ledger: each category's monthly average covers
-/// every finished month (AN-11). Disposable INR data; amounts in paise.
+/// every finished month (AN-11), and entries dated after today are not history (MISS-2).
+/// Disposable INR data; amounts in paise.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late RealLedger ledger;
@@ -63,5 +64,16 @@ void main() {
     expect(trend('UAT_Travel').currentMonthSpend, closeTo(1000, 1e-9));
     expect(trend('UAT_Rent').monthlyAverage, closeTo(50000 / 3, 1e-9));
     expect(trend('UAT_Gifts').monthlyAverage, 0, reason: 'no history: shown as New, not +0.0%');
+  });
+
+  test('MISS-2 entries dated after today are not history; one dated today with a time still counts', () async {
+    final tenDaysAgo = DateTime(now.year, now.month, now.day - 10).toIso8601String().substring(0, 10);
+    await ledger.entry(bank, rent, 'expense', 2500000, date: tenDaysAgo); // 25,000
+    await ledger.entry(bank, rent, 'expense', 2500000, date: day(-1, 1)); // next month's rent, logged early
+    await ledger.entry(bank, travel, 'expense', 90000, date: now.toIso8601String()); // 900 today, with a time
+
+    final trend = await trends();
+    expect(trend('UAT_Rent').threeMonthRollingAverage, closeTo(25000 / 3, 1e-9));
+    expect(trend('UAT_Travel').threeMonthRollingAverage, closeTo(900 / 3, 1e-9));
   });
 }

@@ -543,6 +543,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       for (var row in txRows) {
         final dateStr = row['date'] as String;
+        // An entry dated after today has not happened yet; a time part on today's date is fine (MISS-2).
+        if (dateStr.substring(0, 10).compareTo(todayStr) > 0) continue;
         final date = DateTime.tryParse(dateStr) ?? now;
         final catId = row['category_id'] as int;
         final amount = (row['amount'] as num).toDouble();
