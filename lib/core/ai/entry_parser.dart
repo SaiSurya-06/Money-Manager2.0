@@ -36,6 +36,9 @@ class EntryParser {
   static const _expenseVerbs = {'spent', 'spend', 'paid', 'pay', 'bought', 'purchased', 'gave'};
   static const _incomeVerbs = {'received', 'got', 'earned', 'credited'};
   static const _transferVerbs = {'transferred', 'transfer', 'moved', 'move', 'sent'};
+  // Someone else paid the user: "ravi paid me 500", "mom gave me 2000", "ravi transferred 500 to me".
+  static final _toMe = RegExp(r'\b(?:paid|pay|gave|sent|send|transferred|transfer)\s+me\b|\bto\s+me\b');
+  static final _gotPaid = RegExp(r'\b(?:got|get)\s+paid\b');
   static const _questionStarts = {
     'how', 'what', 'why', 'when', 'where', 'which', 'who', 'show', 'list', 'compare', 'did', 'do',
     'does', 'can', 'could', 'should', 'is', 'are', 'am', 'will', 'tell', 'give', 'find', 'total',
@@ -190,16 +193,23 @@ class EntryParser {
     final named = _namedAccounts(lower, accounts);
 
     String? type;
-    if (words.any(_transferVerbs.contains)) {
+    final toMe = _toMe.hasMatch(lower);
+    final gotPaid = _gotPaid.hasMatch(lower);
+    if (toMe || gotPaid) {
+      type = 'income'; // "ravi paid me 500", "got paid 50000": money that came in
+    } else if (words.any(_transferVerbs.contains)) {
       // "sent 500 to Ravi" is spending unless it names one of the user's accounts as the target.
       final target = _after(lower, 'to', named);
       type = (words.contains('sent') && !words.any({'transferred', 'transfer', 'moved', 'move'}.contains))
           ? (target != null ? 'transfer' : 'expense')
           : 'transfer';
-    } else if (words.any(_expenseVerbs.contains)) {
-      type = 'expense';
-    } else if (words.any(_incomeVerbs.contains) || words.contains('salary')) {
-      type = 'income';
+    } else {
+      final spent = words.any(_expenseVerbs.contains);
+      final got = words.any(_incomeVerbs.contains);
+      // Both ways at once, or "got shoes for 2000", which is a purchase: not sure which way it went.
+      if (spent && got) return null;
+      if (words.contains('got') && RegExp(r'\bfor\s*$').hasMatch(lower.substring(0, amount.start))) return null;
+      type = spent ? 'expense' : (got || words.contains('salary') ? 'income' : null);
     }
     if (type == null) return null;
 
@@ -218,7 +228,7 @@ class EntryParser {
     }
 
     final date = dated.date ?? _day(today ?? DateTime.now());
-    final title = _title(text, amount.start, amount.end, named);
+    final title = _title(text, amount.start, amount.end, named, skip: {if (toMe) 'me', if (gotPaid) 'get'});
     return ParsedEntry(
       type: type,
       amount: amount.value,
@@ -258,7 +268,7 @@ class EntryParser {
   /// What the money was for: the text without the amount, the verb, account
   /// names, date words and the small words around them.
   static String _title(String text, int amountStart, int amountEnd,
-      List<({int id, int at, String name})> named) {
+      List<({int id, int at, String name})> named, {Set<String> skip = const {}}) {
     var rest = '${text.substring(0, amountStart)} ${text.substring(amountEnd)}';
     for (final a in named) {
       rest = rest.replaceAll(RegExp('(?<![a-z0-9])${RegExp.escape(a.name)}(?![a-z0-9])', caseSensitive: false), ' ');
@@ -267,7 +277,7 @@ class EntryParser {
     final tokens = rest
         .replaceAll(RegExp(r'(?:₹|[,.!])'), ' ')
         .split(RegExp(r'\s+'))
-        .where((t) => t.isNotEmpty && !verbs.contains(t.toLowerCase()))
+        .where((t) => t.isNotEmpty && !verbs.contains(t.toLowerCase()) && !skip.contains(t.toLowerCase()))
         .toList();
     while (tokens.isNotEmpty && _fillers.contains(tokens.first.toLowerCase())) {
       tokens.removeAt(0);

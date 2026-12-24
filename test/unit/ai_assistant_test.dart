@@ -499,6 +499,18 @@ void main() {
       }
     });
 
+    test('money someone paid the user is income; a purchase "got" for an amount is not', () {
+      expect(read('got paid 50000 salary'), 'income 50000.0 Salary');
+      expect(read('ravi paid me 500'), 'income 500.0 Ravi');
+      expect(read('mom gave me 2000 for petrol'), 'income 2000.0 Mom for petrol');
+      expect(read('ravi transferred 500 to me'), 'income 500.0 Ravi');
+      expect(EntryParser.parse('ravi sent me 500 in HDFC', accounts, today: today)!.accountId, 3, reason: 'where it arrived');
+      expect(read('got 500 for selling books'), 'income 500.0 Selling books');
+      expect(read('got shoes for 2000'), isNull, reason: 'bought, not received');
+      expect(read('got a refund 500 paid by card'), isNull, reason: 'both ways at once');
+      expect(read('sent 500 to meera'), 'expense 500.0 Meera');
+    });
+
     test('questions and unclear records are never saved', () {
       expect(EntryParser.parse('how much did I spend on food', accounts), isNull);
       expect(EntryParser.parse('spent 100?', accounts), isNull);
