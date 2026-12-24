@@ -237,6 +237,11 @@ class AiAnalyst {
   ) {
     final List<AiGoalProjection> projections = [];
     final now = DateTime.now();
+    // The monthly surplus is shared between the goals still open, as GoalOdds shares it on the
+    // Projections tab, not given whole to each (A5).
+    final open = goals.where((g) => g.targetAmount - g.currentAmount > 0).length;
+    final shareVelocity = open > 1 ? averageSavingsVelocity / open : averageSavingsVelocity;
+    final shareHistory = open > 1 ? [for (final s in monthlySavingsHistory) s / open] : monthlySavingsHistory;
 
     for (var goal in goals) {
       final remaining = goal.targetAmount - goal.currentAmount;
@@ -254,7 +259,7 @@ class AiAnalyst {
         continue;
       }
 
-      if (averageSavingsVelocity <= 0) {
+      if (shareVelocity <= 0) {
         projections.add(AiGoalProjection(
           goalId: goal.id,
           goalName: goal.name,
@@ -268,7 +273,7 @@ class AiAnalyst {
         continue;
       }
 
-      final months = remaining / averageSavingsVelocity;
+      final months = remaining / shareVelocity;
       final days = (months * 30.43).round();
       final projectedDate = now.add(Duration(days: days));
 
@@ -285,8 +290,8 @@ class AiAnalyst {
         targetAmount: goal.targetAmount,
         currentAmount: goal.currentAmount,
         targetDate: goal.targetDate!,
-        monthlySavingsHistory: monthlySavingsHistory,
-        currentMonthlySavingsRate: averageSavingsVelocity,
+        monthlySavingsHistory: shareHistory,
+        currentMonthlySavingsRate: shareVelocity,
       );
 
       projections.add(AiGoalProjection(
