@@ -340,6 +340,16 @@ class PdfReportHelper {
     );
   }
 
+  /// [exported] plus the split parts in [all] whose parent was exported, so
+  /// [summarize] can list a split under its parts' categories.
+  static List<Transaction> withParts(List<Transaction> exported, List<Transaction> all) {
+    final ids = {for (final t in exported) t.id};
+    return [
+      ...exported,
+      ...all.where((t) => t.parentId != null && ids.contains(t.parentId) && !ids.contains(t.id)),
+    ];
+  }
+
   static pw.Widget _buildStatCard(String title, String value, PdfColor color, PdfColor bg) {
     return pw.Container(
       width: 150,

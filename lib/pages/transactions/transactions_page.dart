@@ -537,11 +537,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       }).toList();
     }
     // The list holds split parents only; their parts give the category table its split categories.
-    final ids = {for (final t in exportTxs) t.id};
-    exportTxs = [
-      ...exportTxs,
-      ...ref.read(transactionsProvider).transactions.where((t) => t.parentId != null && ids.contains(t.parentId)),
-    ];
+    exportTxs = PdfReportHelper.withParts(exportTxs, ref.read(transactionsProvider).transactions);
 
     try {
       await PdfReportHelper.generateAndShareReport(
