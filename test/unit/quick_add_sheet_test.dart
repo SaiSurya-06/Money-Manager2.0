@@ -186,6 +186,15 @@ void main() {
     expect((saving.saved.single.type, saving.saved.single.categoryId), ('income', 11));
   });
 
+  test('for a card bill with no card named, the cards are offered first as where it went', () {
+    final targets = [
+      for (final a in [cash, bank, card]) (id: a.id!, label: a.name, icon: null as IconData?),
+    ];
+    List<String> order(String text) => [for (final t in quickAddTargetOrder(text, targets, [cash, bank, card])) t.label];
+    expect(order('paid 12000 credit card bill'), ['UAT_Card', 'UAT_Cash', 'UAT_HDFC']);
+    expect(order('transferred 5000'), ['UAT_Cash', 'UAT_HDFC', 'UAT_Card']);
+  });
+
   testWidgets('an amount sent to an own account with no money word is not offered spent or received', (tester) async {
     final saving = await open(tester, [bank, cash]);
     await type(tester, '5000 to UAT_HDFC');

@@ -30,6 +30,15 @@ Future<void> showQuickAddSheet(BuildContext context, {String text = ''}) => show
     );
 
 /// One question the sheet is waiting on, such as which category a record is.
+/// [targets] in the order Quick add offers them as where the money in [text] went: for a card bill
+/// ("paid 12000 credit card bill"), the credit cards among [accounts] first.
+List<({int id, String label, IconData? icon})> quickAddTargetOrder(
+    String text, List<({int id, String label, IconData? icon})> targets, List<Account> accounts) {
+  if (!EntryParser.isCardBill(text)) return targets;
+  final cards = {for (final a in accounts) if (a.type == 'Credit Card') a.id};
+  return [...targets.where((t) => cards.contains(t.id)), ...targets.where((t) => !cards.contains(t.id))];
+}
+
 class _Choice {
   final String question;
   final String? detail;
@@ -266,13 +275,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           cancelLabel: "Don't save", top: sources, all: sources));
       if (accountId == null) return _show(note: 'Not saved. Nothing was added.');
     } else if (type == 'transfer' && toAccountId == null) {
-      var targets = accountsBut(accountId);
+      final targets = quickAddTargetOrder(text, accountsBut(accountId), accounts);
       if (targets.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
-      if (EntryParser.isCardBill(text)) {
-        // A card bill with no card named: the cards first.
-        final cards = {for (final a in accounts) if (a.type == 'Credit Card') a.id};
-        targets = [...targets.where((t) => cards.contains(t.id)), ...targets.where((t) => !cards.contains(t.id))];
-      }
       // "transferred 2000 to mom": money paid to a person is spending, not a move between own accounts.
       final options = <({int id, String label, IconData? icon})>[
         ...targets,
