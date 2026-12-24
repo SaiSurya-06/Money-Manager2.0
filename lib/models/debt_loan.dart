@@ -138,8 +138,15 @@ class DebtLoan {
     if (balance <= 0) return 0;
     if (monthlyPayment <= 0) return -1;
 
+    // A remainder of up to one rupee per instalment joins the last one, as lenders
+    // do with an EMI rounded to the rupee or paisa; a larger one is a month more.
+    int whole(double months) {
+      final full = months.floor();
+      return full >= 1 && (months - full) * monthlyPayment <= full ? full : months.ceil();
+    }
+
     if (interestRate <= 0) {
-      return (balance / monthlyPayment).ceil();
+      return whole(balance / monthlyPayment);
     }
 
     final double monthlyRate = (interestRate / 100) / 12;
@@ -152,7 +159,7 @@ class DebtLoan {
     try {
       final double valuation = 1 - (monthlyRate * balance) / monthlyPayment;
       final double months = -log(valuation) / log(1 + monthlyRate);
-      return months.ceil();
+      return whole(months);
     } catch (_) {
       return -1;
     }
