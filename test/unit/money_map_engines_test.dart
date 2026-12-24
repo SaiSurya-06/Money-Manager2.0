@@ -190,6 +190,17 @@ void main() {
     expect(titles(after), isNot(contains('Dangerous Debt Ratio')));
   });
 
+  test('A13 the most urgent insight comes first', () async {
+    // Salary 50,000 in, 47,500 spent (5% saved), 1,20,000 of cash: about 2.5 months of runway.
+    final day = DateTime(2026, 12, 25);
+    final report = await run([
+      tx('income', salary, 50000, DateTime(2026, 12, 1)), tx('expense', food, 47500, DateTime(2026, 12, 2)),
+    ], day, cash: 120000);
+    expect(titles(report), containsAll(['Low Cash Runway', 'Savings Deficit']));
+    expect(report.insights.first.priority, 'high');
+    expect(titles(report).indexOf('Savings Deficit'), lessThan(titles(report).indexOf('Low Cash Runway')));
+  });
+
   group('A2 C3 the purchase check counts spendable cash, and goal money only for a shortfall', () {
     final emergency = SavingsGoal(id: 1, name: 'UAT_Emergency Fund', targetAmount: 100000, currentAmount: 50000,
         color: 'FFFFFF', icon: 'x', createdAt: DateTime(2026, 1, 1));

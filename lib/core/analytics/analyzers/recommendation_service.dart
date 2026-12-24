@@ -84,8 +84,14 @@ class RecommendationService implements Capability<List<FinancialInsight>> {
       }
     }
 
+    // Most urgent first, keeping rule order within a priority: the Budgets page shows the first one (A13).
+    final ranked = [
+      for (final p in const ['high', 'medium', 'low']) ...finalInsights.where((i) => i.priority == p),
+      ...finalInsights.where((i) => !const ['high', 'medium', 'low'].contains(i.priority)),
+    ];
+
     // Save in context
-    context.insights = finalInsights;
-    return finalInsights;
+    context.insights = ranked;
+    return ranked;
   }
 }
