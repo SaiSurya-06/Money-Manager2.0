@@ -189,6 +189,28 @@ void main() {
       expect((await ask('How much did I spend this month?')).rawData.budgets, hasLength(1));
     });
 
+    test('OFF-14 bills give the monthly total and the next day, and leave out a rule on an archived account', () async {
+      final archived = await account('UAT_Old', 'Bank', 0, archived: true);
+      Future<void> rule(String title, int minor, String date, String recurrence, {int? on}) => db.insert('transaction_log', {
+            'account_id': on ?? bank, 'category_id': other, 'title': title,
+            'amount': minor / 100, 'amount_minor': minor, 'type': 'expense', 'date': date,
+            'recurrence': recurrence, 'is_private': 0, 'created_at': '2026-06-01',
+          });
+      await rule('UAT_House rent', 1800000, '2026-06-05', 'monthly');
+      await rule('UAT_Insurance', 1200000, '2026-03-10', 'yearly');
+      // The app does not record a rule whose account is archived.
+      await rule('UAT_Gym', 150000, '2026-06-01', 'monthly', on: archived);
+
+      final summary = (await ask('Show bills due')).coaching.summary;
+      // 18,000.00 + 12,000.00 / 12.
+      expect(summary, startsWith('These are the recurring payments you have recorded, **₹19,000.00** a month in all. '
+          'Each is added to your records automatically on its day.\n\n'));
+      expect(summary, contains('• UAT_House rent: ₹18,000.00 (monthly), next on '));
+      expect(summary, contains('• UAT_Insurance: ₹12,000.00 (yearly), next on '));
+      expect(summary, isNot(contains('UAT_Gym')));
+      expect((await ask('Show my subscriptions')).coaching.summary, isNot(contains('UAT_Gym')));
+    });
+
     test('OFF-13 "Recent transactions" with no month lists the latest entries of all dates', () async {
       expect((await ask('Recent transactions')).coaching.summary, 'No transactions are recorded yet.');
 
@@ -647,6 +669,28 @@ void main() {
       await say('Budget status for November');
       final budget = await say('and in 2025?');
       expect((budget.responseType, budget.targetMonth, budget.targetYear), ('budget_status', 11, 2026));
+    });
+
+    test('OFF-14 the next day a recurring payment is recorded follows the posting rules', () {
+      Map<String, Object?> rule(String date, String recurrence, {String? end, String? resume, String? accountResume}) => {
+            'account_id': 1, 'category_id': 1, 'title': 'UAT_Rule', 'amount': 100.0, 'amount_minor': 10000,
+            'type': 'expense', 'date': date, 'recurrence': recurrence, 'recurrence_end_date': end,
+            'is_private': 0, 'created_at': '2026-01-01', 'recurrence_resume_after': resume,
+            'account_resume_after': accountResume,
+          };
+      // Thursday 24 December 2026.
+      DateTime? next(Map<String, Object?> r) => DatabaseRetriever.nextDue(r, DateTime(2026, 12, 24));
+      expect(next(rule('2026-06-05', 'monthly')), DateTime(2027, 1, 5));
+      expect(next(rule('2026-03-10', 'yearly')), DateTime(2027, 3, 10));
+      expect(next(rule('2026-12-03', 'weekly')), DateTime(2026, 12, 31));
+      // A rule that starts later is its own first payment.
+      expect(next(rule('2027-01-20', 'monthly')), DateTime(2027, 1, 20));
+      // Saturday 26 December moves back past Christmas to today, so the next is 26 January.
+      expect(next(rule('2026-06-26', 'monthly')), DateTime(2027, 1, 26));
+      // Days on or before the rule's or its account's resume day are not recorded.
+      expect(next(rule('2026-06-05', 'monthly', resume: '2027-01-05')), DateTime(2027, 2, 5));
+      expect(next(rule('2026-06-05', 'monthly', accountResume: '2027-01-05')), DateTime(2027, 2, 5));
+      expect(next(rule('2026-06-05', 'monthly', end: '2026-12-31')), isNull);
     });
 
     test('MISS-03 a follow-up to a comparison compares too, never with "all recorded dates"', () async {

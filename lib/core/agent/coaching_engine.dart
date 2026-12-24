@@ -1,4 +1,6 @@
+import '../ai/finance_facts.dart';
 import '../utils/currency_formatter.dart';
+import '../utils/date_helpers.dart';
 import 'financial_brain.dart';
 import 'retriever.dart';
 
@@ -149,9 +151,11 @@ class CoachingEngine implements FinancialEngine {
       return say(context.evaluation.clarificationPrompt);
     }
 
-    String recurringList() => data.recurring
-        .map((r) => '• ${r['title']}: ${money(r['amount'] as num)} (${r['recurrence']})')
-        .join('\n');
+    String recurringList() => data.recurring.map((r) {
+          final next = r['next_due'] as DateTime?;
+          return '• ${r['title']}: ${money(r['amount'] as num)} (${r['recurrence']})'
+              '${next == null ? '' : ', next on ${DateHelpers.formatDate(next)}'}';
+        }).join('\n');
 
     switch (plan.responseType) {
       case 'account_balance':
@@ -176,9 +180,15 @@ class CoachingEngine implements FinancialEngine {
         );
 
       case 'bills_due':
+        // Every listed rule is on an active account, so the app records it on its day.
+        final monthly = data.recurring.fold<int>(
+            0,
+            (s, r) => s + FinanceFacts.monthlyMinor(
+                (r['amount_minor'] as int?) ?? ((r['amount'] as num) * 100).round(), r['recurrence'] as String));
         return say(data.recurring.isEmpty
             ? 'You have no recurring payments recorded, so I have no bills to list. Add a repeating transaction to track one.'
-            : 'These are the recurring payments you have recorded. I do not know whether any of them is already paid.\n\n${recurringList()}');
+            : 'These are the recurring payments you have recorded, **${money(monthly / 100)}** a month in all. '
+                'Each is added to your records automatically on its day.\n\n${recurringList()}');
 
       case 'subscription_summary':
         return say(data.recurring.isEmpty

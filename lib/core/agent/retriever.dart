@@ -1,6 +1,8 @@
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 
+import '../../models/transaction.dart';
 import '../ai/finance_facts_loader.dart';
+import '../analytics/recurrence_engine.dart';
 import '../finance/net_worth.dart';
 import '../finance/ledger_rules.dart';
 import '../database/database.dart';
@@ -216,19 +218,22 @@ class DatabaseRetriever {
     }
 
     if (req.contains('subscription')) {
+      // A rule on an archived account is not recorded (postDueRecurrences), so it is left out.
       final rules = await db.rawQuery('''
-        SELECT title, amount, type, recurrence, note, transfer_to_account_id
-        FROM transaction_log
-        WHERE parent_id IS NULL AND type = 'expense'
-          AND recurrence != 'none' AND recurrence_template_id IS NULL
-          AND (recurrence_end_date IS NULL OR date(recurrence_end_date) >= date('now', 'localtime'))
-        ORDER BY title
+        SELECT t.*, a.recurrence_resume_after AS account_resume_after
+        FROM transaction_log t JOIN account a ON a.id = t.account_id
+        WHERE t.parent_id IS NULL AND t.type = 'expense'
+          AND t.recurrence != 'none' AND t.recurrence_template_id IS NULL
+          AND (t.recurrence_end_date IS NULL OR date(t.recurrence_end_date) >= date('now', 'localtime'))
+          AND a.is_archived = 0
+        ORDER BY t.title
       ''');
+      final today = DateTime.now();
       recurring = [
         for (final r in rules)
           if (!LedgerRules.isInternal(
               r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?))
-            r
+            {...r, 'next_due': nextDue(r, today)}
       ];
     }
 
@@ -252,6 +257,23 @@ class DatabaseRetriever {
       activeMonth: targetMonth,
       activeYear: targetYear,
     );
+  }
+
+  /// The next day after [today] that postDueRecurrences records [rule] on (a transaction_log
+  /// row with its account's recurrence_resume_after as account_resume_after), or null when
+  /// it records no more. Days on or before either resume day are not recorded.
+  static DateTime? nextDue(Map<String, Object?> rule, DateTime today) {
+    final day = DateTime(today.year, today.month, today.day);
+    final template = Transaction.fromMap(rule);
+    final start = DateTime(template.date.year, template.date.month, template.date.day);
+    // The rule's own entry is its first payment; datesThrough gives the ones after it.
+    if (start.isAfter(day)) return start;
+    final resumes = [rule['recurrence_resume_after'], rule['account_resume_after']].whereType<String>();
+    for (final d in RecurrenceEngine.datesThrough(template, DateTime(day.year + 1, day.month, day.day + 3))) {
+      final iso = d.toIso8601String().substring(0, 10);
+      if (d.isAfter(day) && resumes.every((r) => iso.compareTo(r) > 0)) return d;
+    }
+    return null;
   }
 
   /// Spending (shared ledger rules) in each of the up to three full months before
