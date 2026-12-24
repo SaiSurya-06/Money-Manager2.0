@@ -45,6 +45,10 @@ class AiProvider {
   static AiProvider byId(String? id) =>
       all.firstWhere((p) => p.id == id, orElse: () => custom);
 
+  /// [key] without what copying can add around or inside it: spaces, line breaks, invisible
+  /// marks, soft hyphens, curly quotes. Keys are printable ASCII, the only kind a request can carry.
+  static String cleanKey(String key) => key.replaceAll(RegExp(r'[^\x21-\x7E]'), '');
+
   /// The provider a pasted key most likely belongs to, from its prefix. Null
   /// when the prefix is shared by several services (a bare "sk-" key).
   static AiProvider? detect(String key) {

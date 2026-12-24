@@ -131,6 +131,31 @@ void main() {
     }
   });
 
+  group('the key', () {
+    test('a pasted key loses what copying added: line breaks, invisible marks, soft hyphens, curly quotes', () {
+      expect(AiProvider.cleanKey(' sk-ant-uat\n123\u200B\u200E\u00AD\r\n'), 'sk-ant-uat123');
+      expect(AiProvider.cleanKey('\u201Csk-or-v1-uat\u201D'), 'sk-or-v1-uat');
+      expect(AiProvider.detect(AiProvider.cleanKey('\uFEFFnvapi-uat\u2060')), AiProvider.nvidia);
+    });
+
+    test('a wrong Gemini key is told as a key problem, at once', () async {
+      var calls = 0;
+      final client = AiClient(conn(AiProvider.gemini, 'gemini-uat-flash'), httpClient: MockClient((_) async {
+        calls++;
+        return http.Response(
+            '[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]',
+            400);
+      }));
+      await expectLater(
+          client.complete(system: 'S', user: 'U'),
+          throwsA(isA<AiException>()
+              .having((e) => e.status, 'status', 401)
+              .having((e) => e.message, 'message', startsWith('This API key was not accepted.'))
+              .having((e) => e.message, 'message', contains('The service said: "API key not valid.'))));
+      expect(calls, 1, reason: 'a key problem is not asked again without the speed field');
+    });
+  });
+
   group('the model Connect picks', () {
     test('models that cannot chat are left out, and NVIDIA starts from its fast chat models', () async {
       final (nvidia, _) = fake(conn(AiProvider.nvidia, ''), list: {

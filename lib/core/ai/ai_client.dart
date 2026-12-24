@@ -381,9 +381,13 @@ class AiClient {
   AiException _failure(int status, List<int> bytes) {
     // Key errors stay generic: their bodies are where providers echo the key.
     final said = const {401, 403}.contains(status) ? null : _serviceSaid(bytes);
-    // Claude reports an empty credit balance as 400; no other model on the key will answer either.
-    final code =
-        status == 400 && said != null && RegExp('credit|billing', caseSensitive: false).hasMatch(said) ? 402 : status;
+    // Claude reports an empty credit balance as 400, and Google a wrong key: no other model on the
+    // key will answer either.
+    final code = switch (said) {
+      final s? when status == 400 && RegExp('credit|billing', caseSensitive: false).hasMatch(s) => 402,
+      final s? when status == 400 && RegExp(r'api[ _-]?key', caseSensitive: false).hasMatch(s) => 401,
+      _ => status,
+    };
     return AiException(
         '${_statusMessage(code)} (error $status)${said == null ? '' : ' The service said: "$said"'}', code, said);
   }

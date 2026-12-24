@@ -34,11 +34,8 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
     super.dispose();
   }
 
-  // A copied key sometimes carries a line break or an invisible character; keys never hold either.
-  static String _clean(String key) => key.replaceAll(RegExp('[\\s​-‍⁠﻿]'), '');
-
   void _onKeyChanged(String value) {
-    final found = AiProvider.detect(_clean(value));
+    final found = AiProvider.detect(AiProvider.cleanKey(value));
     setState(() {
       _error = null;
       if (found != null) {
@@ -59,7 +56,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   }
 
   Future<void> _connect() async {
-    final key = _clean(_key.text);
+    final key = AiProvider.cleanKey(_key.text);
     final provider = _provider;
     if (key.isEmpty) return setState(() => _error = 'Paste your API key first.');
     if (provider == null) {
