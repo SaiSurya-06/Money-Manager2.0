@@ -183,6 +183,8 @@ void main() {
         expect(figures.expenseCount, 3);
         expect(figures.totalIncomeMinor - figures.totalExpenseMinor, 295000);
         expect(figures.incomeByCatMinor, {1: 500000});
+        // Printed under the income categories as the account breakdown (MR-V4).
+        expect(figures.incomeByAccMinor, {1: 500000});
         expect(figures.expenseByCatMinor, {2: 35000, 3: 150000, 4: 20000});
         expect(figures.expenseByCatCount, {2: 1, 3: 1, 4: 1});
         expect(figures.topExpenses.map((t) => t.title),
@@ -207,6 +209,25 @@ void main() {
         expect(figures.expenseCount, 1);
         expect(figures.expenseByCatMinor, {2: 60000, 3: 40000});
         expect(figures.topExpenses.map((t) => t.id), [10]);
+      });
+
+      test('leave the parts of an old split card payment out of the categories (MR-14)', () {
+        final now = DateTime(2026, 3, 1);
+        Transaction row(int id, double amount, int category, {int? parent, int? card}) => Transaction(
+              id: id, accountId: 1, categoryId: category, title: 'UAT_Split $id', amount: amount,
+              type: 'expense', date: DateTime(2026, 3, 8), isPrivate: false, createdAt: now,
+              parentId: parent, transferToAccountId: card,
+            );
+
+        final figures = IncomeExpenseFigures.compute([
+          row(20, 10000.0, 2, card: 9),
+          row(21, 6000.0, 2, parent: 20),
+          row(22, 4000.0, 3, parent: 20),
+          row(23, 500.0, 4),
+        ]);
+
+        expect(figures.totalExpenseMinor, 50000);
+        expect(figures.expenseByCatMinor, {4: 50000});
       });
 
       test('leave out transfers and card payments, which only move money', () {

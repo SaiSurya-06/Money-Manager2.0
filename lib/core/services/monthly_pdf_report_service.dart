@@ -229,10 +229,12 @@ class IncomeExpenseFigures {
     final expenseTxs = <Transaction>[];
 
     final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+    final byId = {for (final t in transactions) if (t.id != null) t.id!: t};
     for (final tx in transactions) {
       final internal = tx.isInternal;
       final asTotal = tx.parentId == null && !internal;
-      final asCategory = !splitParents.contains(tx.id) && !internal;
+      // A part of an old split card payment is internal through its parent, as in LedgerRules.categoryTransactions.
+      final asCategory = !splitParents.contains(tx.id) && !(byId[tx.parentId] ?? tx).isInternal;
       if (tx.type == 'income') {
         if (asTotal) {
           totalIncomeMinor += tx.amountMinorUnits;
@@ -678,6 +680,23 @@ class MonthlyPdfReportService {
               final amt = e.value / 100.0;
               final pct = totalIncome > 0 ? (amt / totalIncome) * 100.0 : 0.0;
               return [catName, '${incomeByCatCount[e.key]}', CurrencyFormatter.format(amt, currency), '${pct.toStringAsFixed(1)}%'];
+            }).toList(),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.green800),
+            cellStyle: const pw.TextStyle(fontSize: 10),
+            cellAlignment: pw.Alignment.centerLeft,
+            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          ),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headers: ['Account', 'Amount', '% of Income'],
+            data: figures.incomeByAccMinor.entries.map((e) {
+              final pct = totalIncomeMinor > 0 ? e.value * 100.0 / totalIncomeMinor : 0.0;
+              return [
+                PdfReportHelper.clip(accMap[e.key] ?? 'Account'),
+                CurrencyFormatter.format(e.value / 100.0, currency),
+                '${pct.toStringAsFixed(1)}%',
+              ];
             }).toList(),
             headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.green800),
