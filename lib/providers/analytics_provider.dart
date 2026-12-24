@@ -50,7 +50,7 @@ class CategoryTrend {
   final String categoryName;
   final double monthlyAverage; // Average of the finished months (up to 5), 0 without any
   final double threeMonthRollingAverage; // Last 90 days divided by 3
-  final double projectedMonthEnd; // Projected total for current month
+  final double projectedMonthEnd; // Spent so far plus what finished months spent after today's day (AN-06)
   final double currentMonthSpend;
 
   CategoryTrend({
@@ -550,6 +550,8 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
 
       final Map<int, double> rollingSpendMap = {};
       final Map<int, Map<String, double>> historyByCatAndMonth = {};
+      // What the finished months had spent by today's day of the month, per category (AN-06).
+      final Map<int, double> historyByThisDay = {};
 
       for (var row in txRows) {
         final dateStr = row['date'] as String;
@@ -570,6 +572,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
             final monthStr = dateStr.substring(0, 7);
             historyByCatAndMonth.putIfAbsent(catId, () => {});
             historyByCatAndMonth[catId]![monthStr] = (historyByCatAndMonth[catId]![monthStr] ?? 0.0) + amount;
+            if (date.day <= now.day) historyByThisDay[catId] = (historyByThisDay[catId] ?? 0.0) + amount;
           }
         }
       }
@@ -615,7 +618,12 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
         final curSpend = currentMonthSpendMap[catId] ?? 0.0;
         final rollingAvg = (rollingSpendMap[catId] ?? 0.0) / 3.0;
         final histAvg = categoryHistoricalAverage[catId] ?? 0.0;
-        final projected = (curSpend / elapsedDaysSafe) * totalDaysInMonth;
+        // Spent so far plus what a finished month went on to spend after this day of it, so
+        // rent paid on the 1st is not multiplied by the days in the month. Without a finished
+        // month this month's pace is all there is (AN-06).
+        final projected = completedMonths.isEmpty
+            ? (curSpend / elapsedDaysSafe) * totalDaysInMonth
+            : curSpend + histAvg - (historyByThisDay[catId] ?? 0.0) / completedMonths.length;
 
         categoryTrendsList.add(CategoryTrend(
           categoryId: catId,

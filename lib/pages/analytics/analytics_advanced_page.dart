@@ -256,7 +256,9 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         final trend = state.categoryTrends[index];
         if (trend.monthlyAverage <= 0 && trend.currentMonthSpend <= 0) return const SizedBox.shrink();
 
-        final diff = trend.currentMonthSpend - trend.monthlyAverage;
+        // Where this month is heading against a usual month: this month so far against a whole
+        // month read as spending less every month until its last days (AN-03, AN-06).
+        final diff = trend.projectedMonthEnd - trend.monthlyAverage;
         final diffPct = trend.monthlyAverage > 0 ? (diff / trend.monthlyAverage * 100) : 0.0;
         final isOver = diff > 0;
         // No finished month to compare with: a percentage would mean nothing.
@@ -821,7 +823,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             const SizedBox(height: 12),
             _buildGuideItem(
               title: "📈 Trends Tab",
-              description: "Compares your current monthly spending against your historical average. A green percentage means you spent less than usual, and red means you spent more.",
+              description: "Compares where each category's spending is heading this month (Projected) with its monthly average. A green percentage means less than usual, and red means more.",
               isDark: isDark,
             ),
             const SizedBox(height: 8),

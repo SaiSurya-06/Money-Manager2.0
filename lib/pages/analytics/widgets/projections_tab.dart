@@ -41,7 +41,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final goals = goalsState.goals;
     final categories = categoriesState.categories;
     final cashBalance = derivedValues.cashBalance;
-    final daysElapsed = derivedValues.daysElapsed;
+    final burnRateDays = derivedValues.burnRateDays;
     final monthlyIncome = derivedValues.monthlyIncome;
     final monthlyExpense = derivedValues.monthlyExpense;
     final dailyBurnRate = derivedValues.dailyBurnRate;
@@ -83,7 +83,11 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
 
     final newExpense = (monthlyExpense - savingsAdjustment).clamp(0.0, double.infinity);
     final newSavingsRate = monthlyIncome > 0 ? ((monthlyIncome - newExpense) / monthlyIncome * 100) : 0.0;
-    final newDailyBurn = daysElapsed > 0 ? (newExpense / daysElapsed) : 0.0;
+    // On the burn rate's own basis, the last 30 days, less what the sliders take off this month,
+    // so the runway change below compares like with like (AN-06).
+    final newDailyBurn = burnRateDays > 0
+        ? (dailyBurnRate - savingsAdjustment / burnRateDays).clamp(0.0, double.infinity)
+        : 0.0;
     final newRunwayDays = newDailyBurn > 0 ? (cashBalance / newDailyBurn) : double.infinity;
 
     final isSparseData = transactions.length < 10;

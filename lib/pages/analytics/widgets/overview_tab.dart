@@ -110,7 +110,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     child: _buildValueCard(
                       title: 'Daily Burn Rate',
                       value: '${CurrencyFormatter.format(derivedValues.dailyBurnRate, currency)}/day',
-                      subtitle: 'Monthly spend speed',
+                      subtitle: 'Daily average, last 30 days',
                       isDark: isDark,
                     ),
                   ),
@@ -493,7 +493,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
             const SizedBox(height: 8),
             _buildGuideItem(
               title: "🔥 Daily Burn Rate",
-              description: "The average amount you spend each day. Think of it as how fast your cash is \"burning\" away.",
+              description: "The average amount you spent each day over the last 30 days (or since your first entry, if that is more recent). Think of it as how fast your cash is \"burning\" away.",
               isDark: isDark,
             ),
             const SizedBox(height: 8),

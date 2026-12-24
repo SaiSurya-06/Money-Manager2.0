@@ -6,7 +6,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'real_ledger_support.dart';
 
 /// Advanced Analytics > Trends on the shipped ledger: each category's monthly average covers
-/// every finished month (AN-11), and entries dated after today are not history (MISS-2).
+/// every finished month (AN-11), entries dated after today are not history (MISS-2), and the
+/// month-end projection follows when the finished months spent (AN-06).
 /// Disposable INR data; amounts in paise.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -75,5 +76,22 @@ void main() {
     final trend = await trends();
     expect(trend('UAT_Rent').threeMonthRollingAverage, closeTo(25000 / 3, 1e-9));
     expect(trend('UAT_Travel').threeMonthRollingAverage, closeTo(900 / 3, 1e-9));
+  });
+
+  test('AN-06 rent paid on the 1st projects one rent for the month, not one a day', () async {
+    for (var back = 0; back <= 3; back++) {
+      await ledger.entry(bank, rent, 'expense', 2500000, date: day(back, 1));
+    }
+    final trend = await trends();
+    expect(trend('UAT_Rent').monthlyAverage, closeTo(25000, 1e-9));
+    expect(trend('UAT_Rent').projectedMonthEnd, closeTo(25000, 1e-9),
+        reason: 'the finished months spent nothing more on rent after the 1st');
+  });
+
+  test('AN-06 without a finished month the projection is this month\'s pace', () async {
+    await ledger.entry(bank, travel, 'expense', 300000, date: day(0, 1));
+    final trend = await trends();
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    expect(trend('UAT_Travel').projectedMonthEnd, closeTo(3000 / now.day * daysInMonth, 1e-6));
   });
 }

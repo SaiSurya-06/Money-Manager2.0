@@ -232,4 +232,40 @@ void main() {
       expect(v.lastMonthSoFar.expense, 1500);
     });
   });
+
+  group('AN-06 the burn rate reads the last 30 days, not the days so far this month', () {
+    test('rent paid on the 1st is one month\'s bill, not the daily rate', () {
+      final firstOfDec = DateTime(2026, 12, 1);
+      final rows = [
+        testExpense(1, 'UAT_Last rent', date: DateTime(2026, 11, 1), amount: 25000), // 30 days back: outside
+        for (var d = 2; d <= 30; d++) testExpense(d, 'UAT_Groceries', date: DateTime(2026, 11, d), amount: 500),
+        testExpense(100, 'UAT_Rent', date: firstOfDec, amount: 25000),
+        testExpense(101, 'UAT_Insurance logged early', date: DateTime(2026, 12, 20), amount: 9000),
+      ];
+      final burn = recentDailySpend(rows, firstOfDec);
+      expect(burn.days, 30);
+      expect(burn.perDay, closeTo((25000 + 29 * 500) / 30, 1e-9), reason: 'not 25,000 a day');
+    });
+
+    test('a ledger younger than 30 days is divided by its own days', () {
+      final rows = [testExpense(1, 'UAT_Fuel', date: DateTime(2026, 12, 3), amount: 1200)];
+      final burn = recentDailySpend(rows, DateTime(2026, 12, 5, 18));
+      expect(burn.days, 3);
+      expect(burn.perDay, 400);
+      expect(recentDailySpend(const [], DateTime(2026, 12, 5)).perDay, 0);
+    });
+
+    test('runway and the month-end balance follow it', () {
+      final now = DateTime.now();
+      final container = trendAnalytics([
+        testExpense(1, 'UAT_Groceries', date: DateTime(now.year, now.month, now.day - 29), amount: 5000),
+        testExpense(2, 'UAT_Rent', date: DateTime(now.year, now.month, now.day), amount: 25000),
+      ]);
+      final v = container.read(derivedAnalyticsProvider);
+      expect(v.burnRateDays, 30);
+      expect(v.dailyBurnRate, 1000, reason: '30,000 over 30 days');
+      expect(v.runwayDays, 10, reason: 'UAT_Bank holds 10,000');
+      expect(v.projectedMonthEndBalance, 10000 - 1000 * v.daysRemaining);
+    });
+  });
 }

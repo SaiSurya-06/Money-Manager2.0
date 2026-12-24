@@ -62,7 +62,8 @@ class DerivedAnalyticsValues {
   final double totalBalance;
   /// Spendable money: active accounts other than cards. Runway uses this.
   final double cashBalance;
-  final int daysElapsed;
+  /// The days [dailyBurnRate] is averaged over: 30, or fewer when the ledger is younger (AN-06).
+  final int burnRateDays;
   final int daysRemaining;
   final int daysInMonth;
   final Map<int, double> currentCategorySpends;
@@ -90,7 +91,7 @@ class DerivedAnalyticsValues {
     required this.categoryNames,
     required this.totalBalance,
     required this.cashBalance,
-    required this.daysElapsed,
+    required this.burnRateDays,
     required this.daysRemaining,
     required this.daysInMonth,
     required this.currentCategorySpends,
@@ -112,6 +113,25 @@ class DerivedAnalyticsValues {
     if (tx.type == 'expense') expense += tx.amount;
   }
   return (income: income, expense: expense);
+}
+
+/// Spending per day over the 30 days up to [now], today included, and the days divided by:
+/// fewer when the ledger's first entry is more recent, so a young ledger is not understated.
+/// Rent paid on the 1st is then one month's bill, not the daily rate (AN-06).
+@visibleForTesting
+({double perDay, int days}) recentDailySpend(List<Transaction> ledger, DateTime now) {
+  if (ledger.isEmpty) return (perDay: 0.0, days: 0);
+  final first = ledger.map((tx) => tx.date).reduce((a, b) => a.isBefore(b) ? a : b);
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final since = today.difference(DateTime.utc(first.year, first.month, first.day)).inDays + 1;
+  final days = since < 30 ? since : 30;
+  if (days <= 0) return (perDay: 0.0, days: 0);
+  final from = DateTime(now.year, now.month, now.day - days + 1);
+  final until = DateTime(now.year, now.month, now.day + 1);
+  final spent = LedgerRules.totalTransactions(ledger)
+      .where((tx) => tx.type == 'expense' && !tx.date.isBefore(from) && tx.date.isBefore(until))
+      .fold(0.0, (sum, tx) => sum + tx.amount);
+  return (perDay: spent / days, days: days);
 }
 
 /// This month's budgets and spending limit, whatever month the Money Map is browsing.
@@ -222,7 +242,9 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final int daysElapsed = now.day;
   final int daysInMonth = DateTime(currentYear, currentMonth + 1, 0).day;
   final int daysRemaining = daysInMonth - daysElapsed;
-  final double dailyBurnRate = daysElapsed > 0 ? (monthlyExpense / daysElapsed) : 0.0;
+  // The last 30 days, not this month so far: rent paid on the 1st read as a day's spending (AN-06).
+  final recent = recentDailySpend(transactions, now);
+  final double dailyBurnRate = recent.perDay;
   final double projectedMonthEndBalance = cashBalance - (dailyBurnRate * daysRemaining);
   final double runwayDays = dailyBurnRate > 0 ? (cashBalance / dailyBurnRate) : double.infinity;
 
@@ -291,7 +313,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     categoryNames: categoryNames,
     totalBalance: totalBalance,
     cashBalance: cashBalance,
-    daysElapsed: daysElapsed,
+    burnRateDays: recent.days,
     daysRemaining: daysRemaining,
     daysInMonth: daysInMonth,
     currentCategorySpends: currentCategorySpends,
