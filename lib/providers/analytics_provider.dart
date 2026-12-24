@@ -66,7 +66,7 @@ class CategoryTrend {
 class AnalyticsState {
   final List<MonthlyComparison> monthlyData;
   /// The finished months of [monthlyData] from the first month with records, oldest
-  /// first; empty in a user's first month (AN-04).
+  /// first; empty in a user's first month (AN-04). The score and goals read [scoredMonths] of it.
   final List<MonthlyComparison> completedHistory;
   final List<CategorySpending> categoryData;
   final List<CategorySpending> incomeCategoryData;
@@ -157,6 +157,16 @@ class AnalyticsState {
         hasData: hasData,
       );
 }
+
+/// The finished months the health score and goal figures read, oldest first (AN-01, AN-04).
+/// Months before the first one with income are from before the first salary was logged, such
+/// as the month the app was installed in, and a month with nothing logged is missing: neither
+/// is a month of no income. A month logged with spending and no income still counts. Empty
+/// when no finished month has income; the running month is read then.
+List<MonthlyComparison> scoredMonths(List<MonthlyComparison> completedHistory) => completedHistory
+    .skipWhile((m) => m.income <= 0)
+    .where((m) => m.income > 0 || m.expense > 0)
+    .toList();
 
 /// Account net worth at the end of each of the last 31 days, oldest first (#28):
 /// the sum of account balances on that day, cards and loan accounts included.
@@ -623,8 +633,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       // Compute AI/ML metrics
       final completedHistory = monthlyData.sublist(monthlyData.length - 1 - completedMonths.length, monthlyData.length - 1);
       // The score reads finished months, so it does not sink every month until payday;
-      // in a user's first month there is only the running month (AN-01).
-      final scoredHistory = completedHistory.isEmpty ? [monthlyData.last] : completedHistory;
+      // without one to read there is only the running month, as in a first month (AN-01).
+      final countedMonths = scoredMonths(completedHistory);
+      final scoredHistory = countedMonths.isEmpty ? [monthlyData.last] : countedMonths;
       final aiForecast = AiAnalyst.calculateForecast(completedHistory, categoryMonthlyHistories);
       final aiAnomalies = AiAnalyst.detectAnomalies(transactions, categoryNamesMap, currency);
 

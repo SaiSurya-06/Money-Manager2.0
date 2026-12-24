@@ -101,6 +101,54 @@ void main() {
     expect(state.healthScore, closeTo(score(income: 50000, expense: 20000, incomes: [50000]), 1e-9));
   });
 
+  test('AN-01 scored months skip those before the first income and those with nothing logged', () {
+    MonthlyComparison m(double income, double expense) =>
+        MonthlyComparison(month: 'UAT', income: income, expense: expense);
+    final months = [m(0, 15000), m(100000, 60000), m(0, 0), m(0, 60000)];
+    expect([for (final s in scoredMonths(months)) (s.income, s.expense)], [(100000.0, 60000.0), (0.0, 60000.0)]);
+    expect(scoredMonths([m(0, 15000), m(0, 0)]), isEmpty);
+  });
+
+  test('AN-01 an install month without income is not scored; the running month is', () async {
+    await ledger.entry(bank, food, 'expense', 1500000, date: day(1, 20)); // 15,000 after install, salary not logged
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(0, 1)); // 1,00,000 this month
+    await ledger.entry(bank, food, 'expense', 4000000, date: day(0, 1)); // 40,000 so far
+    await loan('UAT_HomeLoan', balanceMinor: 30000000, emiMinor: 1000000); // EMI 10,000
+    await goal('UAT_Bike', 12000000); // 1,20,000
+
+    final state = await loaded();
+    expect([for (final m in state.completedHistory) (m.income, m.expense)], [(0.0, 15000.0)]);
+    expect(state.healthScore,
+        closeTo(score(income: 100000, expense: 40000, debt: 10000, incomes: [100000]), 1e-9));
+    final bike = state.aiGoalProjections.single;
+    expect(bike.status, 'No target date', reason: 'not Needs Savings from the install month');
+    expect(bike.monthsRemaining, closeTo(2, 1e-9), reason: '1,20,000 at the 60,000 saved this month');
+  });
+
+  test('AN-01 finished months with nothing logged are skipped, not read as no income', () async {
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(3, 10)); // 1,00,000 three months ago
+    await ledger.entry(bank, food, 'expense', 6000000, date: day(3, 12)); // 60,000, then nothing logged
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(0, 1)); // back this month
+    await ledger.entry(bank, food, 'expense', 4000000, date: day(0, 1));
+    await goal('UAT_Bike', 12000000);
+
+    final state = await loaded();
+    expect(state.completedHistory, hasLength(3), reason: 'the empty months are still finished months');
+    expect(state.healthScore, closeTo(score(income: 100000, expense: 60000, incomes: [100000]), 1e-9));
+    expect(state.aiGoalProjections.single.monthsRemaining, closeTo(3, 1e-9), reason: '40,000 a month');
+  });
+
+  test('AN-01 a month logged with spending and no income still counts', () async {
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(2, 10)); // 1,00,000
+    await ledger.entry(bank, food, 'expense', 6000000, date: day(2, 12)); // 60,000
+    await ledger.entry(bank, food, 'expense', 6000000, date: day(1, 12)); // 60,000 last month, no income
+    await goal('UAT_Bike', 12000000);
+
+    final state = await loaded();
+    expect(state.healthScore, closeTo(score(income: 0, expense: 60000, incomes: [100000, 0]), 1e-9));
+    expect(state.aiGoalProjections.single.status, 'Needs Savings', reason: 'saved 40,000, then spent 60,000');
+  });
+
   test('AN-04 goal timelines use finished months, and a reload keeps them', () async {
     await ledger.entry(bank, salary, 'income', 10000000, date: day(1, 10)); // 1,00,000 last month
     await ledger.entry(bank, food, 'expense', 8000000, date: day(1, 12)); // saved 20,000
