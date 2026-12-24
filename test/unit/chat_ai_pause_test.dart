@@ -17,6 +17,12 @@ void main() {
     }
   });
 
+  test('no internet or a service that cannot be reached pauses the AI for two minutes', () {
+    expect(chatAiPausedUntil(null, now, network: true), DateTime(2026, 12, 25, 10, 32));
+    expect(chatAiPausedUntil(408, now, network: true), DateTime(2026, 12, 25, 10, 32));
+    expect(chatAiPausedUntil(null, now, network: false), isNull);
+  });
+
   test('any other failure, or one with no status such as a refused or unreadable reply, does not pause the AI', () {
     for (final status in [null, 400, 413, 422]) {
       expect(chatAiPausedUntil(status, now), isNull, reason: '$status');

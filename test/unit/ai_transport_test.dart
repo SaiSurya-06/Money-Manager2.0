@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -123,7 +124,8 @@ void main() {
         timeout: const Duration(milliseconds: 20));
     final slow = isA<AiException>()
         .having((e) => e.status, 'status', 408)
-        .having((e) => e.message, 'message', 'The AI took too long to answer. Try again, or pick a faster model.');
+        .having((e) => e.message, 'message', 'The AI took too long to answer. Try again, or pick a faster model.')
+        .having((e) => e.network, 'network', true);
     await expectLater(client.complete(system: 'S', user: 'U'), throwsA(slow));
     await expectLater(client.complete(system: 'S', user: 'U', onText: (_) {}), throwsA(slow));
     await expectLater(client.listModels(), throwsA(slow));
@@ -131,6 +133,29 @@ void main() {
     for (final request in sent) {
       await (request as http.Abortable).abortTrigger!.timeout(const Duration(seconds: 1));
     }
+  });
+
+  test('no connection is marked as a network failure; a refused or empty reply is not', () async {
+    Future<AiException> failure(Future<http.Response> Function() reply,
+        {AiProvider provider = AiProvider.gemini, String model = 'gemini-3.8-flash'}) async {
+      final client = AiClient(conn(provider, model), httpClient: MockClient((_) => reply()));
+      try {
+        await client.complete(system: 'S', user: 'U');
+      } on AiException catch (e) {
+        return e;
+      }
+      fail('no failure');
+    }
+
+    expect((await failure(() => throw const SocketException('UAT offline'))).network, isTrue);
+    expect((await failure(() => throw http.ClientException('UAT reset'))).network, isTrue);
+    final refused = await failure(
+        () async => http.Response(jsonEncode({'stop_reason': 'refusal', 'content': <Object>[]}), 200),
+        provider: AiProvider.claude,
+        model: 'claude-haiku-5-5');
+    expect(refused.message, 'The AI declined to answer this.');
+    expect((refused.network, refused.status), (false, null));
+    expect((await failure(() async => http.Response(jsonEncode(openAiReply('')), 200))).network, isFalse);
   });
 
   group('the key', () {

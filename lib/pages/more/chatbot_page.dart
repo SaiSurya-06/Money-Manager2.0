@@ -56,11 +56,11 @@ bool? chatBareRecord(String text, String? title) {
 
 /// Until when the chat answers on the phone without asking the AI, after the AI failed with [status] at
 /// [now]: until the connection changes for a key or model the service refuses, two minutes for a timeout,
-/// rate limit or outage, and null, not at all, for any other failure. No status is not paused: it is also
-/// given for a reply about one message (a refusal, an empty or unreadable answer).
-// shortcut: no internet is not paused either, as it has no status; pause it once AiException marks network failures.
-DateTime? chatAiPausedUntil(int? status, DateTime now) => switch (status) {
+/// rate limit, outage or a [network] failure (no internet, service not reached), and null, not at all, for
+/// any other failure, such as a reply about one message (a refusal, an empty or unreadable answer).
+DateTime? chatAiPausedUntil(int? status, DateTime now, {bool network = false}) => switch (status) {
       401 || 402 || 403 || 404 => DateTime(9999),
+      null when network => now.add(const Duration(minutes: 2)),
       408 || 429 => now.add(const Duration(minutes: 2)),
       int s when s >= 500 => now.add(const Duration(minutes: 2)),
       _ => null,
@@ -193,7 +193,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   bool _aiReadRecordInQuestion = false;
 
   void _pauseAi(AiConnection connection, AiException e) {
-    final until = chatAiPausedUntil(e.status, DateTime.now());
+    final until = chatAiPausedUntil(e.status, DateTime.now(), network: e.network);
     if (until != null) _aiPause = (connection: connection, until: until);
   }
 

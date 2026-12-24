@@ -15,7 +15,14 @@ class AiException implements Exception {
 
   /// The provider's own reason, shortened and with anything key-like removed.
   final String? detail;
-  const AiException(this.message, [this.status, this.detail]);
+
+  /// Whether the service could not be reached in time (no connection, or a timeout), as opposed to a
+  /// reply about this one message (a refusal, an empty or unreadable answer).
+  final bool network;
+  const AiException(this.message, [this.status, this.detail]) : network = false;
+  const AiException.network(this.message, [this.status])
+      : detail = null,
+        network = true;
   @override
   String toString() => message;
 }
@@ -253,7 +260,7 @@ class AiClient {
   static const _tooLong = 'The answer was longer than the AI may write at once. Ask for a shorter answer.';
 
   // 408 marks a timeout, so connecting can move on to a quicker model.
-  static const _tooSlow = AiException('The AI took too long to answer. Try again, or pick a faster model.', 408);
+  static const _tooSlow = AiException.network('The AI took too long to answer. Try again, or pick a faster model.', 408);
 
   /// Model ids the key can use, for the model picker.
   Future<List<String>> listModels() async {
@@ -411,11 +418,11 @@ class AiClient {
       abort?.complete();
       throw _tooSlow;
     } on SocketException {
-      throw const AiException('No internet connection. Your data is safe; the AI just could not be reached.');
+      throw const AiException.network('No internet connection. Your data is safe; the AI just could not be reached.');
     } on http.RequestAbortedException {
       throw _tooSlow; // only a timeout cancels a request
     } on http.ClientException {
-      throw const AiException('Could not reach the AI service. Check your connection and try again.');
+      throw const AiException.network('Could not reach the AI service. Check your connection and try again.');
     }
   }
 
