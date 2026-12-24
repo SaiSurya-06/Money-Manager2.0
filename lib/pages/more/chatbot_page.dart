@@ -36,6 +36,7 @@ import '../../core/ai/entry_parser.dart';
 import '../../core/ai/ai_connection.dart';
 import '../../core/ai/finance_facts.dart';
 import '../../core/ai/finance_facts_loader.dart';
+import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 import '../../providers/accounts_provider.dart';
 import '../transactions/quick_add_sheet.dart';
 
@@ -79,6 +80,19 @@ Future<T> chatUnlessStopped<T>(Future<T> work, Future<void> stop) =>
 /// The waiting line while the AI is asked: "Asking Claude… 6 s".
 String chatAskingLine(String service, Duration waited) =>
     'Asking $service…${waited.inSeconds < 1 ? '' : ' ${waited.inSeconds} s'}';
+
+/// The figures the AI is given for a question read as [plan], with asked_about for the merchant, category or
+/// older month it names. A day or week has no month, so a merchant or category is not totalled over all dates.
+Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, {DateTime? today}) {
+  final named = plan.timeFilter == null;
+  return FinanceFactsLoader.load(db,
+      today: today,
+      currency: CurrencyFormatter.displayCurrency,
+      merchant: named ? plan.merchant : null,
+      category: named ? plan.category : null,
+      month: plan.targetMonth,
+      year: plan.targetYear);
+}
 
 /// A chart from the values saved with the answer, so it matches what was shown then.
 Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
@@ -190,6 +204,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// Whether [_understand] found, by the AI's reading only, a record inside a question ([chatBareRecord] false).
   bool _aiReadRecordInQuestion = false;
+
+  /// Whether the plan [_understand] returned is already merged into [_conversationMemory].
+  bool _planMerged = false;
 
   void _pauseAi(AiConnection connection, AiException e) {
     final until = chatAiPausedUntil(e.status, DateTime.now(), network: e.network);
@@ -551,7 +568,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final bare = chatBareRecord(text, EntryParser.parse(text, ref.read(accountsProvider).orderedActiveAccounts)?.title);
       final parsedPlan = await _understand(text, bare);
       if (parsedPlan == null || !mounted) return;
-      final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
+      final mergedPlan = _planMerged ? parsedPlan : _conversationMemory.mergeNewPlan(parsedPlan, query: text);
       final finalContext = await _workOut(text, mergedPlan);
       if (finalContext == null || !mounted) return;
 
@@ -667,9 +684,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// The chart and follow-up questions the phone's own answer to [text] has, for an answer the AI wrote.
   /// Null when they could not be worked out: the AI's answer is then shown alone.
-  Future<({Widget? chart, String? type, List<String> followUps})?> _phoneExtras(String text) async {
+  Future<({Widget? chart, String? type, List<String> followUps})?> _phoneExtras(String text, ExecutionPlan plan) async {
     try {
-      final c = await _workOut(text, await RulePlanner().plan(text, _conversationMemory));
+      final c = await _workOut(text, plan);
       if (c == null || !mounted) return null;
       final spec = _chartSpec(c);
       final symbol = CurrencyFormatter.getSymbol(ref.read(authProvider).profile?.preferredCurrency ?? 'USD');
@@ -687,6 +704,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// the user's own money), after replying. [bare] is [chatBareRecord] of [text].
   Future<ExecutionPlan?> _understand(String text, bool? bare) async {
     _aiReadRecordInQuestion = false;
+    _planMerged = false;
     // Records are added in Quick add; checked here before any AI call.
     if (bare == true) {
       await _sendToQuickAdd(text);
@@ -706,11 +724,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       return RulePlanner().plan(text, _conversationMemory);
     }
     if (connection != null && connection.shareFigures) {
-      if (await _answerWithAi(text, connection)) {
+      // Planned and merged once: the AI gets the totals for what it names, and the phone answers from it if the AI fails.
+      final plan = _conversationMemory.mergeNewPlan(await RulePlanner().plan(text, _conversationMemory), query: text);
+      _planMerged = true;
+      if (await _answerWithAi(text, connection, plan)) {
         if (bare == false) await _addBotText(_notRecorded);
         return null;
       }
-      return RulePlanner().plan(text, _conversationMemory);
+      return plan;
     }
     if (connection != null) {
       try {
@@ -750,8 +771,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   }
 
   /// The user's AI answers from their figures, worked out on the phone. False
-  /// when it could not answer, so the phone answers instead.
-  Future<bool> _answerWithAi(String text, AiConnection connection) async {
+  /// when it could not answer, so the phone answers instead. [plan] is the phone's reading of [text].
+  Future<bool> _answerWithAi(String text, AiConnection connection, ExecutionPlan plan) async {
     final started = DateTime.now();
     Map<String, Object?> facts = const {};
     var shown = '';
@@ -768,7 +789,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       final reply = await _askAi(connection, (stopped, cancel) async {
         final db = await AppDatabase.instance.database;
-        facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
+        facts = await chatFacts(db, plan);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
         return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
@@ -783,7 +804,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       });
       // The phone's chart for the question stays under the AI's words, and is redrawn when the chat reopens.
       // Its follow-up questions are offered as chips; they are not saved.
-      final extras = await _phoneExtras(text);
+      final extras = await _phoneExtras(text, plan);
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}',
           chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;

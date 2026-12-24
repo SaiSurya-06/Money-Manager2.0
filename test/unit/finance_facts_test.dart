@@ -5,12 +5,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:money_manager/core/agent/execution_plan.dart';
+import 'package:money_manager/core/agent/planner.dart';
 import 'package:money_manager/core/ai/ai_assistant.dart';
 import 'package:money_manager/core/ai/ai_client.dart';
 import 'package:money_manager/core/ai/ai_connection.dart';
 import 'package:money_manager/core/ai/finance_facts.dart';
 import 'package:money_manager/core/ai/finance_facts_loader.dart';
 import 'package:money_manager/core/database/database.dart';
+import 'package:money_manager/pages/more/chatbot_page.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// The figures the user's own AI receives, and how far its answers are
@@ -183,6 +186,17 @@ void main() {
             {'category': 'shopping', 'period': '2026-11', 'spending': 3000.0, 'records': 1});
         expect(await asked(merchant: 'nykaa', month: 11, year: 2026), isNull);
         expect(await asked(month: 11, year: 2026), isNull, reason: 'the months sent already hold November');
+
+        // The chat passes on what its plan of the question names.
+        Future<Object?> askedIn(String question) async => (await chatFacts(
+                db, await RulePlanner(now: () => today).plan(question, ConversationMemory()),
+                today: today))['asked_about'];
+        expect(await askedIn('How much did I spend at Swiggy in November?'),
+            {'merchant': 'swiggy', 'period': '2026-11', 'spending': 800.0, 'records': 1});
+        expect(await askedIn('What was my income in March 2025?'),
+            {'period': '2025-03', 'income': 80000.0, 'spending': 901.0, 'records': 3});
+        expect(await askedIn('How much did I spend at Swiggy today?'), isNull,
+            reason: 'a day has no month, so no all-dates Swiggy total is sent for it');
       });
 
       test('the spendable balance leaves out cards and investments, as the offline assistant does', () async {
