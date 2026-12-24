@@ -252,6 +252,23 @@ void main() {
             'You spent more than you earned in November 2026, so nothing was saved: **₹1,000.00** came in and **₹2,000.00** went out.');
       });
 
+      test('OFF-01 "How to save more?" shows where the money went and "how much did I save" the amount kept', () async {
+        await add('UAT_Salary', 6500000, 'income', '2026-12-01');
+        await add('UAT_Rent', 1800000, 'expense', '2026-12-05');
+        await goal('UAT_Emergency', 6000000);
+
+        final c = await ask('How to save more?');
+        expect(c.coaching.summary,
+            'Here is December 2026: **₹65,000.00** income and **₹18,000.00** spending. The health score is unavailable right now.');
+        expect(c.coaching.chartType, 'PIE');
+        expect(c.coaching.insights, contains('You saved 72.3% of your income.'));
+        expect(UIAdapter.adapt(c).map((u) => u.type), isNot(contains(UiComponentType.goalProgressCard)));
+        expect(c.coaching.summary, isNot(contains('UAT_Emergency')));
+
+        expect((await ask('How much did I save this month?')).coaching.summary,
+            'You saved **72.3%** of your income in December 2026: **₹65,000.00** came in, **₹18,000.00** was spent, and **₹47,000.00** was left.');
+      });
+
       test('NEW-018 "compare with last month" keeps the merchant and the month just answered', () async {
         await add('Swiggy order', 60000, 'expense', '2026-11-05');
         await add('UAT_Rent', 500000, 'expense', '2026-11-03');
@@ -348,14 +365,25 @@ void main() {
       expect((await decide('Can I buy a ₹2,026 watch in 2026?')).purchaseAmount, 2026.0);
     });
 
-    test('NEW-017 "savings rate" is its own question, goals and saving questions are not changed', () async {
-      for (final q in ['What is my savings rate', 'my saving rate this month', 'what is the rate of saving']) {
+    test('NEW-017 "savings rate" is its own question and goal questions are answered with the goals', () async {
+      for (final q in [
+        'What is my savings rate', 'my saving rate this month', 'what is the rate of saving',
+        'How much did I save?', 'how much have I saved this month', 'how much did i save last month',
+      ]) {
         expect((await plan(q)).responseType, 'savings_rate', reason: q);
       }
-      for (final q in ['How are my savings goals', 'How to save more?', 'show my goals']) {
+      for (final q in ['How are my savings goals', 'show my goals', 'how much did I save for my goal']) {
         expect((await plan(q)).responseType, 'goal_progress', reason: q);
       }
       expect((await plan('Account balances in my savings account')).responseType, 'account_balance');
+    });
+
+    test('OFF-01 how to save is answered with where the money goes, not the goal list', () async {
+      for (final q in ['How to save more?', 'how can i save money', 'how can I spend less', 'help me cut back']) {
+        final p = await plan(q);
+        expect((p.responseType, p.targetType), ('financial_review', null), reason: q);
+      }
+      expect((await plan('how to save more for my goals')).responseType, 'goal_progress');
     });
   });
 

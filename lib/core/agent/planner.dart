@@ -237,9 +237,13 @@ class RulePlanner implements Planner {
       // that happen to match the item or its price.
       merchant = category = paymentMethod = targetType = null;
       minAmount = maxAmount = null;
-    } else if (_has(clean, '(?:savings?|saving) rate|rate of saving')) {
+    } else if (_has(clean, '(?:savings?|saving) rate|rate of saving') ||
+        (_has(clean, 'did i save|have i saved|how much (?:did|have) i save') && !_has(clean, 'goal|goals'))) {
       // How much of income was kept, not progress toward goals.
       responseType = 'savings_rate';
+    } else if (_has(clean, 'save more|save money|spend less|cut (?:back|down)') && !_has(clean, 'goal|goals')) {
+      // How to save is about where the money goes: the month overview, not the goal list.
+      targetType = null;
     } else if (_has(clean, 'goal|goals|save|saving|savings(?! account)')) {
       intent = 'budget';
       responseType = 'goal_progress';

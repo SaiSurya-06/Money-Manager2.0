@@ -239,7 +239,8 @@ class CoachingEngine implements FinancialEngine {
             '${overall == null ? ' The health score is unavailable right now.' : ' Your overall Health Score is **${overall.toStringAsFixed(0)}/100**.'}';
 
     final q = context.query.toLowerCase();
-    final pie = RegExp(r'\b(category|breakdown|most|where did)\b').hasMatch(q);
+    // Asking how to save shows where the money goes.
+    final pie = RegExp(r'\b(category|breakdown|most|where did|save more|save money|spend less|cut (?:back|down))\b').hasMatch(q);
     return say(
       summary,
       chart: pie ? 'PIE' : 'NONE',
