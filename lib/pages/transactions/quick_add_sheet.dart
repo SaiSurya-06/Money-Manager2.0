@@ -238,28 +238,47 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
 
   Future<void> _record(ParsedEntry entry) async {
     final accounts = ref.read(accountsProvider).orderedActiveAccounts;
-    final accountId = entry.accountId ?? _usualAccount(entry.type, accounts);
+    var type = entry.type;
+    var accountId = entry.accountId ?? _usualAccount(type, accounts);
     var toAccountId = entry.toAccountId;
-    if (entry.type == 'transfer' && (toAccountId == null || toAccountId == accountId)) {
-      final targets = [
-        for (final a in accounts)
-          if (a.id != null && a.id != accountId) (id: a.id!, label: a.name, icon: Icons.account_balance_wallet_outlined),
-      ];
+    final money = CoachingEngine.money(entry.amount);
+    List<({int id, String label, IconData? icon})> accountsBut(int? id) => [
+          for (final a in accounts)
+            if (a.id != null && a.id != id) (id: a.id!, label: a.name, icon: Icons.account_balance_wallet_outlined),
+        ];
+    if (type == 'transfer' && toAccountId != null && toAccountId == accountId) {
+      // The typed target is also the usual source: ask where it came from, and keep the target.
+      final sources = accountsBut(toAccountId);
+      if (sources.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
+      accountId = await _ask(_Choice('Which account did $money come from?',
+          cancelLabel: "Don't save", top: sources, all: sources));
+      if (accountId == null) return _show(note: 'Not saved. Nothing was added.');
+    } else if (type == 'transfer' && toAccountId == null) {
+      final targets = accountsBut(accountId);
       if (targets.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
-      toAccountId = await _ask(_Choice('Which account did ${CoachingEngine.money(entry.amount)} go to?',
-          cancelLabel: "Don't save", top: targets, all: targets));
+      // "transferred 2000 to mom": money paid to a person is spending, not a move between own accounts.
+      final options = <({int id, String label, IconData? icon})>[
+        ...targets,
+        (id: -1, label: 'Paid someone (spending)', icon: Icons.person_outline),
+      ];
+      toAccountId = await _ask(_Choice('Which account did $money go to?',
+          cancelLabel: "Don't save", top: options, all: options));
       if (toAccountId == null) return _show(note: 'Not saved. Nothing was added.');
+      if (toAccountId == -1) {
+        type = 'expense';
+        toAccountId = null;
+      }
     }
 
     int? categoryId;
-    if (entry.type == 'transfer') {
+    if (type == 'transfer') {
       // Any id: a transfer is always filed under the protected Transfer category when saved.
       categoryId = ref.read(categoriesProvider).categories.where((c) => c.id != null).firstOrNull?.id;
     } else {
-      final options = _categoryOptions(entry.type);
+      final options = _categoryOptions(type);
       if (options.isEmpty) return _show(note: 'Add a category first, then you can add records here.');
-      categoryId = _guess(entry.title, entry.type).categoryId ??
-          await _askCategory(entry.title, entry.amount, entry.type, cancelLabel: "Don't save");
+      categoryId = _guess(entry.title, type).categoryId ??
+          await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save");
     }
     if (categoryId == null || accountId == null) return _show(note: 'Not saved. Nothing was added.');
 
@@ -270,11 +289,11 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           categoryId: categoryId,
           title: entry.title,
           amount: entry.amount,
-          type: entry.type,
+          type: type,
           date: DateUtils.isSameDay(entry.date, today) ? DateTime.now() : entry.date,
           recurrence: 'none',
           isPrivate: false,
-          transferToAccountId: entry.type == 'transfer' ? toAccountId : null,
+          transferToAccountId: type == 'transfer' ? toAccountId : null,
         );
     final saved = id == null ? null : _find(id);
     if (saved == null) {
