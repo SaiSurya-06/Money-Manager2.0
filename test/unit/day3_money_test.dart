@@ -802,7 +802,7 @@ void main() {
       final expected = DailySpendingCalculator.calculate(
         year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
         transactions: container.read(transactionsProvider).transactions,
-      ).today!.remainingMinor;
+      ).safeTodayMinor!;
       expect(container.read(budgetsProvider).selectedMonth, '2001-01');
       // An overspent day shows as negative, as on the Money Map (MISS-3).
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
@@ -824,9 +824,30 @@ void main() {
       final expected = DailySpendingCalculator.calculate(
         year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
         transactions: container.read(transactionsProvider).transactions,
-      ).today!.remainingMinor;
+      ).safeTodayMinor!;
       expect(expected, lessThan(0));
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
+      await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+
+    test('MISS-3 Safe to Spend Today counts spending dated later this month, as the Money Map does', () async {
+      // Rs 32,000 rent dated the last day of the month leaves a Rs 31,000 month Rs 1,000 over,
+      // whatever today's own allowance is.
+      final lastDay = DateTime(now.year, now.month + 1, 0);
+      await dao.insertTransaction(entry(32000, date: lastDay, note: 'UAT_rent'));
+      await container.read(transactionsProvider.notifier).loadTransactions();
+      await budget(food, 3100000);
+      container.listen(derivedAnalyticsProvider, (_, __) {});
+      await eventually(
+          () => container.read(currentMonthBudgetsProvider).valueOrNull?.limitMinor == 3100000,
+          'current month budget');
+      final summary = DailySpendingCalculator.calculate(
+        year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
+        transactions: container.read(transactionsProvider).transactions,
+      );
+      expect(summary.safeTodayMinor, -100000);
+      expect(container.read(derivedAnalyticsProvider).safeToSpendToday, -1000.0);
       await eventually(() => !container.read(categoriesProvider).isLoading, 'categories loaded');
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -854,7 +875,7 @@ void main() {
       final expected = DailySpendingCalculator.calculate(
         year: now.year, month: now.month, monthlyBudgetMinor: 3100000,
         transactions: container.read(transactionsProvider).transactions,
-      ).today!.remainingMinor;
+      ).safeTodayMinor!;
       expect(container.read(derivedAnalyticsProvider).safeToSpendToday, expected / 100);
     });
 

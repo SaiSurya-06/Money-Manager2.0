@@ -269,18 +269,19 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double projectedMonthEndBalance = cashBalance - (dailyBurnRate * daysRemaining);
   final double runwayDays = dailyBurnRate > 0 ? (cashBalance / dailyBurnRate) : double.infinity;
 
-  // The same figure the Money Map shows for today, so both agree (#68).
-  final today = DailySpendingCalculator.calculate(
+  // The same figure the Money Map shows for today, capped by spending dated later this month,
+  // so both agree (#68).
+  final daySummary = DailySpendingCalculator.calculate(
     year: currentYear,
     month: currentMonth,
     monthlyBudgetMinor: thisMonth?.limitMinor ?? 0,
     transactions: transactions,
-  ).today;
+  );
   // An overspent day stays negative, as on the Money Map (MISS-3); with no limit set there is
   // no allowance to be over, so it stays 0.
-  final double safeToSpendToday = today == null || (thisMonth?.limitMinor ?? 0) <= 0
+  final double safeToSpendToday = daySummary.today == null || (thisMonth?.limitMinor ?? 0) <= 0
       ? 0.0
-      : today.remainingMinor / 100;
+      : daySummary.safeTodayMinor! / 100;
 
   // Velocity and acceleration set each month's 1st up to today's day against the same days of
   // the months before; a part month against whole ones read as falling spending (AN-03).
