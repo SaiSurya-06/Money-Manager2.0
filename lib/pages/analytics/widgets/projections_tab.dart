@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/analytics/goal_odds.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../models/transaction.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
@@ -10,6 +11,19 @@ import '../../../providers/categories_provider.dart';
 import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
+
+/// The repeating expense rules still running on [today]. Split parts, card bills, transfers and
+/// goal moves are not spending, and a rule whose end date has passed no longer commits money (AN-13).
+@visibleForTesting
+List<Transaction> activeRecurringExpenses(Iterable<Transaction> transactions, DateTime today) {
+  final day = DateTime(today.year, today.month, today.day);
+  return transactions.where((tx) =>
+      tx.recurrence != 'none' &&
+      tx.type == 'expense' &&
+      tx.parentId == null &&
+      !tx.isInternal &&
+      (tx.recurrenceEndDate == null || !tx.recurrenceEndDate!.isBefore(day))).toList();
+}
 
 class ProjectionsTab extends ConsumerStatefulWidget {
   const ProjectionsTab({super.key});
@@ -60,7 +74,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final monteCarloChances = _localMonteCarloCache!;
 
     // 2. Recurring Expense committed
-    final recurringTxs = transactions.where((tx) => tx.recurrence != 'none' && tx.type == 'expense').toList();
+    final recurringTxs = activeRecurringExpenses(transactions, DateTime.now());
     double committedRecurring = 0.0;
     for (var tx in recurringTxs) {
       double monthlyEquiv = 0.0;
@@ -224,7 +238,7 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                       Expanded(
                         child: Text(
                           savingsAdjustment > 0
-                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days!'
+                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will ${newRunwayDays.isInfinite ? 'make your runway ∞' : 'increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days'}!'
                               : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will reduce your runway by ${((dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0) - (newRunwayDays.isInfinite ? 0.0 : newRunwayDays)).toStringAsFixed(0)} days!',
                           style: TextStyle(
                             color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
