@@ -231,6 +231,18 @@ void main() {
       expect(over.explanation, contains('exceeds your total cash balance today by ${CurrencyFormatter.symbol}60000'));
     });
 
+    test('V5 right after payday the recovery time uses a usual month of savings', () async {
+      // Usual month: 80,000 in, 44,000 out, so 36,000 saved. On the 2nd: salary in, 2,000 spent.
+      final rows = [...paidAtMonthEnd(), tx('income', salary, 80000, DateTime(2026, 12, 1)),
+          tx('expense', food, 2000, DateTime(2026, 12, 2))];
+      final p = (await MoneyIntelligenceOrchestrator.instance.orchestrate(FinancialSnapshot(
+        transactions: rows, categories: categories, budgets: const [], goals: const [], debts: const [],
+        accounts: [bank(200000)], selectedMonth: '2026-12', selectedDate: DateTime(2026, 12, 2),
+      ), simulatedPurchaseAmount: 50000)).purchase;
+      // 80,000 less (2,000 so far + 44,000 usually spent after the 2nd) = 34,000 a month.
+      expect(p.budgetRecoveryDays, (50000 / (34000 / 30.43)).round());
+    });
+
     test('an investment account is not spendable cash', () async {
       final zerodha = Account(id: 2, name: 'UAT_Zerodha', type: 'Investment', balance: 200000, icon: 'x',
           color: 'FFFFFF', isShared: false, createdAt: DateTime(2026, 1, 1));

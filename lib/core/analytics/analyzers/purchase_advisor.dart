@@ -1,6 +1,7 @@
 import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/purchase_decision.dart';
+import '../month_end_projection.dart';
 
 class PurchaseAdvisor implements Capability<PurchaseDecision> {
   @override
@@ -48,11 +49,19 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
         .firstOrNull;
     final double emergencySaved = emergencyGoal?.currentAmount ?? 0.0;
 
-    // 3. Monthly savings rate
+    // 3. Monthly savings rate. While the month runs, a whole month: the usual income less the
+    // spending so far plus what earlier months spent on the days still to come, so the salary
+    // just in is not read as a month of savings (V5). Otherwise what this month kept.
     final double income = context.incomeAnalysis?.totalIncome ?? 0.0;
     final double expense = context.expenseAnalysis?.totalExpense ?? 0.0;
+    final int? monthSpendMinor = context.snapshot.isClosedMonth
+        ? null
+        : monthEndSpendMinor(spendingRows(context.snapshot.transactions), context.snapshot.selectedDate);
     double netSavings = income - expense;
-    if (netSavings <= 0) {
+    if (monthSpendMinor != null) {
+      final double whole = context.ratedIncome - monthSpendMinor / 100;
+      netSavings = whole > 0 ? whole : 0.0;
+    } else if (netSavings <= 0) {
       final double histInc = context.stability?.baseExpectedMonthlyIncome ?? 0.0;
       netSavings = histInc > expense ? histInc - expense : 0.0;
     }
