@@ -359,7 +359,7 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                             children: [
                               _metricItem('Transfers in', CurrencyFormatter.format(movedIn, currency), isDark),
                               _metricItem('Transfers out', CurrencyFormatter.format(movedOut, currency), isDark),
-                              _metricItem('Balance change', CurrencyFormatter.format(change, currency), isDark,
+                              _metricItem('Net after transfers', CurrencyFormatter.format(change, currency), isDark,
                                   valueColor: change >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
                             ],
                           ),

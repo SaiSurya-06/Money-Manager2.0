@@ -40,9 +40,9 @@ class PeriodTotals {
 
   /// Money moved into and out of [accountId] by the internal rows [of] leaves out
   /// (transfers, card bill payments, goal moves), dated from [from] to [to] both
-  /// inclusive, in paise. Income - expenses + moved in - moved out is then the
-  /// account's balance change. A goal withdrawal or refund is income on the
-  /// account it lands in.
+  /// inclusive, in paise. Income - expenses + moved in - moved out then follows
+  /// the account's balance, apart from manual balance corrections, which write
+  /// no row. A goal withdrawal or refund is income on the account it lands in.
   static ({int inMinor, int outMinor}) movesOf(
     Iterable<Transaction> transactions, {
     required DateTime from,
