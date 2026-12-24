@@ -372,46 +372,27 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       });
       _scrollToBottom();
       unawaited(_fillOlderCharts(built.pending, currencySymbol));
+      // The month's figures as they are now, after the history and not saved: a saved welcome shows them
+      // as they were then. Not after an unanswered question: the AI would read it as that question's answer.
+      final last = built.messages.isEmpty ? null : built.messages.last;
+      if (last == null || last.isMe) return;
+      try {
+        final fresh = await _dashboardText();
+        // Only while nothing was asked meanwhile, so it never lands under a newer question.
+        if (fresh == null || !mounted || _isTyping || _messages.isEmpty || !identical(_messages.last, last)) return;
+        setState(() => _messages.add(ChatMessage(text: fresh, isMe: false, timestamp: DateTime.now())));
+        _scrollToBottom();
+      } catch (e) {
+        // The error type only: the message holds the user's figures.
+        AppLogger.w('Fresh welcome figures could not be shown: ${e.runtimeType}', tag: 'ChatbotPage');
+      }
       return;
     }
 
-    final now = DateTime.now();
-    final currentMonthPlan = ExecutionPlan(
-      intent: 'search',
-      responseType: 'financial_review',
-      targetMonth: now.month,
-      targetYear: now.year,
-      requiredTools: ['transaction', 'budget', 'goal', 'account', 'subscription'],
-      requiredStrategies: ['comparison', 'anomaly'],
-      needsForecast: true,
-      needsDecision: false,
-      needsCoaching: true,
-      confidence: 1.0,
-    );
-
     try {
-      final fetched = await DatabaseRetriever.retrieve(currentMonthPlan);
-      if (!mounted) return;
-
-      final orchestrator = AgentOrchestrator(
-        engines: [
-          MetricsEngine(),
-          InsightEngine(),
-          ScoreEngine(healthScore: await ref.read(analyticsProvider.notifier).loadHealthScore()),
-        ],
-      );
-      final initialContext = FinancialContext.initial("dashboard", currentMonthPlan, fetched);
-      final finalContext = await orchestrator.orchestrate(initialContext);
-
-      final buffer = StringBuffer();
-      buffer.writeln("Hi! I am your Financial Assistant. Here is **${fetched.period}** so far:\n");
-      buffer.writeln("📊 **Financial Health Summary**:");
-      buffer.writeln(welcomeFigures(fetched.netWorth, finalContext.metrics));
-
-      buffer.write(welcomeHighlights(finalContext.metrics));
-      buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
-
-      final welcomeText = buffer.toString();
+      final dashboard = await _dashboardText();
+      if (dashboard == null) return;
+      final welcomeText = 'Hi! I am your Financial Assistant. $dashboard';
       await _saveMessageToDb(welcomeText, false, null);
 
       if (!mounted) return;
@@ -440,6 +421,46 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         );
       });
     }
+  }
+
+  /// "Here is **December 2026** so far:" and the month's figures, worked out now. Null when the screen
+  /// closed meanwhile.
+  Future<String?> _dashboardText() async {
+    final now = DateTime.now();
+    final currentMonthPlan = ExecutionPlan(
+      intent: 'search',
+      responseType: 'financial_review',
+      targetMonth: now.month,
+      targetYear: now.year,
+      requiredTools: ['transaction', 'budget', 'goal', 'account', 'subscription'],
+      requiredStrategies: ['comparison', 'anomaly'],
+      needsForecast: true,
+      needsDecision: false,
+      needsCoaching: true,
+      confidence: 1.0,
+    );
+
+    final fetched = await DatabaseRetriever.retrieve(currentMonthPlan);
+    if (!mounted) return null;
+
+    final orchestrator = AgentOrchestrator(
+      engines: [
+        MetricsEngine(),
+        InsightEngine(),
+        ScoreEngine(healthScore: await ref.read(analyticsProvider.notifier).loadHealthScore()),
+      ],
+    );
+    final initialContext = FinancialContext.initial("dashboard", currentMonthPlan, fetched);
+    final finalContext = await orchestrator.orchestrate(initialContext);
+
+    final buffer = StringBuffer();
+    buffer.writeln("Here is **${fetched.period}** so far:\n");
+    buffer.writeln("📊 **Financial Health Summary**:");
+    buffer.writeln(welcomeFigures(fetched.netWorth, finalContext.metrics));
+
+    buffer.write(welcomeHighlights(finalContext.metrics));
+    buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
+    return buffer.toString();
   }
 
   Future<void> _handleSubmitted(String text) async {

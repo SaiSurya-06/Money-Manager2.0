@@ -305,6 +305,20 @@ void main() {
     expect(find.textContaining(RegExp(r'^Spending in .+ was the same as in .+\.$')), findsOneWidget);
   });
 
+  testWidgets('OFF-15 reopening shows the month as it is now after the history, without saving it', (tester) async {
+    await open(tester, welcome);
+    await ask(tester, 'Account balances');
+    await settle(tester, () => answerCard.evaluate().isNotEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, answerCard);
+    // The saved welcome opens with the greeting; the fresh figures come after the answer.
+    final fresh = find.textContaining(RegExp(r'^Here is .+ so far:'));
+    await settle(tester, () => fresh.evaluate().isNotEmpty);
+    expect(fresh, findsOneWidget);
+    expect((await savedRows(tester)).length, 3, reason: 'welcome, question, answer: the fresh figures are not saved');
+  });
+
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {
     await open(tester, welcome);
     expect(find.text('Offline assistant'), findsOneWidget);
