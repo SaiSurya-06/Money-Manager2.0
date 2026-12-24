@@ -52,7 +52,8 @@ class MoneyMapOverview extends StatelessWidget {
             : 'Month-end balance';
     final displayAmount = futureMonth ? summary.totalBudgetMinor : headline;
     final exceeded = summary.remainingMinor < 0;
-    final recovery = today != null && overspent
+    // A capped headline is the month's deficit, not today's, so no daily recovery.
+    final recovery = today != null && overspent && !capped
         ? BudgetRecoveryProjection.project(summary)
         : null;
     final progress = hasBudget
