@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/pages/dashboard/widgets/summary_cards.dart';
 import 'package:money_manager/pages/more/widgets/health_score_component.dart';
+import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 import 'package:money_manager/providers/auth_provider.dart';
+import 'package:money_manager/providers/categories_provider.dart';
+import 'package:money_manager/providers/transactions_provider.dart';
 import 'package:money_manager/widgets/common/analytics_load_guard.dart';
 
 import 'ledger_widget_support.dart';
@@ -35,6 +38,10 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authProvider.overrideWith((ref) => TestAuth()),
+        // The card reads the analytics state, so stub the ledger it listens to, as day5 does.
+        accountsProvider.overrideWith((_) => TestAccounts([testBank()])),
+        categoriesProvider.overrideWith((ref) => TestCategories(ref, [testFood])),
+        transactionsProvider.overrideWith((ref) => TestTransactions(ref, const [])),
         analyticsProvider.overrideWith((ref) => _Fixed(ref, _figures(failed: failed))),
       ],
       child: MaterialApp(
