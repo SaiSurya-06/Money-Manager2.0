@@ -752,6 +752,36 @@ void main() {
       expect(c.coaching.summary, contains('needs about **4 months** more'));
     });
 
+    test('FR-3 two open goals share the monthly savings, as the goal cards do', () async {
+      final now = DateTime.now();
+      String day(int monthsBack, int d) {
+        final at = DateTime(now.year, now.month - monthsBack, d);
+        return '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+      }
+
+      await add('UAT_Salary', 6500000, 'income', day(2, 1));
+      await add('UAT_Rent', 3000000, 'expense', day(2, 5));
+      await add('UAT_Salary', 6500000, 'income', day(1, 1));
+      await add('UAT_Rent', 4000000, 'expense', day(1, 5));
+      await add('UAT_Salary', 6500000, 'income', day(0, 1));
+      for (final name in ['UAT_Emergency', 'UAT_Bike']) {
+        await db.insert('savings_goal', {
+          'name': name, 'target_amount': 120000.0, 'target_amount_minor': 12000000,
+          'current_amount': 0.0, 'current_amount_minor': 0, 'color': '000000', 'icon': 'x',
+          'created_at': '2026-01-01',
+        });
+      }
+
+      const q = 'How are my savings goals?';
+      final c = await run(q, await RulePlanner().plan(q, ConversationMemory()));
+      // 30,000.00 a month shared by two goals is 15,000.00 each: 1,20,000.00 takes 8 months.
+      expect(c.forecast.goalAccelerationTips, [
+        for (final name in ['UAT_Emergency', 'UAT_Bike'])
+          "🎯 At the ₹30,000.00 you kept a month on average over the last 2 full months of records "
+              "shared between your 2 open goals, your **'$name'** goal needs about **8 months** more.",
+      ]);
+    });
+
     group('105 small inaccuracies', () {
       test('the merchant answer counts spending entries, not a refund', () async {
         await add('Swiggy order', 60000, 'expense', '2026-11-05');

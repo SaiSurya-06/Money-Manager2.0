@@ -91,6 +91,11 @@ class PredictionEngine implements FinancialEngine {
     final months = summary?['months_averaged'] as int? ?? 0;
     final byName = {for (final g in facts['goals'] as List? ?? const []) (g as Map)['name']: g};
 
+    // The savings are shared between the goals still open, as the goal cards share them (A5).
+    final open = data.goals
+        .where((g) => (g['target_amount'] as num) - (g['current_amount'] as num) > 0)
+        .length;
+    final shared = open > 1 ? ' shared between your $open open goals' : '';
     for (var goal in data.goals) {
       final name = goal['name']?.toString() ?? 'Goal';
       final target = (goal['target_amount'] as num).toDouble();
@@ -101,11 +106,11 @@ class PredictionEngine implements FinancialEngine {
       if (average != null) {
         if (average > 0) {
           goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(average)} you kept a month on average over "
-              "${months == 1 ? 'your one full month' : 'the last $months full months'} of records, your **'$name'** goal "
-              "needs about **${(needed / average).ceil()} months** more.");
+              "${months == 1 ? 'your one full month' : 'the last $months full months'} of records$shared, your **'$name'** goal "
+              "needs about **${(needed / (average / (open > 1 ? open : 1))).ceil()} months** more.");
         }
       } else if (netSavings > 0) {
-        goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(netSavings)} left over in ${data.period}, your **'$name'** goal needs about **${(needed / netSavings).ceil()} months** more.");
+        goalAccelerationTips.add("🎯 At the ${CoachingEngine.money(netSavings)} left over in ${data.period}$shared, your **'$name'** goal needs about **${(needed / (netSavings / (open > 1 ? open : 1))).ceil()} months** more.");
       }
       final perMonth = byName[name]?['saving_needed_per_month'] as num?;
       final due = DateTime.tryParse('${byName[name]?['target_date']}-01');
