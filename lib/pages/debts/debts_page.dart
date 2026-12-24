@@ -846,6 +846,7 @@ class StrategyComparisonCard extends StatelessWidget {
                           style: const TextStyle(fontSize: 10),
                         ),
                       )),
+                      _outcome(DebtLoan.payoffPlan(snowballList)),
                     ],
                   ),
                 ),
@@ -877,6 +878,7 @@ class StrategyComparisonCard extends StatelessWidget {
                           style: const TextStyle(fontSize: 10),
                         ),
                       )),
+                      _outcome(DebtLoan.payoffPlan(avalancheList)),
                     ],
                   ),
                 ),
@@ -887,6 +889,17 @@ class StrategyComparisonCard extends StatelessWidget {
       ),
     );
   }
+
+  /// What the order gives at today's payments, each finished payment passed on.
+  Widget _outcome(({int months, int interestMinor, DebtLoan? stuck}) plan) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          plan.stuck == null
+              ? 'Debt-free in ${plan.months} months, interest ${CurrencyFormatter.format(plan.interestMinor / 100, currency)}'
+              : 'Not debt-free at these payments: raise the payment on ${plan.stuck!.name}',
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+        ),
+      );
 }
 
 /// Records a payment towards a debt. It owns its amount field, and the button

@@ -165,6 +165,38 @@ class DebtLoan {
     }
   }
 
+  /// Snowball or avalanche on [order]: each month every debt is charged a month's
+  /// interest and gets its own payment, and whatever a paid-off debt was paying goes
+  /// to the first debt still owed. Returns the months to be debt-free and the
+  /// interest paid on the way, or after 50 years the first debt still owed ([stuck]).
+  static ({int months, int interestMinor, DebtLoan? stuck}) payoffPlan(List<DebtLoan> order) {
+    final owed = [for (final d in order) d.balanceMinorUnits];
+    final pool = order.fold<int>(0, (sum, d) => sum + d.monthlyPaymentMinorUnits);
+    var interest = 0;
+    for (var month = 1; month <= 600; month++) {
+      var left = pool;
+      for (var i = 0; i < order.length; i++) {
+        if (owed[i] <= 0) continue;
+        final charge = (owed[i] * order[i].interestRate / 1200).round();
+        interest += charge;
+        final pay = min(owed[i] + charge, order[i].monthlyPaymentMinorUnits);
+        owed[i] += charge - pay;
+        left -= pay;
+      }
+      for (var i = 0; i < order.length && left > 0; i++) {
+        final pay = min(max(owed[i], 0), left);
+        owed[i] -= pay;
+        left -= pay;
+      }
+      if (owed.every((o) => o <= 0)) {
+        // A last payment of up to a rupee per instalment joins the one before, as in monthsToPayoff.
+        final fold = month > 1 && pool - left <= (month - 1) * 100;
+        return (months: fold ? month - 1 : month, interestMinor: interest, stuck: null);
+      }
+    }
+    return (months: 600, interestMinor: interest, stuck: order[owed.indexWhere((o) => o > 0)]);
+  }
+
   /// Calculates total interest paid over the payoff timeline
   double get totalInterestPaid {
     final int months = monthsToPayoff;

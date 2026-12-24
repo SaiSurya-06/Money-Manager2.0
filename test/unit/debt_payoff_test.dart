@@ -34,4 +34,23 @@ void main() {
     await show(loan('UAT_Home', 500000, 10, 10623.52));
     expect(find.textContaining('Amortization Schedule'), findsOneWidget);
   });
+
+  test('DEBT-5 snowball and avalanche pass a finished EMI on to the next debt', () {
+    final gold = loan('UAT_Gold loan', 20000, 9, 2000);
+    final card = loan('UAT_Credit card', 150000, 42, 6000);
+    final personal = loan('UAT_Personal loan', 100000, 14, 3000);
+    final snowball = DebtLoan.payoffPlan([gold, personal, card]);
+    expect((snowball.months, snowball.interestMinor, snowball.stuck), (42, 18567508, null));
+    final avalanche = DebtLoan.payoffPlan([card, personal, gold]);
+    expect((avalanche.months, avalanche.interestMinor, avalanche.stuck), (40, 16306966, null));
+    // The card's own payment only covers its interest, but the payments passed on clear it.
+    expect(DebtLoan.payoffPlan([loan('UAT_Credit card', 150000, 42, 5250), personal, gold]).stuck,
+        isNull);
+    final hopeless = loan('UAT_Credit card', 150000, 42, 1000);
+    expect(DebtLoan.payoffPlan([hopeless, loan('UAT_Gold loan', 20000, 9, 1000)]).stuck,
+        same(hopeless));
+    // One debt alone agrees with its own timeline.
+    final home = loan('UAT_Home', 500000, 10, 10623.52);
+    expect(DebtLoan.payoffPlan([home]).months, home.monthsToPayoff);
+  });
 }
