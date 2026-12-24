@@ -134,10 +134,11 @@ class AnswerConfidence {
   String get line => 'Confidence: $label ($percent%) · $reason';
 
   /// A money figure: a currency mark before the number or a word such as
-  /// "rupees" after it, with any k, lakh or crore ("1.2 lakh", "95k").
+  /// "rupees" after it, with any k, lakh or crore ("1.2 lakh", "95k", "Rs.500").
+  /// The look-behind keeps a match from starting inside a number such as 65,000.50.
   static RegExp _moneyFigure(String symbol) => RegExp(
-      r'(?:(₹|[$€£¥]|\brs\b\.?|\binr\b' '${symbol.isEmpty ? '' : '|${RegExp.escape(symbol)}'}' r')\s*)?'
-      r'(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)\b)?(?:\s*(rupees?\b|rs\b\.?|inr\b))?',
+      r'(?<![\d,])(?<!\d\.)(?:(₹|[$€£¥]|\brs\.?|\binr' '${symbol.isEmpty ? '' : '|${RegExp.escape(symbol)}'}' r')\s*)?'
+      r'(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)\b)?(?:\s*(rupees?\b|rs\b\.?|inr\b))?',
       caseSensitive: false);
 
   static double? _figureValue(RegExpMatch m) {

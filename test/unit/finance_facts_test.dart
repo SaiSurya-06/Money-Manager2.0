@@ -343,12 +343,14 @@ void main() {
       String rated(String answer, [Object? other]) =>
           AnswerConfidence.rate(fullMonths: 6, answer: answer, facts: other ?? facts).line;
       // 81,000 is 65,000 + 16,000, but the answer does not show the sum.
-      for (final made in ['You need about ₹1.2 lakh a month.', 'Save ₹95k by June.', 'Keep 95,000 rupees aside.', 'Aim for ₹81,000.']) {
+      for (final made in ['You need about ₹1.2 lakh a month.', 'Save ₹95k by June.', 'Keep 95,000 rupees aside.', 'Aim for ₹81,000.',
+          'Aim for Rs.1,23,457 a month.', 'Aim for INR1,23,457.']) {
         expect(rated(made), endsWith("1 figure is the AI's own estimate"), reason: made);
       }
       expect(rated('About KD 950 a month.', {'currency': 'KWD', ...facts}), endsWith('estimate'),
           reason: "the facts' own currency symbol is read");
       expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
+      expect(rated('Spending is Rs.65,000 a month.'), startsWith('Confidence: High (92%)'));
       expect(rated('Spending ₹65,000 less ₹16,000 kept is ₹49,000.'), startsWith('Confidence: High (92%)'));
       expect(rated('The card owes ₹60,000.', {'accounts': [{'balance': -60000.0}]}), startsWith('Confidence: High (92%)'),
           reason: 'an amount owed is written without its minus');
