@@ -31,9 +31,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection_store.dart';
-import '../../core/ai/entry_parser.dart';
-import '../../core/ai/ai_connection.dart';
-import '../../core/ai/finance_facts.dart';
+import '../../core/ai/entry_parser.dart';
+import '../../core/ai/ai_connection.dart';
+import '../../core/ai/finance_facts.dart';
 import '../../core/ai/finance_facts_loader.dart';
 import '../../providers/accounts_provider.dart';
 
