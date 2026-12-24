@@ -26,6 +26,27 @@ double netWorthChartInterval(({double min, double max}) bounds) {
   return range > 4 ? (range / 4).roundToDouble() : 1.0;
 }
 
+/// Y-axis text in the user's currency; rupees use K, L and Cr (AN-14). fl_chart labels the axis
+/// min, max and every multiple of [interval]. On a narrow range far from zero two gridlines can
+/// round to the same compact text, so the whole axis then shows the largest unit whose tenth fits
+/// in [interval], with a decimal only when the unit is wider than [interval].
+@visibleForTesting
+String chartAxisLabel(double value, ({double min, double max}) bounds, double interval, String currency) {
+  String compact(double v) =>
+      CurrencyFormatter.formatCompactMinorUnits(Money.fromMajorUnits(v, currency).minorUnits, currency);
+  final grid = [
+    for (var k = (bounds.min / interval).ceil(); k * interval <= bounds.max; k++) compact(k * interval),
+  ];
+  if (grid.toSet().length == grid.length) return compact(value);
+  // The units formatCompactMinorUnits uses.
+  final units = currency.toUpperCase() == 'INR'
+      ? const [(10000000, 'Cr'), (100000, 'L'), (1000, 'K'), (1, '')]
+      : const [(1000000000, 'B'), (1000000, 'M'), (1000, 'K'), (1, '')];
+  final (unit, suffix) = units.firstWhere((u) => u.$1 / 10 <= interval);
+  final amount = (value.abs() / unit).toStringAsFixed(unit <= interval ? 0 : 1);
+  return '${value < 0 ? '-' : ''}${CurrencyFormatter.getSymbol(currency)}$amount$suffix';
+}
+
 class ChartSection extends ConsumerStatefulWidget {
   final List<MonthlyComparison> monthlyData;
   final List<CategorySpending> categoryData;
@@ -158,10 +179,6 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
     }
   }
 
-  // Y-axis ticks in the user's currency; rupees use K, L and Cr (AN-14).
-  String _formatCompactAmount(double value, String currency) => CurrencyFormatter.formatCompactMinorUnits(
-      Money.fromMajorUnits(value, currency).minorUnits, currency);
-
   // 1. Net Worth Trend (Line Chart)
   Widget _buildLineChart() {
     if (widget.netWorthData.isEmpty) {
@@ -231,7 +248,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                     interval: yInterval,
                     getTitlesWidget: (value, meta) {
                       return Text(
-                        _formatCompactAmount(value, currency),
+                        chartAxisLabel(value, (min: meta.min, max: meta.max), meta.appliedInterval, currency),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black45,
                           fontSize: 10,
@@ -437,7 +454,7 @@ class _ChartSectionState extends ConsumerState<ChartSection> {
                     interval: yInterval,
                     getTitlesWidget: (value, meta) {
                       return Text(
-                        _formatCompactAmount(value, currency),
+                        chartAxisLabel(value, (min: meta.min, max: meta.max), meta.appliedInterval, currency),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black45,
                           fontSize: 10,
