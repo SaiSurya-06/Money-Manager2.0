@@ -16,6 +16,24 @@ import '../../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../theme/app_theme.dart';
 
+/// Spending categories offered as calendar filters for [month]: not the system
+/// Total Budget, and an archived category only in a month it has entries.
+List<Category> calendarFilterCategories(
+    List<Category> categories, List<Transaction> transactions, DateTime month) {
+  final usedThisMonth = {
+    for (final t in transactions)
+      if (t.date.year == month.year && t.date.month == month.month)
+        t.categoryId,
+  };
+  return [
+    for (final c in categories)
+      if ((c.type == 'expense' || c.type == 'both') &&
+          !((c.isSystem || c.isDefault) && c.name == 'Total Budget') &&
+          (!c.isArchived || usedThisMonth.contains(c.id)))
+        c,
+  ];
+}
+
 class DailySpendingCalendar extends ConsumerStatefulWidget {
   const DailySpendingCalendar({super.key, this.dashboard = false});
 
@@ -158,13 +176,6 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
   Widget _buildCategoryFilterRow(
       List<Category> categories, List<Transaction> transactions) {
     final colors = Theme.of(context).colorScheme;
-    final month = _selectedMonthDate;
-    // An archived category keeps its chip only in months it has entries.
-    final usedThisMonth = {
-      for (final t in transactions)
-        if (t.date.year == month.year && t.date.month == month.month)
-          t.categoryId,
-    };
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -187,11 +198,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
             ),
           ),
           const SizedBox(width: 8),
-          ...categories
-              .where((c) =>
-                  (c.type == 'expense' || c.type == 'both') &&
-                  !((c.isSystem || c.isDefault) && c.name == 'Total Budget') &&
-                  (!c.isArchived || usedThisMonth.contains(c.id)))
+          ...calendarFilterCategories(
+                  categories, transactions, _selectedMonthDate)
               .map((cat) {
             final isSelected = _selectedCategoryId == cat.id;
             return Padding(
