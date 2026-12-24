@@ -164,7 +164,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// [call] as the AI's request, which the user can stop: then [ChatStopped] is thrown at once and the late
   /// reply is dropped. [call] gets whether Stop was tapped, so a late streamed part is not shown.
-  // shortcut: the request is abandoned, not cancelled, as AiClient takes no cancel trigger; it ends at its timeout.
+  // shortcut: the request is abandoned, not cancelled, as AiClient takes no cancel trigger: it runs on until the
+  // reply ends or stalls past AiClient's timeout. Pass the Stop future to AiClient once it takes one.
   Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped) call) async {
     final stop = _stop = Completer<void>();
     _askedAt = DateTime.now();
