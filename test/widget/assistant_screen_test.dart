@@ -297,6 +297,14 @@ void main() {
     expect(find.byType(QuickAddSheet), findsNothing);
   });
 
+  testWidgets('OFF-09 the comparison card names the span asked about and the span it is set against', (tester) async {
+    await open(tester, welcome);
+    await ask(tester, 'Why did expenses increase?');
+    await settle(tester, () => sendEnabled(tester));
+    // A running month is named by its days so far ("1–25 December 2026"), so only the shape is pinned.
+    expect(find.textContaining(RegExp(r'^Spending in .+ was the same as in .+\.$')), findsOneWidget);
+  });
+
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {
     await open(tester, welcome);
     expect(find.text('Offline assistant'), findsOneWidget);

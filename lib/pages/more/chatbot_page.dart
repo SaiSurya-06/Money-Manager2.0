@@ -297,35 +297,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 chartWidget = ChatPieChart(categoryShares: shares, currencySymbol: currencySymbol);
               }
             } else if (chartType == 'bar' || chartType == 'BAR') {
-              final totalAmount = (await MetricsEngine().execute(
-                      FinancialContext.initial(userQuery, plan, fetched)))
-                  .metrics['totalExpense'] as double;
-              double comparisonTotal = 0.0;
-              if (plan.comparisonMonth != null) {
-                final compContext = ExecutionPlan(
-                  intent: plan.intent,
-                  responseType: plan.responseType,
-                  merchant: plan.merchant,
-                  category: plan.category,
-                  minAmount: plan.minAmount,
-                  maxAmount: plan.maxAmount,
-                  targetMonth: plan.comparisonMonth,
-                  targetYear: plan.comparisonYear,
-                  paymentMethod: plan.paymentMethod,
-                  timeFilter: plan.timeFilter,
-                  targetType: plan.targetType,
-                  requiredTools: plan.requiredTools,
-                  requiredStrategies: plan.requiredStrategies,
-                  needsForecast: plan.needsForecast,
-                  needsDecision: plan.needsDecision,
-                  needsCoaching: plan.needsCoaching,
-                  confidence: plan.confidence,
-                );
-                final compRows = await DatabaseRetriever.retrieve(compContext);
-                comparisonTotal = (await MetricsEngine().execute(
-                        FinancialContext.initial(userQuery, compContext, compRows)))
-                    .metrics['totalExpense'] as double;
-              }
+              // The same figures as a live answer: a running month is set against the same days of the other.
+              final compared = await InvestigationEngine().execute(
+                  await MetricsEngine().execute(FinancialContext.initial(userQuery, plan, fetched)));
+              final totalAmount = (compared.metrics['totalExpense'] as num).toDouble();
+              final comparisonTotal =
+                  plan.comparisonMonth == null ? 0.0 : totalAmount - compared.investigation.absoluteIncrease;
               chartWidget = ChatBarChart(
                 val1: totalAmount,
                 val2: comparisonTotal,
@@ -1346,6 +1323,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final pct = (comp.data['percentageIncrease'] as num? ?? 0.0).toDouble();
         final causes = List<String>.from(comp.data['causes'] as List? ?? []);
         final other = comp.data['comparisonPeriod'] ?? 'the comparison month';
+        final period = comp.data['period'] ?? 'the month asked about';
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
           child: GlassmorphismCard(
@@ -1360,8 +1338,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 const SizedBox(height: 6),
                 Text(
                   abs == 0
-                      ? "Spending was the same as in $other."
-                      : "Spending ${abs > 0 ? 'increased' : 'decreased'} by ${CoachingEngine.money(abs.abs())}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
+                      ? "Spending in $period was the same as in $other."
+                      : "Spending in $period ${abs > 0 ? 'increased' : 'decreased'} by ${CoachingEngine.money(abs.abs())}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                 ),
                 if (causes.isNotEmpty) ...[
