@@ -10,6 +10,7 @@ import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/core/utils/app_logger.dart';
 import 'package:money_manager/core/utils/currency_formatter.dart';
 import 'package:money_manager/pages/more/chatbot_page.dart';
+import 'package:money_manager/pages/transactions/quick_add_sheet.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 import 'package:money_manager/providers/auth_provider.dart';
@@ -259,6 +260,41 @@ void main() {
       expect(await confidenceOf(q), isNot(contains(unmatched)), reason: q);
     }
     expect(await confidenceOf('Tell me something'), contains(unmatched), reason: 'the planner could not place it');
+  });
+
+  testWidgets('QA-13 a bare record opens Quick add with its words in the box, and gets no answer', (tester) async {
+    await open(tester, welcome);
+    analytics.calls = 0;
+    const record = 'spent 100 on pani puri';
+    await ask(tester, record);
+    final sheet = find.byType(QuickAddSheet);
+    await settle(tester, () => sheet.evaluate().isNotEmpty);
+
+    expect(find.descendant(of: sheet, matching: find.text(record)), findsOneWidget,
+        reason: 'the words are in the box; nothing is saved until send is tapped there');
+    expect(find.textContaining('To add a record, use the Quick add button on the Dashboard.'), findsOneWidget);
+    expect(find.textContaining('the small one above +'), findsNothing);
+    expect(analytics.calls, 0, reason: 'a record is not answered');
+    expect((await savedRows(tester)).last['text'], startsWith('To add a record'));
+  });
+
+  testWidgets('F1 MISS-02 a question that mentions a spend is answered first, then told nothing was recorded',
+      (tester) async {
+    await open(tester, welcome);
+    Future<List<String>> answer(String question) async {
+      await ask(tester, question);
+      await settle(tester, () => sendEnabled(tester));
+      return [for (final r in await savedRows(tester)) r['text'] as String];
+    }
+
+    for (final q in ['my salary is 50000 how much can i save', 'I spent 5000 on food this month, help me cut down']) {
+      final rows = await answer(q);
+      expect(rows.last, startsWith('Nothing from this message was recorded.'), reason: q);
+      expect(rows[rows.length - 2], contains('"isStructured":true'), reason: 'the answer comes first: $q');
+    }
+    final rows = await answer('spent above 500 last month');
+    expect(rows.last, contains('"isStructured":true'), reason: 'an amount bound asks about records: no hint');
+    expect(find.byType(QuickAddSheet), findsNothing);
   });
 
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {

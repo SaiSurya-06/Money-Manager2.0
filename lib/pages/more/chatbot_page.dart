@@ -37,6 +37,22 @@ import '../../core/ai/ai_connection.dart';
 import '../../core/ai/finance_facts.dart';
 import '../../core/ai/finance_facts_loader.dart';
 import '../../providers/accounts_provider.dart';
+import '../transactions/quick_add_sheet.dart';
+
+/// Whether [text] is a record and nothing else ("spent 100 on pani puri"), which the chat sends to Quick add.
+/// False for a record in a question or remark ("i spent 5000 on swiggy this month is that too much"), which
+/// is answered, with the Quick add hint after it. Null when it holds no record, or only an amount bound
+/// ("spent above 500 last month"). [title] is what the record was for, as the phone or the AI read it.
+bool? chatBareRecord(String text, String? title) {
+  if (RulePlanner.hasAmountBound(text) || (title == null && !EntryParser.looksLikeEntry(text))) return null;
+  int words(String s) => s.trim().split(RegExp(r'\s+')).where((w) => RegExp('[a-z]', caseSensitive: false).hasMatch(w)).length;
+  // Read only in part (a second amount, a month but no day), it has no title: the whole message is then held
+  // to seven words, a money word, a two-word time and four for the title.
+  return (title == null ? words(text) <= 7 : words(title) <= 4) &&
+      !EntryParser.asksSomething(text) &&
+      // A comma between clauses, not one in an amount ("1,500") or a date ("5 nov, 2025").
+      !RegExp(r'(?<!\d),|,(?!\d)').hasMatch(EntryParser.readDate(text)?.rest ?? text);
+}
 
 /// A chart from the values saved with the answer, so it matches what was shown then.
 Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
@@ -451,7 +467,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       await _saveMessageToDb(text, true, null);
 
-      final parsedPlan = await _understand(text);
+      final bare = chatBareRecord(text, EntryParser.parse(text, ref.read(accountsProvider).orderedActiveAccounts)?.title);
+      final parsedPlan = await _understand(text, bare);
       if (parsedPlan == null || !mounted) return;
       final mergedPlan = _conversationMemory.mergeNewPlan(parsedPlan, query: text);
 
@@ -540,6 +557,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           );
         });
       }
+      if (bare == false) await _addBotText(_notRecorded);
     } catch (e, stack) {
       AppLogger.e('Assistant could not answer', error: e, stackTrace: stack, tag: 'ChatbotPage');
       if (mounted) {
@@ -562,13 +580,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// Works out what a question asks. Returns null when the message needs no
   /// ledger answer (a record to add, or a question about something other than
-  /// the user's own money), after replying.
-  Future<ExecutionPlan?> _understand(String text) async {
-    // Records are added from the Dashboard; checked here before any AI call.
-    if (EntryParser.looksLikeEntry(text) ||
-        EntryParser.parse(text, ref.read(accountsProvider).orderedActiveAccounts) != null) {
-      await _addBotText('To add a record, use the Quick add button on the Dashboard, the small one above +. '
-          'Type it there, for example "spent 100 on pani puri on 5 nov". Here I answer questions about your money.');
+  /// the user's own money), after replying. [bare] is [chatBareRecord] of [text].
+  Future<ExecutionPlan?> _understand(String text, bool? bare) async {
+    // Records are added in Quick add; checked here before any AI call.
+    if (bare == true) {
+      await _sendToQuickAdd(text);
       return null;
     }
     if (AiAssistant.looksLikeGeneralAdvice(text)) {
@@ -578,7 +594,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
     if (connection != null && connection.shareFigures) {
-      if (await _answerWithAi(text, connection)) return null;
+      if (await _answerWithAi(text, connection)) {
+        if (bare == false) await _addBotText(_notRecorded);
+        return null;
+      }
       return RulePlanner().plan(text, _conversationMemory);
     }
     if (connection != null) {
@@ -592,8 +611,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             await _addBotText(_ownDataOnly);
             return null;
           case AiEntryIntent():
-            await _addBotText('To add a record, use the Quick add button on the Dashboard, the small one above +.');
-            return null;
+            // The same gate as the phone's, with the AI's reading of a record the phone could not read.
+            if (bare == null && chatBareRecord(text, intent.title) == true) {
+              await _sendToQuickAdd(text);
+              return null;
+            }
+            return RulePlanner().plan(text, _conversationMemory);
         }
       } on AiException catch (e) {
         await _addBotText('${e.message} I answered on this phone instead.');
@@ -687,6 +710,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   static const _ownDataOnly = "I'm your personal accountant for your own records, so I answer only from your data: "
       'spending, income, budgets, bills, goals and savings. I cannot advise on general tax, investment or legal questions.';
+
+  static const _recordReply = 'To add a record, use the Quick add button on the Dashboard. I opened it here with your '
+      'words: check them and tap send. Here I answer questions about your money.';
+  static const _notRecorded =
+      'Nothing from this message was recorded. To add it as a record, use the Quick add button on the Dashboard.';
+
+  /// Replies to a typed record and opens Quick add with its words in the box. Nothing is saved until the
+  /// user taps send there, so a remark read as a record is never saved by itself.
+  Future<void> _sendToQuickAdd(String text) async {
+    await _addBotText(_recordReply);
+    if (mounted) unawaited(showQuickAddSheet(context, text: text));
+  }
 
   /// An assistant line that is kept in the history.
   Future<void> _addBotText(String text) async {
@@ -1710,17 +1745,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       "Recent transactions",
     ];
 
-    if (_messages.isNotEmpty) {
-      final lastMsg = _messages.last;
-      if (!lastMsg.isMe && lastMsg.uiComponents != null) {
-        final fComp = lastMsg.uiComponents!.firstWhere(
-          (c) => c.type == UiComponentType.followUps,
-          orElse: () => UiComponent(type: UiComponentType.followUps, data: {'list': <String>[]})
-        );
-        final list = List<String>.from(fComp.data['list'] as List? ?? []);
-        if (list.isNotEmpty) {
-          chips = list;
-        }
+    // The newest answer's follow-ups, also when a note came after it.
+    final lastMsg = _messages.reversed.takeWhile((m) => !m.isMe).where((m) => m.uiComponents != null).firstOrNull;
+    if (lastMsg != null) {
+      final fComp = lastMsg.uiComponents!.firstWhere(
+        (c) => c.type == UiComponentType.followUps,
+        orElse: () => UiComponent(type: UiComponentType.followUps, data: {'list': <String>[]})
+      );
+      final list = List<String>.from(fComp.data['list'] as List? ?? []);
+      if (list.isNotEmpty) {
+        chips = list;
       }
     }
 
