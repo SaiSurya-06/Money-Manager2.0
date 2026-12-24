@@ -506,8 +506,9 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final currentYear = now.year;
     final currentMonth = now.month;
 
+    // The rows that make up the header total: no split parts, card bills or goal moves (AN-05).
     final filtered = txsState.transactions.where((tx) {
-      if (tx.parentId != null) return false;
+      if (tx.parentId != null || tx.isInternal) return false;
       if (tx.type != type) return false;
       return tx.date.year == currentYear && tx.date.month == currentMonth;
     }).toList();
