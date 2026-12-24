@@ -1,13 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/analytics/ai_analyst.dart';
+import 'package:money_manager/core/database/daos/budget_dao.dart';
 import 'package:money_manager/providers/analytics_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'real_ledger_support.dart';
 
-/// The dashboard health score on the shipped ledger: it reads finished months, so it does
-/// not sink every month until payday (AN-01). Disposable INR data; amounts in paise.
+/// The dashboard health score and goal timelines on the shipped ledger: finished months,
+/// live debts and spending budgets only (AN-01, AN-04, AN-09, MISS-1).
+/// Disposable INR data; amounts in paise.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late RealLedger ledger;
@@ -66,11 +68,12 @@ void main() {
     return state;
   }
 
-  double score({required double income, required double expense, double debt = 0, required List<double> incomes}) =>
+  double score({required double income, required double expense, double debt = 0, double compliance = 100,
+          required List<double> incomes}) =>
       FinancialHealthCalculator.calculate(
         monthlyIncome: income,
         monthlyExpense: expense,
-        budgetCompliance: 100,
+        budgetCompliance: compliance,
         debtPayments: debt,
         last6MonthsIncome: incomes,
         anomalyCount: 0,
@@ -131,5 +134,25 @@ void main() {
     final state = await loaded();
     expect(state.healthScore,
         closeTo(score(income: 60000, expense: 30000, debt: 6000, incomes: [60000]), 1e-9));
+  });
+
+  test('MISS-1 investing past a plan does not lower budget compliance; overspending still does', () async {
+    final groceries = await category('UAT_Groceries', 'expense');
+    final sip = await category('UAT_SIP', 'expense');
+    final rent = await category('UAT_Rent', 'expense');
+    await ledger.entry(bank, salary, 'income', 10000000, date: day(1, 10)); // 1,00,000 last month
+    await ledger.entry(bank, food, 'expense', 5000000, date: day(1, 12)); // 50,000
+    await ledger.entry(bank, groceries, 'expense', 600000, date: day(0, 1)); // 6,000 of 8,000
+    await ledger.entry(bank, sip, 'expense', 3000000, date: day(0, 1)); // 30,000 into a 20,000 SIP plan
+    await ledger.entry(bank, rent, 'expense', 1100000, date: day(0, 1)); // 11,000 of 10,000
+    final month = day(0, 1).substring(0, 7);
+    await BudgetDao.upsert(db, categoryId: groceries, month: month, limitMinor: 800000, groupName: 'Needs');
+    await BudgetDao.upsert(db, categoryId: sip, month: month, limitMinor: 2000000, groupName: 'Investments');
+    await BudgetDao.upsert(db, categoryId: rent, month: month, limitMinor: 1000000, groupName: 'Needs');
+
+    final state = await loaded();
+    // Groceries and Rent only: 18,000 of limits, 1,000 over.
+    expect(state.healthScore, closeTo(
+        score(income: 100000, expense: 50000, compliance: (18000 - 1000) / 18000 * 100, incomes: [100000]), 1e-9));
   });
 }

@@ -15,6 +15,7 @@ import '../models/savings_goal.dart';
 import '../core/analytics/ai_analyst.dart';
 import '../core/analytics/health_score_service.dart';
 import 'accounts_provider.dart';
+import 'monthly_budget_summary_provider.dart' show savingsBudgetGroups;
 import 'transactions_provider.dart';
 import 'auth_provider.dart';
 
@@ -653,13 +654,16 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final List<Map<String, dynamic>> debtData = await db.rawQuery("SELECT SUM(monthly_payment) as total FROM debt_loan WHERE balance_minor > 0");
       final debtPayments = debtData.isNotEmpty ? (debtData.first['total'] as num?)?.toDouble() ?? 0.0 : 0.0;
 
+      // Savings and Investments budgets are money set aside, so going past them is not
+      // overspending, as on the Money Map (#31, MISS-1).
       final List<Map<String, dynamic>> budgetsData = await db.rawQuery('''
         SELECT b.limit_amount, COALESCE((SELECT SUM(r.amount_minor) / 100.0
           FROM ${LedgerRules.categoryRows} r
           WHERE ${LedgerRules.budgetSpending('r')} AND r.category_id = b.category_id
             AND r.date >= b.month || '-01' AND r.date < date(b.month || '-01', '+1 month')), 0) AS spent
         FROM budget b WHERE b.month = ?
-      ''', [currentMonth]);
+          AND COALESCE(b.group_name, '') NOT IN (${savingsBudgetGroups.map((_) => '?').join(', ')})
+      ''', [currentMonth, ...savingsBudgetGroups]);
       double totalBudgetLimits = 0.0;
       double exceededAmount = 0.0;
       for (var b in budgetsData) {
