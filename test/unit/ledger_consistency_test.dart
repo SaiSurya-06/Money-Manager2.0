@@ -167,7 +167,9 @@ void main() {
     expect(period.expenseMinor, expense, reason: 'PeriodTotals spending');
 
     // Advanced Analytics (More): year on year, category spending and timeline.
-    final yoy = await AdvancedAnalyticsQueries.yearOnYear(db, first.year, first.month);
+    // The whole month, as the other surfaces count it: "today" is the day after it.
+    final yoy = await AdvancedAnalyticsQueries.yearOnYear(db, first.year, first.month,
+        today: last.add(const Duration(days: 1)));
     expect(yoy.last['income_minor'], income, reason: 'year on year income');
     expect(yoy.last['expense_minor'], expense, reason: 'year on year spending');
     final byCategory = await AdvancedAnalyticsQueries.categorySpending(db, ym);
