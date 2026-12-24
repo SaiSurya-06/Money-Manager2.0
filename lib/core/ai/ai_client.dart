@@ -122,13 +122,22 @@ class AiClient {
             if (extras) ..._reasoning,
           });
     final url = Uri.parse(_isClaude ? '$_base/messages' : '$_base/chat/completions');
-    final text = stream
-        ? await _stream(url, body, onText)
-        : _replyText(await _send(() => _http.post(url, headers: _headers, body: body)));
-    if ((text == null || text.trim().isEmpty) && !allowEmpty) {
+    final text = withoutThinking(stream
+            ? await _stream(url, body, onText)
+            : _replyText(await _send(() => _http.post(url, headers: _headers, body: body))) ?? '')
+        .trim();
+    if (text.isEmpty && !allowEmpty) {
       throw const AiException('The AI sent an empty reply. Try again, or pick another model.');
     }
-    return text ?? '';
+    return text;
+  }
+
+  /// [text] without the `<think>…</think>` reasoning some models (DeepSeek, Qwen) write before
+  /// their answer; while that reasoning is still being written, nothing after it.
+  static String withoutThinking(String text) {
+    final done = text.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '');
+    final open = done.indexOf('<think>');
+    return open < 0 ? done : done.substring(0, open);
   }
 
   String? _replyText(Map<String, dynamic> json) => _isClaude ? _claudeText(json) : _openAiText(json);
@@ -236,7 +245,8 @@ class AiClient {
 
   /// Model ids the key can use, for the model picker.
   Future<List<String>> listModels() async {
-    final url = connection.provider.modelsUrl ?? '$_base/models';
+    // Claude lists 20 models a page unless asked for more.
+    final url = connection.provider.modelsUrl ?? (_isClaude ? '$_base/models?limit=1000' : '$_base/models');
     final json = await _send(() => _http.get(Uri.parse(url), headers: _headers));
     final data = json['data'] ?? json['models'];
     if (data is! List) return [];

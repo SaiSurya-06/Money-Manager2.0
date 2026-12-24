@@ -46,6 +46,7 @@ class FinanceFacts {
     required int billsPerMonthMinor,
     required int goalsPerMonthMinor,
     required int debtPaymentsPerMonthMinor,
+    int debtPaymentsOutsideSpendingMinor = 0,
   }) {
     final current = monthKey(today);
     final full = fullMonths(firstRecord, today);
@@ -85,8 +86,11 @@ class FinanceFacts {
       'recurring_bills_per_month': rupees(billsPerMonthMinor),
       'goal_saving_needed_per_month': rupees(goalsPerMonthMinor),
       'debt_payments_per_month': rupees(debtPaymentsPerMonthMinor),
-      'income_needed_to_cover_spending': rupees(spendBase),
-      'income_needed_to_cover_spending_and_goals': rupees(spendBase + goalsPerMonthMinor),
+      // Loan payments made as transfers to a linked account are not spending, but still need income.
+      'debt_payments_not_in_spending_per_month': rupees(debtPaymentsOutsideSpendingMinor),
+      'income_needed_to_cover_spending': rupees(spendBase + debtPaymentsOutsideSpendingMinor),
+      'income_needed_to_cover_spending_and_goals':
+          rupees(spendBase + debtPaymentsOutsideSpendingMinor + goalsPerMonthMinor),
     };
   }
 }

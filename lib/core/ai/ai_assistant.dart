@@ -152,7 +152,7 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
   /// waits until it is complete; the rating line and a half-written **bold**
   /// figure stay hidden until they are finished.
   static String visibleText(String soFar) {
-    var text = soFar.trim();
+    var text = AiClient.withoutThinking(soFar).trim();
     if (text.startsWith('{') || text.startsWith('```')) return '';
     final cut = text.lastIndexOf('\n');
     final word = text.substring(cut + 1).replaceAll(RegExp('[^A-Za-z]'), '').toUpperCase();

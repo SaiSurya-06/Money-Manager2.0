@@ -110,6 +110,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// The AI's answer while it is being written; null when none is.
   String? _streaming;
 
+  /// The AI service being asked, named while the answer has not started.
+  String? _asking;
+
   @override
   void initState() {
     super.initState();
@@ -153,7 +156,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         'chart_type': chartType,
       });
     } catch (e) {
-      debugPrint("Error saving chatbot message: $e");
+      // The error type only: the message and its SQL hold the user's figures.
+      AppLogger.w('Chat message could not be saved: ${e.runtimeType}', tag: 'ChatbotPage');
     }
   }
 
@@ -430,7 +434,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     // One question gives one answer: while an answer is being worked out, a
     // second send is ignored.
     if (_isTyping || text.trim().isEmpty || !mounted) return;
-    _textController.clear();
+    if (text == _textController.text) _textController.clear(); // a tapped suggestion keeps the typed draft
 
     final userMessage = ChatMessage(
       text: text,
@@ -618,6 +622,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         ? '\n${connection.model} · ${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s'
         : '';
     try {
+      if (mounted) setState(() => _asking = connection.provider.label);
       final db = await AppDatabase.instance.database;
       facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
       final reply = await AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
@@ -643,19 +648,26 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       AppLogger.w('AI answer could not be used: ${e.runtimeType}', tag: 'ChatbotPage');
       await _addBotText('The AI could not answer this, so I answered on this phone instead.');
     } finally {
-      if (mounted && _streaming != null) setState(() => _streaming = null);
+      if (mounted) {
+        setState(() {
+          _streaming = null;
+          _asking = null;
+        });
+      }
     }
     return false;
   }
 
   /// The last few plain questions and answers, without their confidence lines.
+  /// Answers worked out on the phone are left out: they can name records marked
+  /// Private, which the AI is never given.
   List<({String question, String answer})> _recentExchanges() {
     final out = <({String question, String answer})>[];
     // The newest message is the question being asked now.
     for (var i = _messages.length - 2; i > 0 && out.length < 3; i--) {
       final a = _messages[i];
       final q = _messages[i - 1];
-      if (a.isMe || !q.isMe || a.text.trim().isEmpty) continue;
+      if (a.isMe || !q.isMe || a.uiComponents != null || a.text.trim().isEmpty) continue;
       out.insert(0, (question: q.text, answer: a.text.split('\n\nConfidence:').first));
       i--;
     }
@@ -1684,7 +1696,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 color: Colors.grey.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text("Investigating...", style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+              child: Text(_asking == null ? 'Investigating...' : 'Asking $_asking…',
+                  style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
             ),
           ],
         ),

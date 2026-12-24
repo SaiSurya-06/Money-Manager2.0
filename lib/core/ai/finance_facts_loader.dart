@@ -11,7 +11,7 @@ import 'finance_facts.dart';
 /// Sent: balances, debts, goals, this month's budgets, recurring rules, income
 /// and spending per month and per category for recent months, and recent
 /// records. Never sent: notes, tags, the profile, the PIN or the key. A record
-/// marked Private counts in totals, but its title is not sent.
+/// marked Private counts in totals, and on its own is sent as its amount only.
 class FinanceFactsLoader {
   FinanceFactsLoader._();
 
@@ -56,15 +56,26 @@ class FinanceFactsLoader {
     final worth = await NetWorth.load(db);
     final debts = [
       for (final d in worth.debts)
-        {
-          'name': d.name,
-          'type': d.type,
-          'balance': d.balance,
-          'interest_rate_percent': d.interestRate,
-          'monthly_payment': d.monthlyPayment,
-        }
+        if (d.balanceMinorUnits <= 0)
+          {'name': d.name, 'type': d.type, 'status': 'paid off'}
+        else
+          {
+            'name': d.name,
+            'type': d.type,
+            'balance': d.balance,
+            'interest_rate_percent_per_year': d.interestRate,
+            'monthly_payment': d.monthlyPayment,
+            'months_to_pay_off': d.monthsToPayoff < 0 ? 'never at this payment' : d.monthsToPayoff,
+          }
     ];
-    final debtPayments = worth.debts.fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
+    // A paid-off debt asks for nothing more. A payment on a debt linked to an active account is
+    // recorded as a transfer, so average spending leaves it out.
+    final open = [for (final d in worth.debts) if (d.balanceMinorUnits > 0) d];
+    final activeAccounts = {for (final a in worth.accounts) a.id};
+    final debtPayments = open.fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
+    final debtPaymentsOutsideSpending = open
+        .where((d) => activeAccounts.contains(d.linkedAccountId))
+        .fold<int>(0, (s, d) => s + d.monthlyPaymentMinorUnits);
 
     var goalsNeed = 0;
     final goals = <Map<String, Object?>>[];
@@ -141,6 +152,7 @@ class FinanceFactsLoader {
         billsPerMonthMinor: billsPerMonth,
         goalsPerMonthMinor: goalsNeed,
         debtPaymentsPerMonthMinor: debtPayments,
+        debtPaymentsOutsideSpendingMinor: debtPaymentsOutsideSpending,
       ),
       'net_worth': rupees(worth.minor),
       'accounts': [
@@ -164,14 +176,18 @@ class FinanceFactsLoader {
       'recurring': recurring,
       'recent_records': [
         for (final r in recent)
-          {
-            'date': r['day'],
-            'type': r['type'],
-            'title': r['is_private'] == 1 ? 'Private record' : r['title'],
-            'amount': rupees(r['amount_minor'] as int),
-            'category': r['category'],
-            'account': r['account'],
-          }
+          // A record marked Private is sent as its amount only, as the Connect screen says.
+          if (r['is_private'] == 1)
+            {'title': 'Private record', 'type': r['type'], 'amount': rupees(r['amount_minor'] as int)}
+          else
+            {
+              'date': r['day'],
+              'type': r['type'],
+              'title': r['title'],
+              'amount': rupees(r['amount_minor'] as int),
+              'category': r['category'],
+              'account': r['account'],
+            }
       ],
     };
   }

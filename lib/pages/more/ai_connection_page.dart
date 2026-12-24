@@ -17,7 +17,9 @@ class AiConnectionPage extends ConsumerStatefulWidget {
 class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   final _key = TextEditingController();
   final _baseUrl = TextEditingController();
-  AiProvider _provider = AiProvider.gemini;
+
+  /// Found from the key, or picked by the user; never assumed, so a key goes only where it belongs.
+  AiProvider? _provider;
   bool _detected = false;
   bool _busy = false;
   bool _hidden = true;
@@ -32,12 +34,19 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
     super.dispose();
   }
 
+  // A copied key sometimes carries a line break or an invisible character; keys never hold either.
+  static String _clean(String key) => key.replaceAll(RegExp('[\\s​-‍⁠﻿]'), '');
+
   void _onKeyChanged(String value) {
-    final found = AiProvider.detect(value);
+    final found = AiProvider.detect(_clean(value));
     setState(() {
       _error = null;
+      if (found != null) {
+        _provider = found;
+      } else if (_detected) {
+        _provider = null; // the service came from the key before, not from the user
+      }
       _detected = found != null;
-      if (found != null) _provider = found;
     });
   }
 
@@ -50,9 +59,17 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   }
 
   Future<void> _connect() async {
-    final key = _key.text.trim();
-    final base = _provider == AiProvider.custom ? _baseUrl.text.trim() : _provider.baseUrl;
+    final key = _clean(_key.text);
+    final provider = _provider;
     if (key.isEmpty) return setState(() => _error = 'Paste your API key first.');
+    if (provider == null) {
+      return setState(() => _error = 'Choose the service this key is for, so it is sent only there.');
+    }
+    if (key.startsWith('sk-ant-admin') || key.startsWith('sk-ant-oat')) {
+      return setState(() => _error = 'This is a Claude admin key or sign-in token, not an API key. Create an API key '
+          'in the Claude Console, under API keys, and paste that one.');
+    }
+    final base = provider == AiProvider.custom ? _baseUrl.text.trim() : provider.baseUrl;
     if (!isAllowedAiBaseUrl(base)) {
       return setState(() => _error = 'Enter the service address, starting with https://');
     }
@@ -62,9 +79,9 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       _error = null;
     });
     try {
-      final probe = AiConnection(providerId: _provider.id, apiKey: key, model: '', baseUrl: base);
+      final probe = AiConnection(providerId: provider.id, apiKey: key, model: '', baseUrl: base);
       final models = await AiClient(probe).listModels();
-      final candidates = AiClient.rankModels(_provider, models).take(3).toList();
+      final candidates = AiClient.rankModels(provider, models).take(3).toList();
       if (candidates.isEmpty) throw const AiException('No text models are available with this key.');
       if (mounted) setState(() => _step = 'Trying its models…');
       // One tiny request proves the key and a model work before anything is saved. The top
@@ -87,14 +104,14 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       }
       if (connection == null) {
         final code = last?.status;
-        final said = last?.detail == null ? '' : ' ${_provider.label} said: "${last!.detail}"';
+        final said = last?.detail == null ? '' : ' ${provider.label} said: "${last!.detail}"';
         throw AiException(switch (code) {
           403 => 'The key was accepted, but it may not use these models. Check its permissions or plan with '
-              '${_provider.label}. (error 403)',
-          408 => '${_provider.label} is answering too slowly right now. Try again in a minute.',
+              '${provider.label}. (error 403)',
+          408 => '${provider.label} is answering too slowly right now. Try again in a minute.',
           429 => 'This key has no free requests left on its models right now. Try again later, or check its limits. (error 429)',
           final int c when c >= 500 =>
-            '${_provider.label} is busy right now and none of its models answered. Try again in a minute. (error $c)',
+            '${provider.label} is busy right now and none of its models answered. Try again in a minute. (error $c)',
           _ => 'The key was accepted, but none of its models answered. (error $code)',
         } + said);
       }
@@ -182,12 +199,18 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
         const SizedBox(height: 12),
         DropdownButtonFormField<AiProvider>(
           value: _provider,
+          hint: const Text('Choose the service'),
           decoration: InputDecoration(
             labelText: _detected ? 'Service (found from your key)' : 'Service',
             border: const OutlineInputBorder(),
           ),
           items: [for (final p in AiProvider.all) DropdownMenuItem(value: p, child: Text(p.label))],
-          onChanged: _busy ? null : (p) => setState(() => _provider = p ?? _provider),
+          onChanged: _busy
+              ? null
+              : (p) => setState(() {
+                    _provider = p ?? _provider;
+                    _detected = false; // the user's choice now
+                  }),
         ),
         if (_provider == AiProvider.custom) ...[
           const SizedBox(height: 12),

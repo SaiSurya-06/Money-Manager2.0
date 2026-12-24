@@ -387,6 +387,13 @@ void main() {
       expect(AiAssistant.visibleText('Spent **4,5'), 'Spent');
       expect(AiAssistant.visibleText('Spent **4,500** on food'), 'Spent **4,500** on food');
     });
+
+    test('reasoning a model writes before its answer never shows', () {
+      expect(AiClient.withoutThinking('<think>plan it</think>Hello'), 'Hello');
+      expect(AiClient.withoutThinking('Hi <think>still thinking'), 'Hi ');
+      expect(AiAssistant.visibleText('<think>about rent'), '');
+      expect(AiAssistant.visibleText('<think>x</think>\nYou spent **900**'), 'You spent **900**');
+    });
   });
 
   group('connection setup', () {

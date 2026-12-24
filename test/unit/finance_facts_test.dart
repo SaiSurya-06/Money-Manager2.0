@@ -105,11 +105,16 @@ void main() {
           'current_amount_minor': 2000000, 'target_date': '2027-10-24', 'color': '0', 'icon': 'x', 'created_at': '2026-01-01',
         });
         await db.insert('budget', {'category_id': food, 'month': '2026-12', 'limit_amount': 5000, 'limit_amount_minor': 500000});
-        await db.insert('debt_loan', {
-          'name': 'Car loan', 'type': 'loan', 'balance': 50000, 'balance_minor': 5000000, 'original_amount': 90000,
-          'original_amount_minor': 9000000, 'interest_rate': 9.5, 'monthly_payment': 5000, 'monthly_payment_minor': 500000,
-          'start_date': '2026-01-01', 'created_at': '2026-01-01',
-        });
+        Future<void> debt(String name, int balanceMinor, int paymentMinor, {int? linked}) => db.insert('debt_loan', {
+              'name': name, 'type': 'loan', 'balance': balanceMinor / 100, 'balance_minor': balanceMinor,
+              'original_amount': 90000, 'original_amount_minor': 9000000, 'interest_rate': 9.5,
+              'monthly_payment': paymentMinor / 100, 'monthly_payment_minor': paymentMinor,
+              'start_date': '2026-01-01', 'created_at': '2026-01-01', 'linked_account_id': linked,
+            });
+        await debt('Car loan', 5000000, 500000);
+        // Paid through its linked account: a transfer, so not in spending.
+        await debt('Home loan', 1000000, 200000, linked: cash);
+        await debt('Old phone', 0, 300000);
 
         final facts = await FinanceFactsLoader.load(db, today: today);
         final s = facts['summary'] as Map;
@@ -120,11 +125,14 @@ void main() {
         expect(nov['spending'], 27000.0, reason: 'the split once; the transfer and card bill are internal');
         expect(nov['spending_by_category'], {'UAT_Rent': 23000.0, 'UAT_Food': 4000.0});
         expect((s['average_monthly_income'], s['average_monthly_spending']), (80000.0, 26000.0));
-        expect((s['goal_saving_needed_per_month'], s['income_needed_to_cover_spending_and_goals']), (10000.0, 36000.0));
-        expect((s['recurring_bills_per_month'], s['debt_payments_per_month']), (20000.0, 5000.0));
+        expect((s['debt_payments_per_month'], s['debt_payments_not_in_spending_per_month']), (7000.0, 2000.0),
+            reason: 'a paid-off debt asks for nothing; the linked loan is paid by transfer');
+        expect((s['income_needed_to_cover_spending'], s['income_needed_to_cover_spending_and_goals']), (28000.0, 38000.0));
+        expect((s['goal_saving_needed_per_month'], s['recurring_bills_per_month']), (10000.0, 20000.0));
         expect((s['this_month'] as Map)['spending_so_far'], 3500.0, reason: 'a private record still counts');
         expect(all, isNot(contains('Secret gift')));
-        expect(all, contains('Private record'));
+        final secret = (facts['recent_records'] as List).cast<Map>().singleWhere((r) => r['title'] == 'Private record');
+        expect(secret.keys.toSet(), {'title', 'type', 'amount'}, reason: 'a private record goes as its amount only');
         expect(all, isNot(contains('UAT_NOTE_TEXT')));
         expect(all, isNot(contains('for someone')));
         expect(facts['net_worth'], 75000.0, reason: '₹1,05,000 in accounts + ₹20,000 goal − ₹50,000 loan');
