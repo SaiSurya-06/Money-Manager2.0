@@ -288,26 +288,21 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
     if (filteredCategories.isEmpty) return;
 
-    final amount = double.tryParse(_amountController.text) ?? 0.0;
-    final targetCategoryId = AiCategorizationHelper.classify(
-      title,
-      amount,
-      transactions,
-      filteredCategories,
-    );
-
-    if (targetCategoryId != null && _selectedCategoryId != targetCategoryId) {
-      final matchedCat = categories.any((c) => c.id == targetCategoryId)
-          ? categories.firstWhere((c) => c.id == targetCategoryId)
-          : null;
-      setState(() {
-        _selectedCategoryId = targetCategoryId;
-        _isAutoCategorized = true;
-        if (matchedCat != null) {
-          _categorizeMode = matchedCat.type == 'person' ? 'person' : 'category';
-        }
-      });
-    }
+    // Only a sure guess is applied, by the same rules as Quick add.
+    final targetCategoryId =
+        AiCategorizationHelper.guess(title, _selectedType, transactions, filteredCategories).categoryId;
+    final matchedCat = categories.where((c) => c.id == targetCategoryId).firstOrNull;
+    if (matchedCat == null) return;
+    // A subcategory is shown under its parent, as when it is picked by hand.
+    final categoryId = matchedCat.parentId ?? matchedCat.id;
+    final subcategoryId = matchedCat.parentId == null ? null : matchedCat.id;
+    if (categoryId == _selectedCategoryId && (subcategoryId == null || subcategoryId == _selectedSubcategoryId)) return;
+    setState(() {
+      if (subcategoryId != null || categoryId != _selectedCategoryId) _selectedSubcategoryId = subcategoryId;
+      _selectedCategoryId = categoryId;
+      _isAutoCategorized = true;
+      _categorizeMode = matchedCat.type == 'person' ? 'person' : 'category';
+    });
   }
 
   Future<void> _selectDate() async {
