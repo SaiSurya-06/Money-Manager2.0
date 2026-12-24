@@ -181,33 +181,24 @@ class AiAnalyst {
       }
     }
 
-    // Calculate contextual metrics
-    final Map<String, double> contextMean = {};
-    final Map<String, double> contextStdDev = {};
-
-    contextSpends.forEach((key, amounts) {
-      if (amounts.length >= 3) {
-        final mean = amounts.reduce((a, b) => a + b) / amounts.length;
-        contextMean[key] = mean;
-
-        final variance = amounts.map((a) => math.pow(a - mean, 2)).reduce((a, b) => a + b) / (amounts.length - 1);
-        contextStdDev[key] = math.sqrt(variance);
-      }
-    });
-
     // Check recent transactions
     for (var tx in allTransactions) {
       if (tx.type != 'expense' || tx.id == null) continue;
       if (tx.date.isBefore(windowStart)) continue;
 
-      final key = '${tx.categoryId}_${tx.date.weekday}';
-      final mean = contextMean[key];
-      final stdDev = contextStdDev[key];
+      // The usual amount is the other entries of the same category and weekday: a spike left in
+      // its own baseline caps its z-score below 2 in a bucket of five or fewer (A9).
+      final others = [...contextSpends['${tx.categoryId}_${tx.date.weekday}']!]..remove(tx.amount);
+      if (others.length < 3) continue;
+      final mean = others.reduce((a, b) => a + b) / others.length;
+      final sd = math.sqrt(others.map((a) => math.pow(a - mean, 2)).reduce((a, b) => a + b) / (others.length - 1));
+      // A spread under a tenth of the usual amount is noise in any currency (#97), so it is
+      // floored there; a clean baseline needs z above 3 to call an entry a spike.
+      final stdDev = math.max(sd, mean * 0.1);
 
-      // A spread under a tenth of the usual amount is noise in any currency (#97).
-      if (mean != null && stdDev != null && stdDev > mean * 0.1) {
+      if (mean > 0) {
         final zScore = (tx.amount - mean) / stdDev;
-        if (zScore > 2.0) {
+        if (zScore > 3.0) {
           final catName = categoryNames[tx.categoryId] ?? 'Category';
           final weekdayName = DateFormat('EEEE').format(tx.date);
           
