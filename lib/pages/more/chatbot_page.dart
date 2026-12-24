@@ -799,20 +799,28 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           facts: facts,
           aiRating: aiRating,
         ).line;
-    // Test builds show which model answered and how long it took.
+    // Test builds show which model answered, how long the figures took to read, when its first words came
+    // and how long it took in all.
+    Duration? factsTook;
+    Duration? firstWords;
+    String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
     String timing() => kDebugMode
-        ? '\n${connection.model} · ${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s'
+        ? '\n${connection.model}${factsTook == null ? '' : ' · facts ${secs(factsTook!)} s'}'
+            '${firstWords == null ? '' : ' · first words ${secs(firstWords!)} s'}'
+            ' · ${secs(DateTime.now().difference(started))} s'
         : '';
     try {
       final reply = await _askAi(connection, (stopped, cancel) async {
         final db = await AppDatabase.instance.database;
         facts = await chatFacts(db, plan);
+        factsTook = DateTime.now().difference(started);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
         return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
             onText: (soFar) {
           final visible = AiAssistant.visibleText(soFar);
           if (stopped() || visible == shown || !mounted) return;
+          firstWords ??= DateTime.now().difference(started);
           final follow = _atBottom;
           shown = visible;
           setState(() => _streaming = visible.isEmpty ? null : visible);
