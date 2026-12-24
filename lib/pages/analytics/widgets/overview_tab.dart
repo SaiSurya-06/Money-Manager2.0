@@ -5,6 +5,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../dashboard/widgets/summary_cards.dart' show healthScoreBand;
 import '../trend_analytics_page.dart';
 import '../../../theme/app_theme.dart';
 
@@ -51,11 +52,8 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                         value: (derivedValues.healthScore ?? 0) / 100.0,
                         strokeWidth: 8,
                         backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          (derivedValues.healthScore ?? 0) > 75 
-                              ? (isDark ? AppColors.income : AppColors.incomeLight) 
-                              : ((derivedValues.healthScore ?? 0) > 45 ? AppColors.goldHighlightDk : AppColors.expense),
-                        ),
+                        // The dashboard's bands, so a score has the same colour on both screens (MISS-4).
+                        valueColor: AlwaysStoppedAnimation<Color>(healthScoreBand(derivedValues.healthScore).color),
                       ),
                     ),
                     Text(

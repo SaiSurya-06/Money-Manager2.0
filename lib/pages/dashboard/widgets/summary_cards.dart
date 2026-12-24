@@ -14,6 +14,14 @@ import '../../transactions/transaction_form.dart';
 import 'package:intl/intl.dart';
 import '../../../theme/app_theme.dart';
 
+/// The health score bands every screen uses, so one score has one label and colour (MISS-4).
+({String label, Color color}) healthScoreBand(double? score) {
+  if (score == null) return (label: 'Unavailable', color: Colors.grey);
+  if (score >= 85) return (label: 'Excellent', color: Colors.greenAccent);
+  if (score >= 70) return (label: 'Good', color: Colors.tealAccent);
+  if (score >= 50) return (label: 'Fair', color: Colors.orangeAccent);
+  return (label: 'Critical', color: AppColors.expense);
+}
 
 class SummaryCards extends ConsumerStatefulWidget {
   final double totalBalance;
@@ -92,7 +100,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
   }
 
   Widget _buildHealthScoreGauge(double? score) {
-    final color = _getHealthScoreColor(score);
+    final color = healthScoreBand(score).color;
     return SizedBox(
       width: 48,
       height: 48,
@@ -115,22 +123,6 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
         ],
       ),
     );
-  }
-
-  String _getHealthScoreLabel(double? score) {
-    if (score == null) return 'Unavailable';
-    if (score >= 85) return 'Excellent';
-    if (score >= 70) return 'Good';
-    if (score >= 50) return 'Fair';
-    return 'Critical';
-  }
-
-  Color _getHealthScoreColor(double? score) {
-    if (score == null) return Colors.grey;
-    if (score >= 85) return Colors.greenAccent;
-    if (score >= 70) return Colors.tealAccent;
-    if (score >= 50) return Colors.orangeAccent;
-    return AppColors.expense;
   }
 
   @override
@@ -299,11 +291,11 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                       _buildHealthScoreGauge(widget.healthScore),
                       
                       Text(
-                        _getHealthScoreLabel(widget.healthScore),
+                        healthScoreBand(widget.healthScore).label,
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
-                          color: _getHealthScoreColor(widget.healthScore),
+                          color: healthScoreBand(widget.healthScore).color,
                           ),
                       ),
                     ],
