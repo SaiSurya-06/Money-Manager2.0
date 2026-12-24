@@ -124,7 +124,8 @@ void main() {
         expect((facts['months'] as List).map((m) => (m as Map)['month']).toList(), ['2026-10', '2026-11', '2026-12']);
         expect((month['income_so_far'], month['spending_so_far'], month['spending_in_month']), (80000.0, 20000.0, 22500.0));
         final dec = (facts['months'] as List).cast<Map>().last;
-        expect((dec['spending'], dec['spending_by_category']), (22500.0, {'UAT_Rent': 20000.0, 'UAT_Food': 2500.0}));
+        expect(dec['spending'], 22500.0);
+        expect(dec['spending_by_category'], {'UAT_Rent': 20000.0, 'UAT_Food': 2500.0});
         // 20,000 so far + (30,000 in all of November − 20,000 by 5 November), not 20,000 × 31 / 5.
         expect(month['spending_projected_for_month'], 30000.0);
         expect(month['same_days_last_month'], {
@@ -382,6 +383,8 @@ void main() {
           reason: "the facts' own currency symbol is read");
       expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
       expect(rated('Spending is Rs.65,000 a month.'), startsWith('Confidence: High (92%)'));
+      expect(rated('Spent ₹65,000,₹1,23,457 in all.'), endsWith("1 figure is the AI's own estimate"),
+          reason: 'a currency mark straight after a comma still starts a figure');
       expect(rated('Spending ₹65,000 less ₹16,000 kept is ₹49,000.'), startsWith('Confidence: High (92%)'));
       expect(rated('The card owes ₹60,000.', {'accounts': [{'balance': -60000.0}]}), startsWith('Confidence: High (92%)'),
           reason: 'an amount owed is written without its minus');

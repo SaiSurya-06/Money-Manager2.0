@@ -146,7 +146,7 @@ class AnswerConfidence {
   /// "rupees" after it, with any k, lakh or crore ("1.2 lakh", "95k", "Rs.500").
   /// The look-behind keeps a match from starting inside a number such as 65,000.50.
   static RegExp _moneyFigure(String symbol) => RegExp(
-      r'(?<![\d,])(?<!\d\.)(?:(₹|[$€£¥]|\brs\.?|\binr' '${symbol.isEmpty ? '' : '|${RegExp.escape(symbol)}'}' r')\s*)?'
+      r'(?:(₹|[$€£¥]|\brs\.?|\binr' '${symbol.isEmpty ? '' : '|${RegExp.escape(symbol)}'}' r')\s*|(?<![\d,])(?<!\d\.))'
       r'(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)\b)?(?:\s*(rupees?\b|rs\b\.?|inr\b))?',
       caseSensitive: false);
 
