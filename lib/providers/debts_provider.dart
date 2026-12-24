@@ -109,12 +109,15 @@ class DebtsNotifier extends StateNotifier<DebtsState> {
     }
   }
 
-  Future<bool> recordPayment(int id, double amount, int accountId) => _move(
+  /// [interestMinor] of the payment is interest: it is saved as an expense of its
+  /// own and only the rest lowers the debt.
+  Future<bool> recordPayment(int id, double amount, int accountId, {int interestMinor = 0}) => _move(
       'The payment could not be saved.',
       () => _debtLoanDao.recordPayment(
           debtId: id,
           fromAccountId: accountId,
-          amountMinor: Money.fromMajorUnits(amount).minorUnits));
+          amountMinor: Money.fromMajorUnits(amount).minorUnits,
+          interestMinor: interestMinor));
 
   /// Undoes one payment, restoring the debt and the accounts it moved.
   Future<bool> reverseEntry(int entryId) =>

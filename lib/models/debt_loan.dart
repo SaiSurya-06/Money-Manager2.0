@@ -1,5 +1,6 @@
 import 'dart:math';
 import '../core/utils/money.dart';
+import 'account.dart';
 
 const _keep = Object();
 
@@ -33,6 +34,20 @@ class DebtLoan {
   int get balanceMinorUnits => Money.fromMajorUnits(balance).minorUnits;
   int get originalAmountMinorUnits => Money.fromMajorUnits(originalAmount).minorUnits;
   int get monthlyPaymentMinorUnits => Money.fromMajorUnits(monthlyPayment).minorUnits;
+
+  /// One month's interest on the balance, in paise (the rate is a yearly percentage).
+  int get monthInterestMinor => (balanceMinorUnits * interestRate / 1200).round();
+
+  /// The debt as the screens show it: one linked to an active account owes what
+  /// that account owes, as net worth counts it (#66). Any other debt keeps its balance.
+  DebtLoan withLinkedBalance(Iterable<Account> accounts) {
+    for (final a in accounts) {
+      if (linkedAccountId != null && a.id == linkedAccountId && !a.isArchived) {
+        return copyWith(balance: max(0, -a.balanceMinorUnits) / 100);
+      }
+    }
+    return this;
+  }
 
   Map<String, dynamic> toMap() {
     return {

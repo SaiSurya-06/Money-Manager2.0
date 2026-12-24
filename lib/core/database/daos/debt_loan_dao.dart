@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../database.dart';
@@ -56,17 +58,34 @@ class DebtLoanDao {
 
   /// Pays [amountMinor] towards a debt from an active account. The balance and
   /// limit checks run inside the transaction, so a repeated tap cannot pay twice.
-  /// A debt linked to an account credits that account (a transfer, not spending).
+  /// A debt linked to an active account owes what that account owes, and the
+  /// payment credits that account (a transfer, not spending). For any other debt
+  /// [interestMinor] of the payment is the month's interest: it is saved as its
+  /// own expense and only the rest lowers the debt.
   Future<void> recordPayment(
-      {required int debtId, required int fromAccountId, required int amountMinor, DateTime? now}) async {
+      {required int debtId,
+      required int fromAccountId,
+      required int amountMinor,
+      int interestMinor = 0,
+      DateTime? now}) async {
     final db = await _dbProvider.database;
     await db.transaction((txn) async {
       final owed = await _debt(txn, debtId);
-      if (amountMinor <= 0 || amountMinor > owed.balanceMinorUnits) {
+      final linked = owed.linkedAccountId == null
+          ? const <Map<String, Object?>>[]
+          : await txn.query('account',
+              columns: ['balance_minor'],
+              where: 'id = ? AND is_archived = 0',
+              whereArgs: [owed.linkedAccountId]);
+      final owedMinor =
+          linked.isEmpty ? owed.balanceMinorUnits : max(0, -(linked.single['balance_minor'] as int));
+      final principal = amountMinor - interestMinor;
+      if (amountMinor <= 0 || interestMinor < 0 || principal < 0 || principal > owedMinor ||
+          (linked.isNotEmpty && interestMinor > 0)) {
         throw StateError('A payment must be above zero and no more than the amount owed.');
       }
       await _moveAccount(txn, fromAccountId, -amountMinor);
-      final newBalance = owed.balanceMinorUnits - amountMinor;
+      final newBalance = owedMinor - principal;
       await txn.rawUpdate(
         'UPDATE debt_loan SET balance = ?, balance_minor = ? WHERE id = ?',
         [newBalance / 100, newBalance, debtId],
@@ -79,20 +98,38 @@ class DebtLoanDao {
           throw StateError('Pay from a different account than the one this debt is linked to.');
         }
         try {
-          await _moveAccount(txn, target, amountMinor);
+          await _moveAccount(txn, target, principal);
         } on StateError {
           target = null;
         }
       }
       final at = now ?? DateTime.now();
+      // A plain expense, so it is not tied to the debt: Undo of the payment keeps
+      // it, and it can be edited or deleted like any other expense.
+      if (interestMinor > 0) {
+        await txn.insert('transaction_log', {
+          'account_id': fromAccountId,
+          'category_id': await CategoryRules.otherOrUncategorized(txn, 'expense'),
+          'title': 'Debt Interest: ${owed.name}',
+          'amount': interestMinor / 100,
+          'amount_minor': interestMinor,
+          'type': 'expense',
+          'date': at.toIso8601String().substring(0, 10),
+          'note': 'Interest on debt/loan "${owed.name}".',
+          'recurrence': 'none',
+          'is_private': 0,
+          'created_at': at.toIso8601String(),
+        });
+      }
+      if (principal == 0) return; // an interest-only payment leaves the debt as it is
       await txn.insert('transaction_log', {
         'account_id': fromAccountId,
         if (target != null) 'transfer_to_account_id': target,
         'category_id': (target == null ? null : await CategoryRules.transferCategoryIdIfSupported(txn)) ??
             await CategoryRules.otherOrUncategorized(txn, 'expense'),
         'title': 'Debt Payment: ${owed.name}',
-        'amount': amountMinor / 100,
-        'amount_minor': amountMinor,
+        'amount': principal / 100,
+        'amount_minor': principal,
         'type': target == null ? 'expense' : 'transfer',
         'date': at.toIso8601String().substring(0, 10),
         'note': 'Payment towards debt/loan "${owed.name}".',

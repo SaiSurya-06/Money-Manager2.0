@@ -52,7 +52,8 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
       builder: (context) => OwnedEntriesSheet(
         title: 'Payments to ${debt.name}',
         currency: currency,
-        undoQuestion: 'Undo this payment? The debt and the account go back to what they were.',
+        undoQuestion: 'Undo this payment? The debt and the account go back to what they were. '
+            'An interest part stays in Transactions as an expense of its own.',
         load: () => ref.read(debtsProvider.notifier).entriesFor(debt.id!),
         undo: (id) async {
           final ok = await ref.read(debtsProvider.notifier).reverseEntry(id);
@@ -68,6 +69,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeAccounts = ref.watch(accountsProvider).activeAccounts;
 
     return Scaffold(
       appBar: AppBar(
@@ -104,8 +106,12 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
               : ListView(
                   padding: const EdgeInsets.all(16.0),
                   children: [
-                    StrategyComparisonCard(debts: debtsState.debts, currency: currency),
-                    ...debtsState.debts.map((debt) {
+                    StrategyComparisonCard(
+                        debts: [for (final d in debtsState.debts) d.withLinkedBalance(activeAccounts)],
+                        currency: currency),
+                    ...debtsState.debts.map((stored) {
+                      // A linked debt shows what its account owes; the form still edits what is stored.
+                      final debt = stored.withLinkedBalance(activeAccounts);
                       final paidAmount = (debt.originalAmount - debt.balance).clamp(0.0, double.infinity);
                       final progress = debt.originalAmount > 0 
                           ? (paidAmount / debt.originalAmount).clamp(0.0, 1.0)
@@ -117,7 +123,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 16.0),
                         child: TiltCardGesture(
-                          onTap: () => _openAddDebtSheet(debt),
+                          onTap: () => _openAddDebtSheet(stored),
                           child: GlassmorphismCard(
                             padding: const EdgeInsets.all(18.0),
                             child: Column(
@@ -138,7 +144,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                           debt.type.toUpperCase(),
                                           style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                                         ),
-                                        for (final account in ref.watch(accountsProvider).activeAccounts)
+                                        for (final account in activeAccounts)
                                           if (account.id == debt.linkedAccountId)
                                             Text(
                                               'Linked to ${account.name}',
@@ -876,13 +882,39 @@ class DebtPaymentDialog extends ConsumerStatefulWidget {
 
 class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
   final _amountController = TextEditingController();
+  final _interestController = TextEditingController();
   int? _accountId;
   bool _saving = false;
+
+  /// A debt linked to an active account follows that account's balance, so only
+  /// the other debts split a payment into interest and principal.
+  late final bool _splitsInterest;
+
+  @override
+  void initState() {
+    super.initState();
+    final debt = widget.debt;
+    _splitsInterest = debt.interestRate > 0 &&
+        !(debt.linkedAccountId != null &&
+            ref.read(accountsProvider).activeAccounts.any((a) => a.id == debt.linkedAccountId));
+    if (_splitsInterest) _interestController.text = (debt.monthInterestMinor / 100).toStringAsFixed(2);
+  }
 
   @override
   void dispose() {
     _amountController.dispose();
+    _interestController.dispose();
     super.dispose();
+  }
+
+  int get _amountMinor => Money.fromMajorUnits(double.tryParse(_amountController.text) ?? 0.0).minorUnits;
+
+  /// The interest part in paise: 0 when left empty, -1 when it is not a number.
+  int get _interestMinor {
+    final text = _interestController.text.trim();
+    if (!_splitsInterest || text.isEmpty) return 0;
+    final value = double.tryParse(text);
+    return value == null || value < 0 ? -1 : Money.fromMajorUnits(value).minorUnits;
   }
 
   Future<void> _submit(Account selected) async {
@@ -891,12 +923,23 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
     final currency = widget.currency;
     final amt = double.tryParse(_amountController.text) ?? 0.0;
     final minor = Money.fromMajorUnits(amt).minorUnits;
+    final interest = _interestMinor;
+    String format(int paise) => CurrencyFormatter.format(paise / 100, currency);
     if (minor <= 0) {
       ToastNotification.show(context, 'Please enter a valid amount', isError: true);
       return;
     }
-    if (minor > debt.balanceMinorUnits) {
-      ToastNotification.show(context, 'You owe ${CurrencyFormatter.format(debt.balance, currency)}. Enter that amount or less.', isError: true);
+    if (interest < 0 || interest > minor) {
+      ToastNotification.show(context, 'Enter an interest part from 0 up to the payment amount.', isError: true);
+      return;
+    }
+    if (minor - interest > debt.balanceMinorUnits) {
+      ToastNotification.show(
+          context,
+          interest == 0
+              ? 'You owe ${CurrencyFormatter.format(debt.balance, currency)}. Enter that amount or less.'
+              : 'You owe ${format(debt.balanceMinorUnits + interest)} with this month’s interest. Enter that amount or less.',
+          isError: true);
       return;
     }
     // A credit card pays on credit up to its limit; any other account needs the money.
@@ -910,11 +953,17 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
       return;
     }
     setState(() => _saving = true);
-    final success = await ref.read(debtsProvider.notifier).recordPayment(debt.id!, amt, selected.id!);
+    final success = await ref
+        .read(debtsProvider.notifier)
+        .recordPayment(debt.id!, amt, selected.id!, interestMinor: interest);
     if (!mounted) return;
     setState(() => _saving = false);
     if (success) {
-      ToastNotification.show(context, 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.');
+      ToastNotification.show(
+          context,
+          interest == 0
+              ? 'Payment of ${CurrencyFormatter.format(amt, currency)} recorded.'
+              : 'Payment of ${format(minor)} recorded: ${format(interest)} interest and ${format(minor - interest)} off the balance.');
       Navigator.pop(context);
     } else {
       ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The payment could not be saved.', isError: true);
@@ -929,7 +978,9 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
         .where((a) => a.id != debt.linkedAccountId)
         .toList();
     final selected = eligible.where((a) => a.id == (_accountId ?? eligible.firstOrNull?.id)).firstOrNull;
+    final amountMinor = _amountMinor, interestMinor = _interestMinor;
     return AlertDialog(
+      scrollable: true,
       title: Text('Record Payment to ${debt.name}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -955,11 +1006,34 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
           TextFormField(
             controller: _amountController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Payment Amount',
               prefixIcon: Icon(Icons.payment),
             ),
           ),
+          if (_splitsInterest) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _interestController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Interest part',
+                prefixIcon: Icon(Icons.percent),
+                helperText: 'One month’s interest on the balance. Change it to match your loan statement.',
+                helperMaxLines: 3,
+              ),
+            ),
+            if (amountMinor > 0 && interestMinor >= 0 && interestMinor <= amountMinor) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${CurrencyFormatter.format(interestMinor / 100, currency)} goes to interest and '
+                '${CurrencyFormatter.format((amountMinor - interestMinor) / 100, currency)} lowers the balance.',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ],
         ],
       ),
       actions: [
