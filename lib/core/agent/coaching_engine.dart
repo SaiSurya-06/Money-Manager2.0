@@ -86,6 +86,10 @@ class CoachingEngine implements FinancialEngine {
     if (!averaged && p(month, 'spending_so_far') <= 0 && loans <= 0) {
       return 'No spending is recorded yet, so I cannot work out the income you need.';
     }
+    if (!averaged && s['income_needed_to_cover_spending'] == null) {
+      return 'It is too early in the month to estimate the income you need: '
+          '${rs(p(month, 'spending_so_far'))} spent in ${month['days_passed']} of ${month['days_in_month']} days so far.';
+    }
     final lines = [
       averaged
           ? 'Your average spending over $months full ${months == 1 ? 'month' : 'months'} is **${rs(base)}** a month.'

@@ -60,6 +60,20 @@ void main() {
       expect((m['spending_so_far'], m['spending_in_month'], m['spending_projected_for_month']), (2000.0, 12000.0, 12000.0));
     });
 
+    test('with no month to average, the income needed is not estimated before the 15th', () {
+      Map<String, Object?> on(int day) => FinanceFacts.summary(
+            today: DateTime(2026, 12, day),
+            firstRecord: DateTime(2026, 12, 1),
+            months: const [MonthTotals('2026-12', 0, 2500000)],
+            billsPerMonthMinor: 0,
+            goalsPerMonthMinor: 0,
+            debtPaymentsPerMonthMinor: 0,
+          );
+      // Rent of 25,000 on the 1st would read as 25,000 × 31 / 5 = 1,55,000 a month.
+      expect((on(5)['income_needed_to_cover_spending'], on(5)['income_needed_to_cover_spending_and_goals']), (null, null));
+      expect(on(15)['income_needed_to_cover_spending'], 51666.66, reason: '25,000 × 31 / 15');
+    });
+
     group('from the database', () {
       late Directory dir;
       late Database db;

@@ -709,10 +709,14 @@ void main() {
         await add('UAT_Shop', 1200000, 'expense', day(0, now.day));
         final days = DateTime(now.year, now.month + 1, 0).day;
         final pace = CoachingEngine.money((1200000 * days ~/ now.day) / 100);
+        // Before the 15th a pace from so few days is not an estimate (the facts send no figure).
         expect((await ask('how much income do i need to cover my expenses')).coaching.summary,
-            'There is no full month of records to average yet, so this is based on this month so far: '
-            '₹12,000.00 spent in ${now.day} of $days days, on pace for **$pace**.\n\n'
-            'So to meet your expenses you need about **$pace** a month.');
+            now.day < 15
+                ? 'It is too early in the month to estimate the income you need: '
+                    '₹12,000.00 spent in ${now.day} of $days days so far.'
+                : 'There is no full month of records to average yet, so this is based on this month so far: '
+                    '₹12,000.00 spent in ${now.day} of $days days, on pace for **$pace**.\n\n'
+                    'So to meet your expenses you need about **$pace** a month.');
       });
     });
 

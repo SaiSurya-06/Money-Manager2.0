@@ -91,6 +91,8 @@ class FinanceFacts {
     final avgIncome = average((m) => m.incomeMinor);
     final avgSpent = average((m) => m.spentMinor);
     final spendBase = avgSpent ?? projected;
+    // With no month to average, a pace from the first days multiplies early bills such as rent.
+    final early = past.isEmpty && today.day < 15;
 
     return {
       'full_months_of_records': full,
@@ -123,9 +125,9 @@ class FinanceFacts {
       'debt_payments_per_month': rupees(debtPaymentsPerMonthMinor),
       // Loan payments made as transfers to a linked account are not spending, but still need income.
       'debt_payments_not_in_spending_per_month': rupees(debtPaymentsOutsideSpendingMinor),
-      'income_needed_to_cover_spending': rupees(spendBase + debtPaymentsOutsideSpendingMinor),
+      'income_needed_to_cover_spending': early ? null : rupees(spendBase + debtPaymentsOutsideSpendingMinor),
       'income_needed_to_cover_spending_and_goals':
-          rupees(spendBase + debtPaymentsOutsideSpendingMinor + goalsPerMonthMinor),
+          early ? null : rupees(spendBase + debtPaymentsOutsideSpendingMinor + goalsPerMonthMinor),
     };
   }
 }
