@@ -244,7 +244,8 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
   }
 
   Widget _buildTrendsTab(AnalyticsState state, String currency, bool isDark) {
-    if (state.categoryTrends.isEmpty) {
+    // Every category is listed, so check whether any row would be drawn (AN-11).
+    if (state.categoryTrends.every((t) => t.monthlyAverage <= 0 && t.currentMonthSpend <= 0)) {
       return const Center(child: Text('No trend data available.', style: TextStyle(color: Colors.grey)));
     }
 
@@ -258,6 +259,9 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         final diff = trend.currentMonthSpend - trend.monthlyAverage;
         final diffPct = trend.monthlyAverage > 0 ? (diff / trend.monthlyAverage * 100) : 0.0;
         final isOver = diff > 0;
+        // No finished month to compare with: a percentage would mean nothing.
+        final isNew = trend.monthlyAverage <= 0;
+        final badgeColor = isNew ? const Color(0xFF1E88E5) : (isOver ? AppColors.expense : const Color(0xFF4CAF50));
 
         return Container(
           margin: const EdgeInsets.only(bottom: 10),
@@ -273,15 +277,15 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: (isOver ? AppColors.expense : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
+                        color: badgeColor.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        '${isOver ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
+                        isNew ? 'New' : '${isOver ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: isOver ? AppColors.expense : const Color(0xFF4CAF50),
+                          color: badgeColor,
                         ),
                       ),
                     ),
@@ -291,7 +295,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _trendMetric('6-Mo Avg', CurrencyFormatter.format(trend.monthlyAverage, currency), isDark),
+                    _trendMetric('Monthly Avg', CurrencyFormatter.format(trend.monthlyAverage, currency), isDark),
                     _trendMetric('Current', CurrencyFormatter.format(trend.currentMonthSpend, currency), isDark),
                     _trendMetric('3-Mo Rolling', CurrencyFormatter.format(trend.threeMonthRollingAverage, currency), isDark),
                     _trendMetric('Projected', CurrencyFormatter.format(trend.projectedMonthEnd, currency), isDark),

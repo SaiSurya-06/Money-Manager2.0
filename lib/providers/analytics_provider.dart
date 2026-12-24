@@ -48,7 +48,7 @@ class NetWorthPoint {
 class CategoryTrend {
   final int categoryId;
   final String categoryName;
-  final double monthlyAverage; // Historical monthly average (up to 6 months)
+  final double monthlyAverage; // Average of the finished months (up to 5), 0 without any
   final double threeMonthRollingAverage; // Last 90 days divided by 3
   final double projectedMonthEnd; // Projected total for current month
   final double currentMonthSpend;
@@ -570,11 +570,10 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
           txRows.map((r) => (r['date'] as String).substring(0, 7)), currentMonth);
       historyByCatAndMonth.forEach((catId, monthMap) {
         if (monthMap.isNotEmpty) {
-          final sum = monthMap.values.reduce((a, b) => a + b);
-          categoryHistoricalAverage[catId] = sum / monthMap.length;
-
           final catName = categoryNamesMap[catId] ?? 'Category';
           final series = [for (final m in completedMonths) monthMap[m] ?? 0.0];
+          // Every finished month counts, one without spending as zero (AN-11).
+          if (series.isNotEmpty) categoryHistoricalAverage[catId] = series.reduce((a, b) => a + b) / series.length;
           if (series.length >= 2) {
             categoryMonthlyHistories[catName] = series;
             lastMonthByCategory[catName] = series.last;
