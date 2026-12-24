@@ -265,7 +265,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
             ),
             const SizedBox(height: 10),
           ],
-          if (summary.today case final today?)
+          // Without a budget there is no allowance to roll over.
+          if (summary.today case final today? when hasBudget)
             Text('Rollover into today: ${format(today.carriedInMinor)}'),
           const Text('Daily rollover stays within the selected month.'),
         ],
@@ -349,7 +350,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                 categoryMap,
                 CurrencyFormatter.formatCompactMinorUnits(
                     Money.fromMajorUnits(day.actualSpent, currency).minorUnits,
-                    currency));
+                    currency),
+                summary.totalBudgetMinor > 0);
           },
         ),
       ],
@@ -365,15 +367,17 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
     String compactAmount,
+    bool hasBudget,
   ) {
     final Color cellColor;
     final Color badgeColor;
 
-    if (day.isFuture) {
+    // With no budget a day has no allowance to be under or over: amount only.
+    if (day.isFuture || !hasBudget) {
       cellColor = isDark
           ? Colors.white.withValues(alpha: 0.04)
           : Colors.black.withValues(alpha: 0.03);
-      badgeColor = Colors.grey;
+      badgeColor = day.isFuture ? Colors.grey : textColor;
     } else if (day.isAtBudget) {
       badgeColor = Theme.of(context).colorScheme.primary;
       cellColor = badgeColor.withValues(alpha: 0.12);
@@ -386,7 +390,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     }
 
     final isToday = DateUtils.isSameDay(day.date, DateTime.now());
-    final status = _dayStatus(day);
+    final status = _dayStatus(day, hasBudget);
     final isSelected = DateUtils.isSameDay(day.date, _selectedDate);
     return Semantics(
       selected: isSelected,
@@ -396,7 +400,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () => _showDayDetail(
-            context, day, currency, isDark, accountMap, categoryMap),
+            context, day, currency, isDark, accountMap, categoryMap, hasBudget),
         child: Container(
           decoration: BoxDecoration(
             color: cellColor,
@@ -423,7 +427,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                       color: day.isFuture ? Colors.grey : textColor,
                     ),
                   ),
-                  if (!day.isFuture)
+                  if (!day.isFuture && hasBudget)
                     Container(
                       width: 6,
                       height: 6,
@@ -458,8 +462,9 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     );
   }
 
-  String _dayStatus(DailyBudgetDay day) {
+  String _dayStatus(DailyBudgetDay day, bool hasBudget) {
     if (day.isFuture) return 'Future date';
+    if (!hasBudget) return 'No budget';
     if (day.isOverBudget) return 'Over allowance';
     if (day.isAtBudget) return 'At allowance';
     return 'Under allowance';
@@ -472,26 +477,29 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
   ) {
+    final hasBudget = summary.totalBudgetMinor > 0;
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: summary.days.length,
       itemBuilder: (context, index) {
         final day = summary.days[index];
-        final status = _dayStatus(day);
+        final status = _dayStatus(day, hasBudget);
         final amount = CurrencyFormatter.format(day.actualSpent, currency);
         return ListTile(
           selected: DateUtils.isSameDay(day.date, _selectedDate),
           leading: Icon(day.isFuture
               ? Icons.schedule_outlined
-              : day.isOverBudget
-                  ? Icons.trending_up
-                  : Icons.check_circle_outline),
+              : !hasBudget
+                  ? Icons.receipt_long_outlined
+                  : day.isOverBudget
+                      ? Icons.trending_up
+                      : Icons.check_circle_outline),
           title: Text(DateFormat('EEEE, MMM d').format(day.date)),
           subtitle: Text(day.isFuture ? status : '$amount spent · $status'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _showDayDetail(
-              context, day, currency, isDark, accountMap, categoryMap),
+              context, day, currency, isDark, accountMap, categoryMap, hasBudget),
         );
       },
     );
@@ -504,6 +512,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     bool isDark,
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
+    bool hasBudget,
   ) {
     if (widget.dashboard) setState(() => _selectedDate = day.date);
     showModalBottomSheet<void>(
@@ -562,28 +571,30 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                     ),
                     child: Column(
                       children: [
-                        _buildBreakdownRow(
-                            day.isFuture
-                                ? FinancialMetric.projected
-                                : FinancialMetric.base,
-                            CurrencyFormatter.format(
-                                day.baseAllowance, currency)),
-                        if (!day.isFuture) ...[
+                        if (hasBudget) ...[
+                          _buildBreakdownRow(
+                              day.isFuture
+                                  ? FinancialMetric.projected
+                                  : FinancialMetric.base,
+                              CurrencyFormatter.format(
+                                  day.baseAllowance, currency)),
+                          if (!day.isFuture) ...[
+                            const Divider(height: 14),
+                            _buildBreakdownRow(
+                                FinancialMetric.rollover,
+                                CurrencyFormatter.format(
+                                    day.carriedIn, currency)),
+                          ],
                           const Divider(height: 14),
                           _buildBreakdownRow(
-                              FinancialMetric.rollover,
-                              CurrencyFormatter.format(
-                                  day.carriedIn, currency)),
+                              day.isFuture
+                                  ? FinancialMetric.projected
+                                  : FinancialMetric.available,
+                              label: day.isFuture ? 'Expected available' : null,
+                              CurrencyFormatter.format(day.available, currency),
+                              isBold: true),
+                          const Divider(height: 14),
                         ],
-                        const Divider(height: 14),
-                        _buildBreakdownRow(
-                            day.isFuture
-                                ? FinancialMetric.projected
-                                : FinancialMetric.available,
-                            label: day.isFuture ? 'Expected available' : null,
-                            CurrencyFormatter.format(day.available, currency),
-                            isBold: true),
-                        const Divider(height: 14),
                         _buildBreakdownRow(
                             FinancialMetric.actual,
                             label: day.isFuture
@@ -591,7 +602,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                                 : null,
                             CurrencyFormatter.format(day.actualSpent, currency),
                             color: AppColors.expense),
-                        if (!day.isFuture) ...[
+                        if (!day.isFuture && hasBudget) ...[
                           const Divider(height: 14),
                           _buildBreakdownRow(
                             FinancialMetric.remainingDay,
