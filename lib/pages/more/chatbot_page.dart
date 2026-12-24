@@ -36,6 +36,7 @@ import '../../core/ai/entry_parser.dart';
 import '../../core/ai/ai_connection.dart';
 import '../../core/ai/finance_facts.dart';
 import '../../core/ai/finance_facts_loader.dart';
+import '../../core/finance/ledger_rules.dart';
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 import '../../providers/accounts_provider.dart';
 import '../transactions/quick_add_sheet.dart';
@@ -92,6 +93,22 @@ Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, 
       category: named ? plan.category : null,
       month: plan.targetMonth,
       year: plan.targetYear);
+}
+
+/// The full months before [today]'s month that hold income or spending, from the first full month of records:
+/// the months an offline answer rests on, counted as the AI's months_averaged is. A month with only moves
+/// between the user's own accounts does not count.
+Future<int> chatFullMonths(DatabaseExecutor db, DateTime today) async {
+  final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
+  final firstRecord = first == null || first.length < 10 ? null : DateTime.tryParse(first.substring(0, 10));
+  if (firstRecord == null) return 0;
+  final firstFull = DateTime(firstRecord.year, firstRecord.month + (firstRecord.day == 1 ? 0 : 1));
+  final row = (await db.rawQuery('''
+    SELECT COUNT(DISTINCT strftime('%Y-%m', r.date)) AS n FROM ${LedgerRules.totalRows} r
+    WHERE (${LedgerRules.income('r')} OR ${LedgerRules.spending('r')}) AND r.amount_minor != 0
+      AND r.date >= ? AND r.date < ?
+  ''', [FinanceFacts.monthKey(firstFull), FinanceFacts.monthKey(today)])).first;
+  return row['n'] as int? ?? 0;
 }
 
 /// A chart from the values saved with the answer, so it matches what was shown then.
@@ -857,10 +874,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// How far an answer worked out on the phone can be trusted.
   Future<String> _offlineConfidence(String question, ExecutionPlan plan) async {
     final db = await AppDatabase.instance.database;
-    final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
-    final firstRecord = first == null || first.length < 10 ? null : DateTime.tryParse(first.substring(0, 10));
     return AnswerConfidence.rate(
-      fullMonths: FinanceFacts.fullMonths(firstRecord, DateTime.now()),
+      fullMonths: await chatFullMonths(db, DateTime.now()),
       unmatchedQuestion: RulePlanner.unmatched(question, plan),
     ).line;
   }

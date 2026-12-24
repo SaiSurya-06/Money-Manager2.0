@@ -199,6 +199,26 @@ void main() {
             reason: 'a day has no month, so no all-dates Swiggy total is sent for it');
       });
 
+      test('an offline answer rests on the full months that hold income or spending, not on the oldest row',
+          () async {
+        final food = await addCategory('UAT_Food', 'expense');
+        final salary = await addCategory('UAT_Salary', 'income');
+        final bank = await addAccount('UAT_Bank', 10000000);
+        final cash = await addAccount('UAT_Cash', 0);
+        expect(await chatFullMonths(db, today), 0);
+        // One old row would read as 32 full months by its date alone.
+        await add(bank, 'UAT_Old tea', food, 10000, 'expense', '2024-03-10');
+        expect(await chatFullMonths(db, today), 0);
+        await add(bank, 'UAT_Salary', salary, 5000000, 'income', '2026-10-01');
+        await add(bank, 'UAT_Lunch', food, 20000, 'expense', '2026-11-05');
+        await add(bank, 'UAT_Lunch', food, 20000, 'expense', '2026-12-05'); // this month is not full
+        await db.insert('transaction_log', {
+          'account_id': bank, 'category_id': food, 'title': 'UAT_To cash', 'amount': 200, 'amount_minor': 20000,
+          'type': 'transfer', 'date': '2026-09-05', 'transfer_to_account_id': cash, 'created_at': '2026-09-05',
+        });
+        expect(await chatFullMonths(db, today), 2, reason: 'October and November');
+      });
+
       test('the spendable balance leaves out cards and investments, as the offline assistant does', () async {
         await addAccount('UAT_Axis', 30000000);
         await addAccount('UAT_Kotak', 5000000);
