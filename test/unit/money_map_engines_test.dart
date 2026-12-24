@@ -3,10 +3,12 @@ import 'package:money_manager/core/analytics/financial_snapshot.dart';
 import 'package:money_manager/core/analytics/models/money_intelligence_report.dart';
 import 'package:money_manager/core/analytics/money_intelligence_engine.dart';
 import 'package:money_manager/core/analytics/month_end_projection.dart';
+import 'package:money_manager/core/utils/currency_formatter.dart';
 import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/budget.dart';
 import 'package:money_manager/models/category.dart';
 import 'package:money_manager/models/debt_loan.dart';
+import 'package:money_manager/models/savings_goal.dart';
 import 'package:money_manager/models/transaction.dart';
 
 /// The Money Map engines behind the Budgets advice, alerts and purchase check, run end to end
@@ -153,6 +155,45 @@ void main() {
       ], DateTime(2026, 12, 3), cash: 60000);
       expect(report.risk.cashRunwayMonths, closeTo(60000 / 43000, 1e-9));
       expect(titles(report), contains('Low Cash Runway'));
+    });
+  });
+
+  group('A2 C3 the purchase check counts spendable cash, and goal money only for a shortfall', () {
+    final emergency = SavingsGoal(id: 1, name: 'UAT_Emergency Fund', targetAmount: 100000, currentAmount: 50000,
+        color: 'FFFFFF', icon: 'x', createdAt: DateTime(2026, 1, 1));
+    Future<MoneyIntelligenceReport> simulate(double amount, List<Account> accounts) =>
+        MoneyIntelligenceOrchestrator.instance.orchestrate(FinancialSnapshot(
+          transactions: paidAtMonthEnd(), categories: categories, budgets: const [], goals: [emergency],
+          debts: const [], accounts: accounts, selectedMonth: '2026-12', selectedDate: DateTime(2026, 12, 10),
+        ), simulatedPurchaseAmount: amount);
+
+    test('5,000 out of 30,000 of cash leaves the 50,000 goal untouched', () async {
+      final p = (await simulate(5000, [bank(30000)])).purchase;
+      expect(p.isApproved, isTrue);
+      expect(p.isSavingsGoalAffected, isFalse);
+      expect(p.postPurchaseEmergencyFund, 50000);
+      expect(p.explanation, contains('25000 cash'));
+    });
+
+    test('40,000 needs 10,000 of the goal, and more than cash plus goal is a plain No', () async {
+      final short = (await simulate(40000, [bank(30000)])).purchase;
+      expect(short.isApproved, isFalse);
+      expect(short.isSavingsGoalAffected, isTrue);
+      expect(short.postPurchaseEmergencyFund, 40000);
+      expect(short.explanation, contains('emergency fund by ${CurrencyFormatter.symbol}10000'));
+
+      final over = (await simulate(90000, [bank(30000)])).purchase;
+      expect(over.isApproved, isFalse);
+      expect(over.postPurchaseEmergencyFund, 0);
+      expect(over.explanation, contains('exceeds your total cash balance today by ${CurrencyFormatter.symbol}60000'));
+    });
+
+    test('an investment account is not spendable cash', () async {
+      final zerodha = Account(id: 2, name: 'UAT_Zerodha', type: 'Investment', balance: 200000, icon: 'x',
+          color: 'FFFFFF', isShared: false, createdAt: DateTime(2026, 1, 1));
+      final p = (await simulate(100000, [bank(30000), zerodha])).purchase;
+      expect(p.isApproved, isFalse);
+      expect(p.explanation, contains('exceeds your total cash balance today by ${CurrencyFormatter.symbol}70000'));
     });
   });
 }

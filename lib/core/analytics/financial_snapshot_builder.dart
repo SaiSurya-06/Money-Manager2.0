@@ -50,7 +50,8 @@ class FinancialSnapshotBuilder {
     final budgets = await _budgetDao.getBudgetsForMonth(month);
     final goals = await _savingsGoalDao.getAllSavingsGoals();
     final debts = await _debtLoanDao.getAllDebtLoans();
-    final accounts = await _accountDao.getAllAccounts();
+    // An archived account's balance is not spendable cash (A12).
+    final accounts = await _accountDao.getAllAccounts(includeArchived: false);
 
     double estimatedIncome = 0.0;
     try {

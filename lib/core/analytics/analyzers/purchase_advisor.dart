@@ -37,9 +37,9 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
       return decision;
     }
 
-    // 1. Current cash balance today
+    // 1. Spendable cash today: not card balances (debt) or investments, as the assistant counts it (C3)
     final double totalBalance = context.snapshot.accounts
-        .where((acc) => acc.type != 'Credit Card')
+        .where((acc) => acc.type != 'Credit Card' && acc.type != 'Investment')
         .fold(0.0, (sum, acc) => sum + acc.balance);
 
     // 2. Find emergency fund target and current savings
@@ -64,10 +64,12 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
         ? ' Budget recovery time: $recoveryDays days.'
         : ' No savings are recorded, so a recovery time cannot be estimated.';
 
-    // 5. Evaluate Decision
+    // 5. Evaluate Decision. Goal money is already out of the accounts, so only a cash shortfall
+    // would have to come out of the emergency fund (A2).
     final double remainingCash = totalBalance - amount;
-    final bool dipsIntoEmergency = emergencyGoal != null && remainingCash < emergencySaved;
-    final bool isApproved = remainingCash >= 0 && !dipsIntoEmergency;
+    final double fromGoal = (-remainingCash).clamp(0.0, emergencySaved);
+    final bool dipsIntoEmergency = fromGoal > 0;
+    final bool isApproved = remainingCash >= 0;
 
     // 6. Confidence Score based on stability
     final double baseConfidence = context.stability?.stabilityScore ?? 85.0;
@@ -78,10 +80,10 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
       explanation = 'Yes! Buying this still leaves ${CurrencyFormatter.symbol}${remainingCash.toStringAsFixed(0)} cash, '
           '${emergencyGoal == null ? 'You have no emergency fund goal recorded.' : 'leaving your emergency fund (${CurrencyFormatter.symbol}${emergencySaved.toStringAsFixed(0)}) untouched.'}'
           '$recovery';
-    } else if (remainingCash >= 0) {
+    } else if (remainingCash + emergencySaved >= 0) {
       explanation = 'Warning: Buying this will dip into your emergency fund by '
-          '${CurrencyFormatter.symbol}${(emergencySaved - remainingCash).toStringAsFixed(0)}. '
-          'While you have enough cash today, your emergency cushion is compromised.'
+          '${CurrencyFormatter.symbol}${fromGoal.toStringAsFixed(0)}. '
+          'Your cash today does not cover it, so your emergency cushion is compromised.'
           '$recovery';
     } else {
       explanation = 'No: Buying this exceeds your total cash balance today by '
@@ -92,7 +94,7 @@ class PurchaseAdvisor implements Capability<PurchaseDecision> {
     final decision = PurchaseDecision(
       purchaseAmount: amount,
       isApproved: isApproved,
-      postPurchaseEmergencyFund: remainingCash > 0 ? remainingCash.clamp(0.0, emergencySaved) : 0.0,
+      postPurchaseEmergencyFund: emergencySaved - fromGoal,
       isSavingsGoalAffected: dipsIntoEmergency,
       budgetRecoveryDays: recoveryDays,
       confidenceScore: confidence,

@@ -49,4 +49,14 @@ void main() {
     expect(again, first);
     expect(changed, isNot(first));
   });
+
+  test('A12 an archived account and its balance are not in the snapshot', () async {
+    final old = await ledger.account('UAT_OldWallet');
+    await ledger.db.update('account', {'balance': 40000.0, 'balance_minor': 4000000, 'is_archived': 1},
+        where: 'id = ?', whereArgs: [old]);
+
+    final snapshot = await FinancialSnapshotBuilder(clock: () => DateTime(2026, 12, 19)).build('2026-12');
+
+    expect(snapshot.accounts.map((a) => a.id), [bank]);
+  });
 }
