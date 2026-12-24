@@ -246,8 +246,8 @@ class PdfReportHelper {
                 ...figures.rows.skip(start).take(40).map((tx) {
                   final catName = clip(categoryNames[tx.categoryId] ?? 'Other');
                   final accName = clip(accountNames[tx.accountId] ?? 'Account');
-                  // Transfers and card payments move money between accounts; they are not income or spending.
-                  final internal = LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note);
+                  // Transfers, card payments and goal moves only move money; they are not income or spending.
+                  final internal = tx.isInternal;
                   final sign = internal ? '' : (tx.type == 'income' ? '+' : '-');
                   final color = internal
                       ? PdfColors.grey700
@@ -437,7 +437,7 @@ class PdfReportHelper {
                   isOverTotal ? PdfColors.red50 : PdfColors.green50,
                 ),
                 _buildStatCard(
-                  'REMAINING BUDGET',
+                  isOverTotal ? 'OVER BUDGET BY' : 'REMAINING BUDGET',
                   _formatPdfCurrency(remainingTotal.abs(), currency),
                   isOverTotal ? PdfColors.red900 : PdfColors.green900,
                   isOverTotal ? PdfColors.red50 : PdfColors.green50,
