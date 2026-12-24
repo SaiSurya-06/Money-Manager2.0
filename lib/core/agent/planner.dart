@@ -285,7 +285,17 @@ class RulePlanner implements Planner {
       merchant = category = paymentMethod = targetType = null;
       minAmount = maxAmount = null;
     } else if ((_has(clean, 'earn|earning|earnings|income|salary') && _has(clean, 'need|needed|should|enough|meet|cover')) ||
-        (_has(clean, 'average') && _has(clean, 'spend|spending|spent|expense|expenses') && merchant == null && category == null)) {
+        (_has(clean, 'average') &&
+            _has(clean, 'spend|spending|spent|expense|expenses') &&
+            // Only the plain monthly average: an average of some payments, or over a period or
+            // days of its own, is answered from those rows.
+            merchant == null &&
+            category == null &&
+            paymentMethod == null &&
+            minAmount == null &&
+            maxAmount == null &&
+            !namesPeriod(query) &&
+            !_has(clean, 'weekends?|days?|daily|weeks?|weekly|years?|yearly'))) {
       // Worked out from the full-month averages, not from this month's rows.
       responseType = 'income_needed';
       merchant = category = paymentMethod = targetType = null;

@@ -635,6 +635,17 @@ void main() {
       }
       expect((await plan('what is my average monthly income')).responseType, 'income_summary');
       expect((await plan('average food spending')).responseType, 'category_spending');
+      // An average of some payments, or of other days or another period, is not the full-month average.
+      for (final q in [
+        'average spending on upi', 'What is my average weekend spending?', 'average cash spending',
+        'average spending above 500', 'What was my average monthly spending in 2025?', 'average spending last year',
+        'average spending last month', 'What is my average daily spending?', 'average spending per day',
+        'What is my average weekly spending?',
+      ]) {
+        expect((await plan(q)).responseType, isNot('income_needed'), reason: q);
+      }
+      expect((await plan('average spending on upi')).paymentMethod, 'upi');
+      expect((await plan('What is my average weekend spending?')).timeFilter, 'weekend');
     });
 
     test('OFF-08 net worth, loan and "earn" wording reach their answers', () async {
