@@ -989,6 +989,15 @@ void main() {
       // Only one of the days asked is answered.
       const three = 'How much did I spend today / this week / yesterday?';
       expect(RulePlanner.unmatched(three, await plan(three)), isTrue);
+      // "today" in an overview question means now: the month overview, as before (the day is not read).
+      for (final q in ['How am I doing today?', 'Give me a summary today']) {
+        final p = await plan(q);
+        expect((p.responseType, p.targetMonth, p.targetYear, p.timeFilter), ('financial_review', 12, 2026, null), reason: q);
+        expect(RulePlanner.unmatched(q, p), isTrue, reason: q);
+      }
+      for (final q in ['Where did my money go today?', 'Spending summary today']) {
+        expect((await plan(q)).timeFilter, 'today', reason: q);
+      }
 
       // The first day and the day after the last, across a month and a year end.
       final week = RulePlanner.days('week', DateTime(2026, 12, 3))!;
@@ -1067,6 +1076,8 @@ void main() {
         ('income vs expenses this month', 12),
         ('spending versus income last month', 11),
         ('income vs expenses last month', 11),
+        ('Compare my income and expenses for November', 11),
+        ('compare income and spending this month', 12),
       ]) {
         final p = await plan(q);
         expect((p.intent, p.responseType, p.targetType, p.targetMonth, p.comparisonMonth),
@@ -1078,6 +1089,7 @@ void main() {
         ('income vs expenses this month vs last month', 12, 11),
         ('Compare income vs expenses with last month', 12, 11),
         ('compare November vs October', 11, 10),
+        ('Why did my expenses increase when my income did not?', 12, 11),
       ]) {
         final p = await plan(q);
         expect((p.responseType, p.targetMonth, p.comparisonMonth), ('comparison', month, before), reason: q);

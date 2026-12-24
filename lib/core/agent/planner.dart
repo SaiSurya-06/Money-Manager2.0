@@ -222,10 +222,6 @@ class RulePlanner implements Planner {
   static final _lastMonthPaired = RegExp(r'\bthis month\b|\b(?:with|to|vs|versus|against|than|and)\s+last month\b|'
       r'\blast month\s+(?:with|to|vs|versus|against|than|and)\b');
 
-  static final _incomeVsSpending = RegExp(
-      r'\b(?:income|earn(?:ed|ing|ings)?|salary)\s+(?:vs|versus)\s+(?:spend(?:ing)?|spent|expenses?)\b|'
-      r'\b(?:spend(?:ing)?|spent|expenses?)\s+(?:vs|versus)\s+(?:income|earn(?:ed|ing|ings)?|salary)\b');
-
   @override
   Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
     final clean = query.toLowerCase();
@@ -239,14 +235,14 @@ class RulePlanner implements Planner {
     }
 
     final named = _monthMatches(clean);
-    // "earn vs spend" sets income against spending, which the income answer shows, unless two months
-    // are named or paired ("... this month vs last month").
+    // "earn vs spend" or "compare income and expenses" sets income against spending, which the income
+    // answer shows, unless two months are named or paired ("... this month vs last month").
     final incomeVsSpending = named.length < 2 &&
         !(_has(clean, 'last month') && _lastMonthPaired.hasMatch(clean)) &&
-        _incomeVsSpending.hasMatch(clean);
-    final isComparison = !incomeVsSpending &&
-        (_has(clean, 'compare|compared|comparison|vs|versus') ||
-            (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased')));
+        _has(clean, 'income|earn|earned|earning|earnings|salary') &&
+        _has(clean, 'spend|spending|spent|expense|expenses');
+    final isComparison = (!incomeVsSpending && _has(clean, 'compare|compared|comparison|vs|versus')) ||
+        (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased'));
 
     int targetMonth = today.month;
     int targetYear = today.year;
@@ -442,7 +438,14 @@ class RulePlanner implements Planner {
     final ownPeriod = named.isEmpty && !_has(clean, 'this month|last month') && intent != 'forecast' &&
         !monthAnswers.contains(responseType);
     final year = ownPeriod ? _yearWord.firstMatch(clean) : null;
-    final day = ownPeriod && year == null ? _dayWord.firstMatch(clean) : null;
+    var day = ownPeriod && year == null ? _dayWord.firstMatch(clean) : null;
+    // "How am I doing today?" means now: the month overview answers it.
+    if (day?[1] != null &&
+        responseType == 'financial_review' &&
+        _overviewWord.hasMatch(clean) &&
+        !_has(clean, '$_spendWords|bought|buy|income|earn|earned|earning|earnings|salary|money go')) {
+      day = null;
+    }
     // A day or week is read by its dates. The latest entries are the latest of all, so a month just
     // begun still shows the last ones.
     final allDates = day != null || (responseType == 'recent_transactions' && !namesPeriod(query));
