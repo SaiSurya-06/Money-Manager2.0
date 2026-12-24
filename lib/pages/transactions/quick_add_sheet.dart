@@ -121,6 +121,27 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       _show(note: _askInChat);
       return null;
     }
+    if (EntryParser.needsDay(text)) {
+      _show(note: 'Which day? Add it, for example on 5 nov.'); // not sent to the AI: it would pick a day
+      return null;
+    }
+    // "uber 230": one amount and no money word. Asking is instant, needs no key and guesses nothing.
+    final spent = EntryParser.parse('spent $text', accounts);
+    if (spent != null && mounted) {
+      final ways = <({int id, String label, IconData? icon})>[
+        (id: 0, label: 'Spent', icon: null),
+        (id: 1, label: 'Received', icon: null),
+      ];
+      final way = await _ask(_Choice('Spent or received ${CoachingEngine.money(spent.amount)}?',
+          cancelLabel: "Don't save", top: ways, all: ways));
+      if (way == null) {
+        _show(note: 'Not saved. Nothing was added.');
+        return null;
+      }
+      final entry = way == 0 ? spent : EntryParser.parse('received $text', accounts);
+      if (entry == null) _show(note: _cannotRead);
+      return entry;
+    }
     await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
     if (connection == null) {

@@ -33,7 +33,9 @@ class ParsedEntry {
 class EntryParser {
   EntryParser._();
 
-  static const _expenseVerbs = {'spent', 'spend', 'paid', 'pay', 'bought', 'purchased', 'gave'};
+  static const _expenseVerbs = {
+    'spent', 'spend', 'paid', 'pay', 'bought', 'purchased', 'gave', 'kharcha', 'kharch', 'kharche', 'bhara',
+  };
   static const _incomeVerbs = {'received', 'got', 'earned', 'credited'};
   static const _transferVerbs = {'transferred', 'transfer', 'moved', 'move', 'sent'};
   // Someone else paid the user: "ravi paid me 500", "mom gave me 2000", "ravi transferred 500 to me".
@@ -48,7 +50,7 @@ class EntryParser {
   };
   static const _fillers = {
     'on', 'for', 'at', 'to', 'from', 'in', 'into', 'via', 'using', 'by', 'with', 'of', 'the', 'a',
-    'an', 'rs', 'inr', 'rupees', 'today', 'yesterday', 'my', 'and', 'i', 'just',
+    'an', 'rs', 'inr', 'rupees', 'today', 'yesterday', 'my', 'and', 'i', 'just', 'ko', 'ka', 'ke',
   };
 
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -101,8 +103,8 @@ class EntryParser {
   static const _dayNumber = r'0?[1-9]|[12]\d|3[01]'; // a number that can be a day of the month
   static const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   static final _datePatterns = [
-    RegExp(r'\bday before yesterday\b|\byesterday\b|\btoday\b', caseSensitive: false),
-    RegExp(r'\b(\d{1,3})\s+days?\s+ago\b', caseSensitive: false),
+    RegExp(r'\bday before yesterday\b|\byesterday\b|\btoday\b|\blast\s+night\b', caseSensitive: false),
+    RegExp(r'\b(\d{1,3})\s+days?\s+(?:ago|back)\b', caseSensitive: false),
     // "5 nov", "5th of November 2025"
     RegExp('(?<![\\d.,/])($_dayNumber)(?:st|nd|rd|th)?\\s*(?:of\\s+)?($_monthNames)\\b\\.?(?:,?\\s*(\\d{4})\\b)?',
         caseSensitive: false),
@@ -115,7 +117,19 @@ class EntryParser {
     RegExp(r'(?<=\bon\s)(\d{1,2})[/-](\d{1,2})(?![\d/.,])(?!\s*(?:kg|g|gm|l|ml|ltr|litres?|dozen|plates?|packets?|pieces?|pcs|cups?|bottles?)\b)',
         caseSensitive: false),
     RegExp(r'\b(last\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', caseSensitive: false),
+    // "on 5th", "on the 21st from HDFC": the latest such day up to today. It must end the phrase, so
+    // "on 2nd plate" stays a number.
+    RegExp('\\bon\\s+(?:the\\s+)?($_dayNumber)(?:st|nd|rd|th)\\b(?=\\s*(?:\$|[.,!;]|(?:from|in|via|using|by|with)\\b))',
+        caseSensitive: false),
   ];
+
+  // A time but no day: "paid 5000 rent last month". "for last month" and "last month's rent" are paid
+  // now, so today is right for them.
+  static final _vaguePeriod =
+      RegExp(r"(?<!\bfor\s+)\b(?:last|next)\s+(?:week|month|year)\b(?!['’]s)", caseSensitive: false);
+
+  /// Whether [text] names a time but no day ("paid 5000 rent last month"), so the day must be asked.
+  static bool needsDay(String text) => readDate(text)?.date == null && _vaguePeriod.hasMatch(text);
 
   /// The day [text] names, and [text] with that date blanked to spaces (same
   /// length, so positions in it still match). date is null when no date is
@@ -159,9 +173,9 @@ class EntryParser {
     }
 
     switch (pattern) {
-      case 0:
+      case 0: // yesterday and last night are 1 day back
         final w = m.group(0)!.toLowerCase();
-        return now.subtract(Duration(days: w == 'today' ? 0 : w == 'yesterday' ? 1 : 2));
+        return now.subtract(Duration(days: w == 'today' ? 0 : w.startsWith('day') ? 2 : 1));
       case 1:
         return now.subtract(Duration(days: int.parse(m.group(1)!)));
       case 2:
@@ -173,6 +187,12 @@ class EntryParser {
         final month = int.parse(m.group(2)!);
         if (month < 1 || month > 12) return null;
         return build(int.parse(m.group(1)!), month, pattern == 4 ? m.group(3) : null);
+      case 7:
+        // This month's, else last month's; a day that month lacks (31 in November) is refused.
+        final day = int.parse(m.group(1)!);
+        var d = DateTime(now.year, now.month, day);
+        if (d.isAfter(now)) d = DateTime(now.year, now.month - 1, day);
+        return d.day == day ? d : null;
       default:
         // "monday" is the latest Monday up to today; "last monday" is before today.
         final back = (now.weekday - (_weekdays.indexOf(m.group(2)!.toLowerCase()) + 1)) % 7;
@@ -184,6 +204,7 @@ class EntryParser {
     if (text.trim().isEmpty || looksLikeQuestion(text)) return null;
     final dated = readDate(text, today: today);
     if (dated == null) return null; // a date that is not a real day: save nothing
+    if (dated.date == null && _vaguePeriod.hasMatch(text)) return null; // which day is not known
     text = dated.rest;
     final lower = text.toLowerCase();
 

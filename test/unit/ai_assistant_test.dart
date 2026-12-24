@@ -567,6 +567,30 @@ void main() {
       final e = EntryParser.parse('paid 50 march rent', accounts, today: today)!;
       expect((e.amount, e.title, e.date), (50.0, 'March rent', today));
     });
+
+    test('last night is yesterday; a week or month with no day is asked about, not dated today', () {
+      expect(read('spent 800 on dinner last night'), 'expense 800.0 Dinner');
+      expect(dateOf('spent 800 on dinner last night'), DateTime(2026, 12, 23));
+      expect(read('paid 5000 rent last month'), isNull);
+      expect(EntryParser.needsDay('paid 5000 rent last month'), isTrue);
+      expect(dateOf('paid rent for last month 5000'), today, reason: 'paid now for last month');
+      expect(dateOf("paid last month's electricity bill 1200"), today);
+      expect(dateOf('paid 5000 rent last month on 5 nov'), DateTime(2026, 11, 5));
+      expect(dateOf('paid 500 for movie tomorrow'), today, reason: 'the money moved today');
+    });
+
+    test('a day of the month alone, "days back" and Hindi spending words are read on the phone', () {
+      expect(dateOf('paid electricity bill 1200 on 5th'), DateTime(2026, 12, 5));
+      expect(dateOf('paid electricity bill 1200 on the 21st from HDFC'), DateTime(2026, 12, 21));
+      expect(dateOf('paid electricity bill 1200 on 28th'), DateTime(2026, 11, 28), reason: 'the 28th is still ahead this month');
+      expect(EntryParser.readDate('paid 1200 on 30th', today: DateTime(2027, 3, 2)), isNull, reason: 'February has no 30th');
+      expect(read('spent 50 on 2nd plate'), isNull, reason: 'a number here, not a day');
+      expect(dateOf('spent 300 on lunch 2 days back'), DateTime(2026, 12, 22));
+      expect(read('chai 20 kharcha'), 'expense 20.0 Chai');
+      expect(read('bijli ka bill bhara 1200'), 'expense 1200.0 Bijli ka bill');
+      expect(read('uber 230'), isNull, reason: 'no money word: the quick-add box asks spent or received');
+      expect(read('spent uber 230'), 'expense 230.0 Uber');
+    });
   });
 
   group('category from the user\'s own history', () {
