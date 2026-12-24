@@ -20,12 +20,13 @@ import '../../providers/accounts_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/transactions_provider.dart';
 
-/// Opens the box where a record is typed, such as "spent 100 on pani puri".
-Future<void> showQuickAddSheet(BuildContext context) => showModalBottomSheet<void>(
+/// Opens the box where a record is typed, such as "spent 100 on pani puri". [text] is put in the box
+/// but not sent: the user checks it and taps send, so a remark is never saved as a record.
+Future<void> showQuickAddSheet(BuildContext context, {String text = ''}) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => const QuickAddSheet(),
+      builder: (_) => QuickAddSheet(text: text),
     );
 
 /// One question the sheet is waiting on, such as which category a record is.
@@ -45,7 +46,9 @@ class _Choice {
 /// history, and saves it through the same path as the Add Transaction form.
 /// The user's AI, when connected, sees only the typed words.
 class QuickAddSheet extends ConsumerStatefulWidget {
-  const QuickAddSheet({super.key});
+  /// Words already typed elsewhere, such as a record written in the assistant chat.
+  final String text;
+  const QuickAddSheet({super.key, this.text = ''});
 
   @override
   ConsumerState<QuickAddSheet> createState() => _QuickAddSheetState();
@@ -56,7 +59,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   static const _cannotRead = 'I could not read that, so nothing was saved. '
       'Try "spent 100 on lunch", "got 50000 salary on 1 dec" or "moved 2000 from HDFC to Cash".';
 
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.text);
   bool _busy = false;
   String? _note;
   bool _offerAi = false;

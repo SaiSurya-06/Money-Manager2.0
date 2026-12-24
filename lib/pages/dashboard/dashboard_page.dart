@@ -95,11 +95,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            FloatingActionButton.small(
+            FloatingActionButton.extended(
               heroTag: 'quick-add',
               tooltip: 'Quick add by typing',
               onPressed: () => showQuickAddSheet(context),
-              child: const Icon(Icons.edit_note),
+              icon: const Icon(Icons.edit_note),
+              label: const Text('Quick add'),
             ),
             const SizedBox(height: 12),
             FloatingActionButton(
