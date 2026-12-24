@@ -71,7 +71,7 @@ class CategoriesNotifier extends StateNotifier<CategoriesState> {
       await _categoryDao.updateCategory(category);
       await loadCategories();
       // The Dashboard pie keeps the names and colours it read last (AN-08); only when it is open.
-      if (_ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
+      if (mounted && _ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Failed to update category: $e');

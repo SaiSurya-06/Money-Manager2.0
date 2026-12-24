@@ -131,7 +131,7 @@ class BudgetsNotifier extends StateNotifier<BudgetsState> {
   /// The health score and the Dashboard read this month's budgets, so they are worked out again (AN-08).
   /// Only when they are open: this does not start them.
   void _budgetsChanged() {
-    if (_ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
+    if (mounted && _ref.exists(analyticsProvider)) _ref.read(analyticsProvider.notifier).refreshAnalytics();
   }
 
   // A month the user chose on purpose stays on screen when the day changes (#93).
