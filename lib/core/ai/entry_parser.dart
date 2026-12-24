@@ -152,6 +152,8 @@ class EntryParser {
   static ({DateTime? date, String rest})? readDate(String text, {DateTime? today}) {
     final now = _day(today ?? DateTime.now());
     for (var i = 0; i < _datePatterns.length; i++) {
+      // A weekday or "on 5th" next to "last month" may be in either month, so that day is not known.
+      if (i >= 6 && _vaguePeriod.hasMatch(text)) continue;
       final m = _datePatterns[i].firstMatch(text);
       if (m == null) continue;
       final rest = text.replaceRange(m.start, m.end, ' ' * (m.end - m.start));

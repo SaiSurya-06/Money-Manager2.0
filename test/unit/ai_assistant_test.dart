@@ -633,6 +633,13 @@ void main() {
       expect(dateOf('paid 500 for movie tomorrow'), today, reason: 'the money moved today');
     });
 
+    test('a day with no month next to "last month" is asked about, not dated this month', () {
+      expect(read('paid 5000 rent last month on 5th'), isNull, reason: 'the 5th of which month');
+      expect(EntryParser.needsDay('paid 5000 rent last month on 5th'), isTrue);
+      expect(read('spent 2000 last week on monday'), isNull);
+      expect(dateOf('paid rent for last month 5000 on 5th'), DateTime(2026, 12, 5), reason: 'paid this month, for last month');
+    });
+
     test('a day of the month alone, "days back" and Hindi spending words are read on the phone', () {
       expect(dateOf('paid electricity bill 1200 on 5th'), DateTime(2026, 12, 5));
       expect(dateOf('paid electricity bill 1200 on the 21st from HDFC'), DateTime(2026, 12, 21));
