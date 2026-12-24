@@ -34,15 +34,16 @@ class BudgetsTab extends ConsumerWidget {
     final currentMonth = now.month;
 
     // Calculate category spends for MoM Delta (current vs last month), from the whole ledger:
-    // the date range would empty either month (AN-02).
+    // the date range would empty either month (AN-02). Both stop at today's day of the month,
+    // so part of this month is not set against all of the last (AN-03).
     final thisMonthTxs = LedgerRules.categoryTransactions(ledger).where((tx) =>
-        tx.date.year == currentYear && tx.date.month == currentMonth).toList();
+        tx.date.year == currentYear && tx.date.month == currentMonth && tx.date.day <= now.day).toList();
 
     final prevMonth = currentMonth == 1 ? 12 : currentMonth - 1;
     final prevYear = currentMonth == 1 ? currentYear - 1 : currentYear;
 
     final prevMonthTxs = LedgerRules.categoryTransactions(ledger).where((tx) =>
-        tx.date.year == prevYear && tx.date.month == prevMonth).toList();
+        tx.date.year == prevYear && tx.date.month == prevMonth && tx.date.day <= now.day).toList();
 
     final Map<int, double> thisMonthCatSpend = {};
     for (var tx in thisMonthTxs) {
@@ -141,7 +142,7 @@ class BudgetsTab extends ConsumerWidget {
       children: [
         // Category Month-over-Month Delta Card
         Text(
-          'Category Month-Over-Month Shifts',
+          'Category Month-Over-Month Shifts, up to day ${now.day}',
           style: TextStyle(
             fontSize: 10, 
             color: isDark ? Colors.white38 : Colors.black38, 

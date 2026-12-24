@@ -183,4 +183,53 @@ void main() {
       expect(v.currentCategorySpends, {1: 25000.0}, reason: 'Food, the rows\' category');
     });
   });
+
+  group('AN-03 a running month is set against the same days of earlier months', () {
+    final fifthOfDec = DateTime(2026, 12, 5);
+    Transaction salary(int id, DateTime date) => Transaction(
+        id: id, accountId: 1, categoryId: 2, title: 'UAT_Salary', amount: 90000, type: 'income',
+        date: date, isPrivate: false, createdAt: date);
+
+    test('steady spending of 1,500 a day compares as unchanged, not -83%', () {
+      final rows = [
+        for (var d = 1; d <= 30; d++) testExpense(d, 'UAT_Daily', date: DateTime(2026, 11, d), amount: 1500),
+        for (var d = 1; d <= 5; d++) testExpense(100 + d, 'UAT_Daily', date: DateTime(2026, 12, d), amount: 1500),
+        testExpense(200, 'UAT_Rent logged early', date: DateTime(2026, 12, 28), amount: 25000),
+        salary(300, DateTime(2026, 11, 30)),
+        salary(301, DateTime(2026, 10, 3)),
+      ];
+      final december = monthSoFar(rows, fifthOfDec, 0);
+      final november = monthSoFar(rows, fifthOfDec, 1);
+      expect(december.expense, 7500, reason: 'the rent dated the 28th has not happened yet');
+      expect(november.expense, 7500, reason: '1-5 November, not all 45,000 of it');
+      expect(november.income, 0, reason: 'the salary of the 30th is after the 5th');
+      expect(monthSoFar(rows, fifthOfDec, 2).income, 90000, reason: 'October, up to the 5th');
+    });
+
+    test('January reaches back into the year before, and February stops at its last day', () {
+      final rows = [
+        testExpense(1, 'UAT_Dec', date: DateTime(2026, 12, 20), amount: 700),
+        testExpense(2, 'UAT_Feb', date: DateTime(2027, 2, 28), amount: 400),
+      ];
+      expect(monthSoFar(rows, DateTime(2027, 1, 20), 1).expense, 700);
+      expect(monthSoFar(rows, DateTime(2027, 1, 19), 1).expense, 0);
+      expect(monthSoFar(rows, DateTime(2027, 3, 31), 1).expense, 400);
+    });
+
+    test('velocity and acceleration read the same days, so steady spending is steady', () {
+      final now = DateTime.now();
+      final lastMonthEnd = DateTime(now.year, now.month, 0);
+      final container = trendAnalytics([
+        for (var back = 0; back <= 2; back++)
+          testExpense(10 + back, 'UAT_Daily', date: DateTime(now.year, now.month - back, 1), amount: 1500),
+        // Later in last month than today's day: not part of the same days.
+        if (lastMonthEnd.day > now.day) testExpense(20, 'UAT_Big bill', date: lastMonthEnd, amount: 30000),
+      ]);
+      final v = container.read(derivedAnalyticsProvider);
+      expect(v.velocity, 0);
+      expect(v.acceleration, 0);
+      expect(v.velocityTrendText, 'Your spending momentum is steady.');
+      expect(v.lastMonthSoFar.expense, 1500);
+    });
+  });
 }

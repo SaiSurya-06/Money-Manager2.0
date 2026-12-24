@@ -268,13 +268,16 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                       'This Month vs Last Month',
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
+                    // The same days of both months, not part of this one against all of the last (AN-03).
+                    Text(
+                      'Up to day ${DateTime.now().day} of each month',
+                      style: const TextStyle(color: Colors.grey, fontSize: 10),
+                    ),
                     const SizedBox(height: 12),
                     _buildCompareRow(
                       label: 'Income',
-                      thisMonth: derivedValues.monthlyIncome,
-                      lastMonth: analyticsState.monthlyData.length >= 2 
-                          ? analyticsState.monthlyData[analyticsState.monthlyData.length - 2].income 
-                          : 0.0,
+                      thisMonth: derivedValues.thisMonthSoFar.income,
+                      lastMonth: derivedValues.lastMonthSoFar.income,
                       currency: currency,
                       isDark: isDark,
                       isPositiveGood: true,
@@ -282,10 +285,8 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                     const SizedBox(height: 10),
                     _buildCompareRow(
                       label: 'Expenses',
-                      thisMonth: derivedValues.monthlyExpense,
-                      lastMonth: analyticsState.monthlyData.length >= 2 
-                          ? analyticsState.monthlyData[analyticsState.monthlyData.length - 2].expense 
-                          : 0.0,
+                      thisMonth: derivedValues.thisMonthSoFar.expense,
+                      lastMonth: derivedValues.lastMonthSoFar.expense,
                       currency: currency,
                       isDark: isDark,
                       isPositiveGood: false,
@@ -320,7 +321,7 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Spending for ${DateFormat('MMMM').format(DateTime.now())}',
+                      'Spending for ${DateFormat('MMMM').format(DateTime.now())}, up to day ${DateTime.now().day}',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                     const SizedBox(height: 12),

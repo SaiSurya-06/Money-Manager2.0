@@ -51,6 +51,9 @@ class DerivedAnalyticsValues {
   final double spendThisYearMonth;
   final double spendLastYearMonth;
   final double spendTwoYearsAgoMonth;
+  /// This month and last month from the 1st up to today's day of the month (AN-03).
+  final ({double income, double expense}) thisMonthSoFar;
+  final ({double income, double expense}) lastMonthSoFar;
   /// The ledger within the chosen date range. Only Merchants & Tags and Trends read it (AN-02).
   final List<Transaction> filteredTransactions;
   final List<Transaction> thisMonthTxs;
@@ -79,6 +82,8 @@ class DerivedAnalyticsValues {
     required this.spendThisYearMonth,
     required this.spendLastYearMonth,
     required this.spendTwoYearsAgoMonth,
+    required this.thisMonthSoFar,
+    required this.lastMonthSoFar,
     required this.filteredTransactions,
     required this.thisMonthTxs,
     required this.categoryMap,
@@ -90,6 +95,23 @@ class DerivedAnalyticsValues {
     required this.daysInMonth,
     required this.currentCategorySpends,
   });
+}
+
+/// Income and spending of the month [monthsBack] months before [now]'s, from its 1st up to
+/// [now]'s day of the month, so a month still running is set against the same days of an
+/// earlier one, not all of it. An entry dated later, such as a bill logged early, has not
+/// happened yet (AN-03).
+@visibleForTesting
+({double income, double expense}) monthSoFar(Iterable<Transaction> ledger, DateTime now, int monthsBack) {
+  final month = DateTime(now.year, now.month - monthsBack);
+  var income = 0.0;
+  var expense = 0.0;
+  for (final tx in LedgerRules.totalTransactions(ledger)) {
+    if (tx.date.year != month.year || tx.date.month != month.month || tx.date.day > now.day) continue;
+    if (tx.type == 'income') income += tx.amount;
+    if (tx.type == 'expense') expense += tx.amount;
+  }
+  return (income: income, expense: expense);
 }
 
 /// This month's budgets and spending limit, whatever month the Money Map is browsing.
@@ -214,38 +236,28 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double safeToSpendToday =
       today == null || today.remainingMinor < 0 ? 0.0 : today.remainingMinor / 100;
 
-  double velocity = 0.0;
-  double acceleration = 0.0;
-  String velocityTrendText = 'Your spending is stable.';
-  final mData = analyticsState.monthlyData;
-  if (mData.length >= 2) {
-    final currentMonthExpense = mData.last.expense;
-    final prevMonthExpense = mData[mData.length - 2].expense;
-    velocity = currentMonthExpense - prevMonthExpense;
-
-    if (mData.length >= 3) {
-      final prev2MonthExpense = mData[mData.length - 3].expense;
-      final prevVelocity = prevMonthExpense - prev2MonthExpense;
-      acceleration = velocity - prevVelocity;
-    }
-
-    // A swing under 5% of this month's spending is steady; a fixed amount would suit one currency only (Audit v2 #97).
-    final accelerationLimit = currentMonthExpense * 0.05;
-    if (acceleration > accelerationLimit) {
-      velocityTrendText = 'Your spending is accelerating. Be careful!';
-    } else if (acceleration < -accelerationLimit) {
-      velocityTrendText = 'Your spending growth is slowing down. Excellent!';
-    } else {
-      velocityTrendText = 'Your spending momentum is steady.';
-    }
-  }
+  // Velocity and acceleration set each month's 1st up to today's day against the same days of
+  // the months before; a part month against whole ones read as falling spending (AN-03).
+  final thisMonthSoFar = monthSoFar(transactions, now, 0);
+  final lastMonthSoFar = monthSoFar(transactions, now, 1);
+  final double velocity = thisMonthSoFar.expense - lastMonthSoFar.expense;
+  final double prevVelocity = lastMonthSoFar.expense - monthSoFar(transactions, now, 2).expense;
+  final double acceleration = velocity - prevVelocity;
+  // A swing under 5% of this month's spending is steady; a fixed amount would suit one currency only (Audit v2 #97).
+  final accelerationLimit = thisMonthSoFar.expense * 0.05;
+  final String velocityTrendText = acceleration > accelerationLimit
+      ? 'Your spending is accelerating. Be careful!'
+      : acceleration < -accelerationLimit
+          ? 'Your spending growth is slowing down. Excellent!'
+          : 'Your spending momentum is steady.';
 
   double spendThisYearMonth = 0.0;
   double spendLastYearMonth = 0.0;
   double spendTwoYearsAgoMonth = 0.0;
 
+  // The same days of this month in each year (AN-03).
   for (var tx in LedgerRules.totalTransactions(transactions)) {
-    if (tx.type == 'expense' && tx.date.month == now.month) {
+    if (tx.type == 'expense' && tx.date.month == now.month && tx.date.day <= now.day) {
       if (tx.date.year == now.year) {
         spendThisYearMonth += tx.amount;
       } else if (tx.date.year == now.year - 1) {
@@ -271,6 +283,8 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     spendThisYearMonth: spendThisYearMonth,
     spendLastYearMonth: spendLastYearMonth,
     spendTwoYearsAgoMonth: spendTwoYearsAgoMonth,
+    thisMonthSoFar: thisMonthSoFar,
+    lastMonthSoFar: lastMonthSoFar,
     filteredTransactions: displayTransactions,
     thisMonthTxs: thisMonthTxs,
     categoryMap: categoryMap,
