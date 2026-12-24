@@ -120,7 +120,7 @@ class DatabaseRetriever {
 
     if (req.contains('transaction') || plan.intent == 'search' || plan.intent == 'compare') {
       String sql = '''
-        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id, t.entry_kind,
+        SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, a.type AS account_type, t.note, t.tags, t.category_id, t.entry_kind,
           ${LedgerRules.amountMinorSql('t')} AS amount_minor,
           EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts,
           pt.title AS parent_title, pt.note AS parent_note, pt.type AS parent_type,
@@ -220,7 +220,10 @@ class DatabaseRetriever {
           if (pm == 'upi') {
             return note.contains('upi') || tags.contains('upi') || title.contains('upi') || acc.contains('upi');
           }
-          return note.contains(pm) || acc.contains(pm) || title.contains(pm);
+          // The account type says how it was paid; otherwise the word itself, so "cashback" is not cash.
+          final type = tx['account_type'];
+          if ((pm == 'card' && type == 'Credit Card') || (pm == 'cash' && type == 'Cash')) return true;
+          return RegExp('\\b${pm}s?\\b').hasMatch('$note $acc $title');
         }).toList();
       }
 

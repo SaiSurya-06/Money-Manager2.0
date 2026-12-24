@@ -406,6 +406,33 @@ void main() {
           ['Food spending increased by +₹2,000.00']);
     });
 
+    test('M2 "by card" and "in cash" go by the account type, and "cashback" is not cash', () async {
+      // Neither name says card or cash.
+      final regalia = await account('UAT_Regalia', 'Credit Card', -770000);
+      final wallet = await account('UAT_Wallet', 'Cash', 100000);
+      Future<int> row(String title, int minor, String date, {int? from, int? to, String? note}) =>
+          db.insert('transaction_log', {
+            'account_id': from ?? bank, 'category_id': other, 'title': title, 'amount': minor / 100,
+            'amount_minor': minor, 'type': 'expense', 'date': date, 'note': note, 'transfer_to_account_id': to,
+            'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+          });
+      await row('UAT_Myntra', 320000, '2026-11-05', from: regalia);
+      await row('UAT_Croma', 450000, '2026-11-06', from: regalia);
+      await row('UAT_Chai', 5000, '2026-11-07', from: wallet);
+      await row('UAT_Vegetables', 40000, '2026-11-08', from: wallet);
+      await row('UAT_Groceries', 500000, '2026-11-09', note: 'cashback offer');
+      // Paying the card is a move between the user's own accounts, never card spending.
+      await row('UAT_Card bill', 900000, '2026-11-20', to: regalia);
+      await row('UAT_Petrol', 250000, '2026-11-21', note: 'paid by card');
+
+      // 3,200.00 + 4,500.00 on the card, and 2,500.00 noted as paid by card.
+      expect((await ask('How much did I spend by card in November?')).coaching.summary,
+          'For November 2026, the matching transactions add up to **₹10,200.00** spent.');
+      // 50.00 + 400.00 from the wallet.
+      expect((await ask('How much did I pay in cash in November?')).coaching.summary,
+          'For November 2026, the matching transactions add up to **₹450.00** spent.');
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);
