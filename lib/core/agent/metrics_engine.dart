@@ -17,16 +17,19 @@ class MetricsEngine implements FinancialEngine {
     // shares use split parts instead of a parent that has parts. Transfers stay
     // in rawData for listing and search.
     final splitParents = LedgerRules.splitParentIds(rows.map((r) => r['parent_id'] as int?));
+    // A split part is judged by its split, as LedgerRules.categoryRows does: the parts of a card bill
+    // are a card bill too.
+    Object? bySplit(Map<String, dynamic> r, String key) => r['parent_$key'] ?? r[key];
     bool internal(Map<String, dynamic> r) => LedgerRules.isInternal(
-        r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?,
-        r['entry_kind'] as String?);
+        bySplit(r, 'type') as String, bySplit(r, 'transfer_to_account_id') as int?, bySplit(r, 'note') as String?,
+        bySplit(r, 'entry_kind') as String?);
     final totalRows = [
       for (final r in rows)
         if (r['parent_id'] == null && !internal(r) && (r['type'] == 'income' || r['type'] == 'expense')) r
     ];
     final categoryRows = [
       for (final r in rows)
-        if (!splitParents.contains(r['id']) && r['has_parts'] != 1 && !internal(r) && r['type'] == 'expense') r
+        if (!splitParents.contains(r['id']) && r['has_parts'] != 1 && !internal(r) && bySplit(r, 'type') == 'expense') r
     ];
 
     int minorOf(Map<String, dynamic> r) =>

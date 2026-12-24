@@ -382,6 +382,30 @@ void main() {
       expect(below.metrics['categoryShares'], {'Shopping': 3499.0});
     });
 
+    test('C7 the parts of an older split card bill are a card bill too, in the pie and the comparison', () async {
+      final card = await account('UAT_Regalia', 'Credit Card', -500000);
+      final food = (await db.query('category', where: 'name = ?', whereArgs: ['Food'])).first['id'] as int;
+      Future<int> row(String title, int minor, int cat, String date, {int? parent, int? to}) =>
+          db.insert('transaction_log', {
+            'account_id': bank, 'category_id': cat, 'title': title, 'amount': minor / 100, 'amount_minor': minor,
+            'type': 'expense', 'date': date, 'parent_id': parent, 'transfer_to_account_id': to,
+            'recurrence': 'none', 'is_private': 0, 'created_at': '2026-01-01',
+          });
+      // Saved before the form refused to split a card payment: 6,000.00 to the card, in two parts.
+      final bill = await row('UAT_Card bill', 600000, other, '2026-10-10', to: card);
+      await row('UAT_Card bill (Split)', 200000, food, '2026-10-10', parent: bill);
+      await row('UAT_Card bill (Split)', 400000, other, '2026-10-10', parent: bill);
+      await row('UAT_Lunch', 100000, food, '2026-10-12');
+      await row('UAT_Lunch', 300000, food, '2026-11-12');
+
+      final october = await ask('How much did I spend in October with category breakdown?');
+      expect(october.metrics['totalExpense'], 1000.0);
+      expect(october.metrics['categoryShares'], {'Food': 1000.0});
+      // 3,000.00 against 1,000.00 of Food.
+      expect((await ask('Compare November vs October')).investigation.spendingCauses,
+          ['Food spending increased by +₹2,000.00']);
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);

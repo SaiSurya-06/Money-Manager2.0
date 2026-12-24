@@ -123,7 +123,8 @@ class DatabaseRetriever {
         SELECT t.id, t.parent_id, t.transfer_to_account_id, t.title, t.amount, t.type, t.date, c.name as category, a.name as account, t.note, t.tags, t.category_id, t.entry_kind,
           ${LedgerRules.amountMinorSql('t')} AS amount_minor,
           EXISTS (SELECT 1 FROM transaction_log p WHERE p.parent_id = t.id) AS has_parts,
-          pt.title AS parent_title, pt.note AS parent_note
+          pt.title AS parent_title, pt.note AS parent_note, pt.type AS parent_type,
+          pt.transfer_to_account_id AS parent_transfer_to_account_id, pt.entry_kind AS parent_entry_kind
         FROM transaction_log t
         LEFT JOIN category c ON t.category_id = c.id
         LEFT JOIN account a ON t.account_id = a.id
