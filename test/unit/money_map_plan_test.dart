@@ -118,7 +118,6 @@ void main() {
       expect(snapshot.isClosedMonth, isTrue);
       expect(snapshot.selectedDate, DateTime(2026, 2, 28));
 
-      MoneyIntelligenceOrchestrator.instance.invalidateCache();
       final report = await MoneyIntelligenceOrchestrator.instance.orchestrate(snapshot);
       // 31,000 spent over the 28 days of February, not over today's day number 2.
       expect(report.velocity.dailyBurnRate, closeTo(31000 / 28, 0.001));
@@ -135,7 +134,6 @@ void main() {
       expect(snapshot.isClosedMonth, isFalse);
       expect(snapshot.selectedDate, clock);
 
-      MoneyIntelligenceOrchestrator.instance.invalidateCache();
       final report = await MoneyIntelligenceOrchestrator.instance.orchestrate(snapshot);
       expect(report.insights.where((i) => i.title.contains('Drift Warning')), isNotEmpty);
     });

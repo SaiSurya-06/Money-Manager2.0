@@ -9,6 +9,7 @@ import 'budgets_provider.dart';
 import 'savings_goals_provider.dart';
 import 'debts_provider.dart';
 import 'accounts_provider.dart';
+import 'categories_provider.dart';
 
 class MoneyIntelligenceState {
   final MoneyIntelligenceReport? report;
@@ -72,6 +73,9 @@ class MoneyIntelligenceNotifier extends StateNotifier<MoneyIntelligenceState> {
     _ref.listen(debtsProvider.select((state) => state.debts),
         (_, __) => _recalculate());
     _ref.listen(accountsProvider.select((state) => state.accounts),
+        (_, __) => _recalculate());
+    // A renamed category changes the names in the insights (A8).
+    _ref.listen(categoriesProvider.select((state) => state.categories),
         (_, __) => _recalculate());
     if (calculateOnStart) _recalculate();
   }

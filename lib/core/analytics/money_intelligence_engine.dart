@@ -31,26 +31,12 @@ class MoneyIntelligenceOrchestrator {
   static final MoneyIntelligenceOrchestrator instance = MoneyIntelligenceOrchestrator._internal();
   MoneyIntelligenceOrchestrator._internal();
 
-  // Cached state
-  MoneyIntelligenceReport? _cachedReport;
-  String? _cachedSnapshotId;
-
-  // Clear cache if needed (e.g. settings change)
-  void invalidateCache() {
-    _cachedReport = null;
-    _cachedSnapshotId = null;
-  }
-
+  // No report cache: its key missed goal targets and dates, EMIs, account types and budget
+  // moves, so an edit brought back the old report. The provider runs this only on a change (A8).
   Future<MoneyIntelligenceReport> orchestrate(FinancialSnapshot snapshot, {double simulatedPurchaseAmount = 0.0}) async {
     final snapshotId = '${snapshot.snapshotId}_sim_$simulatedPurchaseAmount';
 
-    // 1. Caching Check
-    if (_cachedReport != null && _cachedSnapshotId == snapshotId) {
-      debugPrint('[Orchestrator] Cache hit for snapshot ID: $snapshotId. Returning cached report.');
-      return _cachedReport!;
-    }
-
-    debugPrint('[Orchestrator] Cache miss. Starting staged analytics pipeline for month: ${snapshot.selectedMonth}');
+    debugPrint('[Orchestrator] Starting staged analytics pipeline for month: ${snapshot.selectedMonth}');
     final stopwatch = Stopwatch()..start();
 
     // 2. Initialize Context
@@ -221,10 +207,6 @@ class MoneyIntelligenceOrchestrator {
       plugins: const {},
       metadata: reportMetadata,
     );
-
-    // Cache results
-    _cachedReport = report;
-    _cachedSnapshotId = snapshotId;
 
     return report;
   }

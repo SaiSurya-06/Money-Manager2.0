@@ -180,6 +180,16 @@ void main() {
     expect(report.risk.overspendingProbability, lessThan(0.8));
   });
 
+  test('A8 an EMI edit is never answered with the report from before it', () async {
+    final rows = paidAtMonthEnd();
+    final day = DateTime(2026, 12, 10);
+    final before = await run(rows, day, debts: [carLoan(300000, 40000)]);
+    final after = await run(rows, day, debts: [carLoan(300000, 5000)]);
+    expect(titles(before), contains('Dangerous Debt Ratio'));
+    expect(after.risk.debtToIncomeRatio, closeTo(5000 / 80000, 1e-9));
+    expect(titles(after), isNot(contains('Dangerous Debt Ratio')));
+  });
+
   group('A2 C3 the purchase check counts spendable cash, and goal money only for a shortfall', () {
     final emergency = SavingsGoal(id: 1, name: 'UAT_Emergency Fund', targetAmount: 100000, currentAmount: 50000,
         color: 'FFFFFF', icon: 'x', createdAt: DateTime(2026, 1, 1));
