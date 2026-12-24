@@ -542,14 +542,21 @@ class TransactionDao {
   Future<void> _markMonthlyReportsOutdated(
     DatabaseExecutor db, List<DateTime> dates,
   ) async {
-    final tables = await db.rawQuery(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'report_history'",
-    );
-    if (tables.isEmpty) return;
+    final tables = {
+      for (final row in await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' "
+          "AND name IN ('report_history', 'monthly_report_catalog')"))
+        row['name'],
+    };
     final months = dates.map((date) => date.toIso8601String().substring(0, 7)).toSet();
     for (final month in months) {
-      await db.update('report_history', {'file_size_bytes': 0},
-          where: 'reporting_month = ?', whereArgs: [month]);
+      if (tables.contains('report_history')) {
+        await db.update('report_history', {'file_size_bytes': 0},
+            where: 'reporting_month = ?', whereArgs: [month]);
+      }
+      // The stored PDF pair no longer matches its month; the next generation makes a new one.
+      if (tables.contains('monthly_report_catalog')) {
+        await db.delete('monthly_report_catalog', where: 'reporting_month = ?', whereArgs: [month]);
+      }
     }
   }
 

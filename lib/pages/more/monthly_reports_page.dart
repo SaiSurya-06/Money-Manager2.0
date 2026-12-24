@@ -155,6 +155,9 @@ class _MonthlyReportBrowserState extends State<_MonthlyReportBrowser> {
         .toSet()
         .toList()
       ..sort((a, b) => b.compareTo(a));
+    final now = DateTime.now();
+    // A month that has not started has nothing to report.
+    final atCurrentMonth = !_month.isBefore(DateTime(now.year, now.month));
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -174,7 +177,7 @@ class _MonthlyReportBrowserState extends State<_MonthlyReportBrowser> {
                 style: Theme.of(context).textTheme.titleLarge),
             IconButton(
               tooltip: 'Next month',
-              onPressed: _busy
+              onPressed: _busy || atCurrentMonth
                   ? null
                   : () => setState(
                       () => _month = DateTime(_month.year, _month.month + 1)),

@@ -332,6 +332,7 @@ class MonthlyPdfReportService {
           reports.any((report) => report.reportingMonth != row['reporting_month'])) {
         return [];
       }
+      if (!await _madeAfterLastEntry(reports.first)) return [];
       for (final report in reports) {
         await readReport(profileId, report);
       }
@@ -339,6 +340,20 @@ class MonthlyPdfReportService {
     } catch (_) {
       return [];
     }
+  }
+
+  /// An entry added to the month after the pair was made leaves the pair stale; edits and
+  /// deletes remove its catalog row instead. A stamp later than now (a wrong clock) is
+  /// ignored, so it cannot rebuild the pair on every launch.
+  static Future<bool> _madeAfterLastEntry(MonthlyReportRecord report) async {
+    final db = await AppDatabase.instance.database;
+    final latest = (await db.rawQuery(
+      'SELECT MAX(created_at) AS latest FROM transaction_log '
+      'WHERE date >= ? AND date < ? AND created_at <= ?',
+      [...DateHelpers.monthRange(report.reportingMonth), DateTime.now().toIso8601String()],
+    )).single['latest'] as String?;
+    final added = latest == null ? null : DateTime.tryParse(latest);
+    return added == null || !report.generatedAt.isBefore(added);
   }
 
   Future<void> checkAndGeneratePreviousMonthReports(int profileId, String currency) async {
@@ -390,7 +405,11 @@ class MonthlyPdfReportService {
           whereArgs: [profileId, monthStr]);
       if (rows.isNotEmpty) {
         final valid = await _validatedPair(profileId, rows.single);
-        if (valid.isNotEmpty && (valid.first.currency ?? 'INR') == currency) return valid;
+        // A pair made before its month ended is partial; the month-end catch-up rebuilds it.
+        if (valid.isNotEmpty && (valid.first.currency ?? 'INR') == currency &&
+            !valid.first.generatedAt.isBefore(DateTime.parse(DateHelpers.monthRange(monthStr).last))) {
+          return valid;
+        }
       }
     }
 
@@ -780,7 +799,6 @@ class MonthlyPdfReportService {
       month: month,
       monthlyBudgetMinor: totalPlannedMinor,
       transactions: transactions, // the calculator applies the shared ledger rules itself
-      referenceDate: DateTime(year, month + 1, 0),
     );
 
     int underDays = 0;
