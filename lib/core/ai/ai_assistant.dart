@@ -184,11 +184,13 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     if (type is! String || !const {'expense', 'income', 'transfer'}.contains(type)) {
       throw const AiException('The AI could not tell what kind of record this is.');
     }
-    final amount = (json['amount'] as num?)?.toDouble();
+    final raw = json['amount'];
+    // An amount sent as text ("100", "1,500") is read the same way as the typed words.
+    final amount = raw is num ? raw.toDouble() : raw is String ? EntryParser.amounts(raw)?.firstOrNull?.value : null;
     // A date written in the message is read on the phone, and its numbers are not amounts.
     final written = EntryParser.readDate(message, today: today);
     if (written == null) throw const AiException('The date in your message is not a real day.');
-    final typed = AssistantAmounts.all(written.rest).map((a) => (a.value * 100).round()).toSet();
+    final typed = EntryParser.amounts(written.rest)?.map((a) => (a.value * 100).round()).toSet() ?? const <int>{};
     if (amount == null || amount <= 0 || !typed.contains((amount * 100).round())) {
       throw const AiException('The amount could not be read from your message.');
     }

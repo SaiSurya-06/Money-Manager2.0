@@ -63,6 +63,33 @@ class EntryParser {
     return RegExp(r'[a-z]+').allMatches(text.toLowerCase()).any((m) => verbs.contains(m.group(0)));
   }
 
+  // shortcut: the shared amount reader (planner.dart) does not know these words yet; once it reads
+  // them, nothing follows its matches here and this can go.
+  static final _numberWord = RegExp(r'^\s*(thousand|hazaa?r|crores?)\b', caseSensitive: false);
+  // After an amount, "Cr" is a bank's credit mark and "L" is lakh or litres: not clear enough to save.
+  static final _unclearUnit = RegExp(r'(?<![\d.,])\d[\d,]*(?:\.\d{1,2})?\s*(?:cr|l)\b', caseSensitive: false);
+
+  /// The amounts in [text] with where they were found, as [AssistantAmounts.all] reads them, and also
+  /// "5 thousand", "2 hazar", "1 crore" and "Rs. 500/-". Null when an amount is not clear ("1.2 cr",
+  /// "2.5L") or has more than the 12 whole digits a form accepts.
+  static List<({double value, int start, int end})>? amounts(String text) {
+    if (_unclearUnit.hasMatch(text)) return null;
+    final found = <({double value, int start, int end})>[];
+    for (final a in AssistantAmounts.all(text)) {
+      var minor = (a.value * 100).round();
+      var end = a.end;
+      final word = _numberWord.firstMatch(text.substring(end));
+      if (word != null) {
+        minor *= word[1]!.toLowerCase().startsWith('crore') ? 10000000 : 1000;
+        end += word.end;
+      }
+      if (text.startsWith('/-', end)) end += 2;
+      if (minor >= 1e14) return null;
+      found.add((value: minor / 100, start: a.start, end: end));
+    }
+    return found;
+  }
+
   static const _monthNames =
       r'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
   static const _dayNumber = r'0?[1-9]|[12]\d|3[01]'; // a number that can be a day of the month
@@ -154,9 +181,9 @@ class EntryParser {
     text = dated.rest;
     final lower = text.toLowerCase();
 
-    final amounts = AssistantAmounts.all(text);
-    if (amounts.length != 1) return null; // none, or more than one: not sure which is the amount
-    final amount = amounts.single;
+    final found = amounts(text);
+    if (found == null || found.length != 1) return null; // none, unclear, or more than one: not sure which
+    final amount = found.single;
     if (amount.value <= 0) return null;
 
     final words = RegExp(r"[a-z]+").allMatches(lower).map((m) => m.group(0)!).toSet();

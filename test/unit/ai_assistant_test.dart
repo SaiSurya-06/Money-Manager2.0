@@ -255,6 +255,15 @@ void main() {
       expect(ok, isA<AiEntryIntent>().having((e) => e.amount, 'amount', 100).having((e) => e.fromAccount, 'from', 'cash'));
     });
 
+    test('an entry amount sent as text is read like typed words, and a number word counts in full', () async {
+      final text = await understand({'kind': 'entry', 'type': 'expense', 'amount': '1,500', 'title': 'Chai'}, 'chai 1,500 kharcha');
+      expect((text as AiEntryIntent).amount, 1500);
+      final words = await understand({'kind': 'entry', 'type': 'expense', 'amount': 5000, 'title': 'Shoes'}, 'shoes 5 thousand');
+      expect((words as AiEntryIntent).amount, 5000);
+      await expectLater(understand({'kind': 'entry', 'type': 'expense', 'amount': 5, 'title': 'Shoes'}, 'shoes 5 thousand'),
+          throwsA(isA<AiException>()));
+    });
+
     test("a general advice question is answered from the user's own data only", () async {
       expect(await understand({'kind': 'other'}, 'how much tax can I save under 80C'), isA<OffTopicIntent>());
     });
@@ -473,6 +482,21 @@ void main() {
     test('"sent" to a person is spending; to an own account it is a transfer', () {
       expect(EntryParser.parse('sent 500 to Ravi', accounts, today: today)!.type, 'expense');
       expect(EntryParser.parse('sent 500 to Cash', accounts, today: today)!.type, 'transfer');
+    });
+
+    String? read(String text) {
+      final e = EntryParser.parse(text, accounts, today: today);
+      return e == null ? null : '${e.type} ${e.amount} ${e.title}';
+    }
+
+    test('amounts written with Indian number words are read in full; unclear units save nothing', () {
+      expect(read('spent 5 thousand on shoes'), 'expense 5000.0 Shoes');
+      expect(read('spent 2 hazar on gifts'), 'expense 2000.0 Gifts');
+      expect(read('got 1 crore from flat sale'), 'income 10000000.0 Flat sale');
+      expect(read('paid Rs. 500/- for haircut'), 'expense 500.0 Haircut');
+      for (final unclear in ['got 1.2 cr from flat sale', 'spent 2.5L on car', 'got 5000 Cr salary', 'got 100000 crore from flat sale']) {
+        expect(read(unclear), isNull, reason: unclear);
+      }
     });
 
     test('questions and unclear records are never saved', () {
