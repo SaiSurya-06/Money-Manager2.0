@@ -31,12 +31,25 @@ class AdvancedAnalyticsQueries {
   }
 
   /// Year-on-year tab: income and spending of [month] (1-12) for [year] and the two years before,
-  /// oldest first. Totals match the dashboard (person categories included, as there).
-  static Future<List<Map<String, dynamic>>> yearOnYear(DatabaseExecutor db, int year, int month) async {
+  /// oldest first. Totals match the dashboard (person categories included, as there). While that
+  /// month is still running on [today], the earlier years count only the same days, up to
+  /// today's day of the month, so 1-5 December is not set against whole Decembers (AN-03). This
+  /// year's figure stays the month as recorded, as on the dashboard.
+  static Future<List<Map<String, dynamic>>> yearOnYear(DatabaseExecutor db, int year, int month,
+      {DateTime? today}) async {
+    final now = today ?? DateTime.now();
+    final running = now.year == year && now.month == month;
     final data = <Map<String, dynamic>>[];
     for (var offset = 2; offset >= 0; offset--) {
       final y = year - offset;
       final range = DateHelpers.monthRange('$y-${month.toString().padLeft(2, '0')}');
+      if (running && offset > 0) {
+        // The day after today's day in that year, or the 1st of the next month when it is shorter.
+        final next = DateTime(y, month, now.day + 1);
+        final end = next.month == month ? next : DateTime(y, month + 1);
+        range[1] = '${end.year.toString().padLeft(4, '0')}-${end.month.toString().padLeft(2, '0')}-'
+            '${end.day.toString().padLeft(2, '0')}';
+      }
       final rows = await db.rawQuery('''
         SELECT
           COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income_minor,
