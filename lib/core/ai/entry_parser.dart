@@ -50,6 +50,13 @@ class EntryParser {
   static final _billAfter = RegExp(r'^\s+(?:credit\s+)?(?:card\s+|cc\s+)?(?:bill|due|dues|payment)\b');
   static final _cardBill = RegExp(r'\b(?:card|cc)\s+(?:bill|due|dues)\b|\b(?:credit\s+card|cc)\s+payment\b');
   static const _toWords = {'to', 'into', 'towards'};
+
+  /// The titles a record gets when its text names nothing but the money ("got paid 50000"): they say
+  /// nothing about its category.
+  static const fallbackTitles = {'Income', 'Expense', 'Transfer'};
+
+  /// Whether [text] pays a card bill ("paid 12000 credit card bill"), whether or not it names the card.
+  static bool isCardBill(String text) => _cardBill.hasMatch(text.toLowerCase());
   static const _questionStarts = {
     'how', 'what', 'why', 'when', 'where', 'which', 'who', 'show', 'list', 'compare', 'did', 'do',
     'does', 'can', 'could', 'should', 'is', 'are', 'am', 'will', 'tell', 'give', 'find', 'total',

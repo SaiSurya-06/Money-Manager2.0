@@ -94,7 +94,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     });
     try {
       final entry = await _read(text);
-      if (entry != null && mounted) await _record(entry); // closed while the AI answered: save nothing
+      if (entry != null && mounted) await _record(entry, text); // closed while the AI answered: save nothing
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -244,7 +244,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     ));
   }
 
-  Future<void> _record(ParsedEntry entry) async {
+  /// Saves [entry], read from the typed [text], after asking what the text did not say.
+  Future<void> _record(ParsedEntry entry, String text) async {
     final accounts = ref.read(accountsProvider).orderedActiveAccounts;
     var type = entry.type;
     var accountId = entry.accountId ?? _usualAccount(type, accounts);
@@ -265,8 +266,13 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           cancelLabel: "Don't save", top: sources, all: sources));
       if (accountId == null) return _show(note: 'Not saved. Nothing was added.');
     } else if (type == 'transfer' && toAccountId == null) {
-      final targets = accountsBut(accountId);
+      var targets = accountsBut(accountId);
       if (targets.isEmpty) return _show(note: 'Add a second account to move money between accounts.');
+      if (EntryParser.isCardBill(text)) {
+        // A card bill with no card named: the cards first.
+        final cards = {for (final a in accounts) if (a.type == 'Credit Card') a.id};
+        targets = [...targets.where((t) => cards.contains(t.id)), ...targets.where((t) => !cards.contains(t.id))];
+      }
       // "transferred 2000 to mom": money paid to a person is spending, not a move between own accounts.
       final options = <({int id, String label, IconData? icon})>[
         ...targets,
@@ -289,8 +295,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       final options = _categoryOptions(type);
       if (options.isEmpty) return _show(note: 'Add a category first, then you can add records here.');
       final guess = _guess(entry.title, type);
+      // A fallback title names nothing, so an older record with the same title does not pick the category.
+      final sure = EntryParser.fallbackTitles.contains(entry.title) ? null : guess.categoryId;
       categoryId =
-          guess.categoryId ?? await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save", guess: guess);
+          sure ?? await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save", guess: guess);
     }
     if (categoryId == null || accountId == null) return _show(note: 'Not saved. Nothing was added.');
     // A subcategory is saved under its parent, as the Add Transaction form saves it.

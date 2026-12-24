@@ -582,6 +582,16 @@ void main() {
         expect((e.type, e.accountId), ('expense', 3), reason: purchase);
       }
       expect(card('paid 12000 credit card bill'), isNull, reason: 'which card is not named');
+      // Quick add then offers the cards first as where it went.
+      expect(EntryParser.isCardBill('paid 12000 credit card bill'), isTrue);
+      expect(EntryParser.isCardBill('lunch 500 by card payment'), isFalse);
+    });
+
+    test('a record that names nothing but the money gets a fallback title, so Quick add asks its category', () {
+      for (final (text, title) in [('got paid 50000', 'Income'), ('spent 500', 'Expense'), ('got salary 50000', 'Salary')]) {
+        final e = EntryParser.parse(text, accounts, today: today)!;
+        expect((e.title, EntryParser.fallbackTitles.contains(e.title)), (title, title != 'Salary'), reason: text);
+      }
     });
 
     test('"cc bill", "into" and "towards" are card bills too; a purchase "by card payment" stays spending', () {

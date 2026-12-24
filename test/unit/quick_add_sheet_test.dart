@@ -15,7 +15,7 @@ import '../widget/ledger_widget_support.dart';
 
 /// Keeps every field Quick add saves, and shows the new row as the real provider's reload would.
 class _Saving extends TestTransactions {
-  _Saving(Ref ref) : super(ref, const []);
+  _Saving(super.ref, [super.rows = const []]);
 
   final saved = <Transaction>[];
 
@@ -61,8 +61,8 @@ void main() {
   Account account(int id, String name, [String type = 'Bank']) => Account(
       id: id, name: name, type: type, balance: 10000, icon: 'account_balance', color: '#1E88E5',
       isShared: false, createdAt: DateTime(2026, 1, 1));
-  Category category(int id, String name, {int? parentId, bool isSystem = false}) => Category(
-      id: id, name: name, icon: 'category', color: '#757575', isDefault: false, type: 'expense',
+  Category category(int id, String name, {int? parentId, bool isSystem = false, String type = 'expense'}) => Category(
+      id: id, name: name, icon: 'category', color: '#757575', isDefault: false, type: type,
       parentId: parentId, isSystem: isSystem);
   final bank = account(1, 'UAT_HDFC');
   final cash = account(2, 'UAT_Cash');
@@ -72,18 +72,20 @@ void main() {
     category(2, 'Transport'),
     category(8, 'Snacks', parentId: 1),
     category(9, CategoryRules.cardPaymentName, isSystem: true),
+    category(10, 'UAT_Interest', type: 'income'),
+    category(11, 'UAT_Salary', type: 'income'),
   ];
 
   setUp(() => FlutterSecureStorage.setMockInitialValues({})); // no AI key saved
 
-  Future<_Saving> open(WidgetTester tester, List<Account> accounts) async {
+  Future<_Saving> open(WidgetTester tester, List<Account> accounts, {List<Transaction> history = const []}) async {
     tester.view.physicalSize = const Size(1200, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final container = ProviderContainer(overrides: [
       accountsProvider.overrideWith((_) => TestAccounts(accounts)),
       categoriesProvider.overrideWith((ref) => TestCategories(ref, categories)),
-      transactionsProvider.overrideWith((ref) => _Saving(ref)),
+      transactionsProvider.overrideWith((ref) => _Saving(ref, history)),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -169,6 +171,19 @@ void main() {
     await pick(tester, 'UAT_HDFC');
     final tx = saving.saved.single;
     expect((tx.type, tx.accountId, tx.transferToAccountId), ('transfer', 1, 3));
+  });
+
+  testWidgets('"got paid 50000" names nothing, so an older record titled "Income" does not pick its category',
+      (tester) async {
+    final older = Transaction(
+        id: 7, accountId: 1, categoryId: 10, title: 'Income', amount: 800, type: 'income',
+        date: DateTime(2026, 11, 30), isPrivate: false, createdAt: DateTime(2026, 11, 30));
+    final saving = await open(tester, [bank, cash], history: [older, older.copyWith(id: 8), older.copyWith(id: 9)]);
+    await type(tester, 'got paid 50000');
+    expect(find.text('Which category is this?'), findsOneWidget);
+    expect(saving.saved, isEmpty);
+    await pick(tester, 'UAT_Salary');
+    expect((saving.saved.single.type, saving.saved.single.categoryId), ('income', 11));
   });
 
   testWidgets('an amount sent to an own account with no money word is not offered spent or received', (tester) async {
