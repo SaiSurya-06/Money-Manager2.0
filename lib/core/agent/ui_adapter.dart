@@ -166,8 +166,9 @@ class UIAdapter {
             'absoluteIncrease': context.investigation.absoluteIncrease,
             'percentageIncrease': context.investigation.percentageIncrease,
             'causes': context.investigation.spendingCauses,
-            'period': data.period,
-            'comparisonPeriod': RetrievedData.periodName(plan.comparisonMonth, plan.comparisonYear),
+            'period': context.investigation.period ?? data.period,
+            'comparisonPeriod': context.investigation.comparisonPeriod ??
+                RetrievedData.periodName(plan.comparisonMonth, plan.comparisonYear),
           },
         ));
         if (coaching.chartType != 'NONE') {

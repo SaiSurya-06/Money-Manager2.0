@@ -213,13 +213,15 @@ class CoachingEngine implements FinancialEngine {
 
       case 'comparison':
         final investigation = context.investigation;
-        final other = RetrievedData.periodName(plan.comparisonMonth, plan.comparisonYear);
+        // A running month is compared over the same days of each month, and both spans are named.
+        final span = investigation.period ?? period;
+        final other = investigation.comparisonPeriod ?? RetrievedData.periodName(plan.comparisonMonth, plan.comparisonYear);
         final change = investigation.absoluteIncrease;
         final verdict = change == 0
-            ? 'Spending was the same in both months.'
+            ? 'Spending was the same in both${investigation.period == null ? ' months' : ''}.'
             : 'Spending was ${change > 0 ? 'up' : 'down'} by **${money(change.abs())}**.';
         return say(
-          'You spent **${money(expense)}** in $period and **${money(expense - change)}** in $other. $verdict',
+          'You spent **${money(expense)}** in $span and **${money(expense - change)}** in $other. $verdict',
           warnings: investigation.anomalies,
           chart: 'BAR',
         );

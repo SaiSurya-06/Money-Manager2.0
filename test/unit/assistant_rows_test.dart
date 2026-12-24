@@ -189,6 +189,39 @@ void main() {
       expect((await ask('How much did I spend this month?')).rawData.budgets, hasLength(1));
     });
 
+    test('OFF-09 a month still running is compared with the same days of the month before', () async {
+      Future<FinancialContext> onDay(DateTime day, String q) async {
+        final p = await RulePlanner(now: () => day).plan(q, ConversationMemory());
+        return AgentOrchestrator(engines: [MetricsEngine(), InvestigationEngine(now: () => day), CoachingEngine()])
+            .orchestrate(FinancialContext.initial(q, p, await DatabaseRetriever.retrieve(p)));
+      }
+      Map<String, dynamic> card(FinancialContext c) =>
+          UIAdapter.adapt(c).singleWhere((u) => u.type == UiComponentType.comparisonTableCard).data;
+
+      await add('UAT_Rent', 1800000, 'expense', '2026-12-05');
+      await add('UAT_Rent', 1800000, 'expense', '2026-11-05');
+      await add('UAT_Food', 2814900, 'expense', '2026-11-20');
+      await add('UAT_Rent', 1800000, 'expense', '2026-10-05');
+
+      // On 6 December: 1-6 November was the same 18,000.00, not the whole 46,149.00.
+      final c = await onDay(DateTime(2026, 12, 6), 'Why did expenses increase?');
+      expect(c.coaching.summary,
+          'You spent **₹18,000.00** in 1–6 December 2026 and **₹18,000.00** in 1–6 November 2026. Spending was the same in both.');
+      expect((card(c)['absoluteIncrease'], card(c)['period'], card(c)['comparisonPeriod']),
+          (0.0, '1–6 December 2026', '1–6 November 2026'));
+
+      // A finished month is still compared with the whole month before.
+      final whole = await onDay(DateTime(2026, 12, 6), 'compare November vs October');
+      expect(whole.coaching.summary,
+          'You spent **₹46,149.00** in November 2026 and **₹18,000.00** in October 2026. Spending was up by **₹28,149.00**.');
+      expect(card(whole)['comparisonPeriod'], 'October 2026');
+
+      // An entry dated later this month takes both spans to its day: 3,000.00 on the 22nd.
+      await add('UAT_Food', 300000, 'expense', '2026-12-22');
+      expect((await onDay(DateTime(2026, 12, 6), 'Why did expenses increase?')).coaching.summary,
+          'You spent **₹21,000.00** in 1–22 December 2026 and **₹46,149.00** in 1–22 November 2026. Spending was down by **₹25,149.00**.');
+    });
+
     group('59 can I afford it', () {
       test('goal money, card debt and investments are not spendable', () async {
         await goal('UAT_Trip', 3000000);
