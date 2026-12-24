@@ -63,6 +63,15 @@ class EntryParser {
     return first != null && _questionStarts.contains(first);
   }
 
+  static final _asks = RegExp(
+      r'\b(?:how\s+(?:much|many|long)|why|when\s+will|where\s+should|should\s+i|can\s+i|could\s+i|am\s+i|'
+      r'is\s+(?:it|that|this)\s+(?:too|enough|ok|okay|good|bad|fine|normal|high))\b',
+      caseSensitive: false);
+
+  /// Whether [text] asks something, also when a figure comes first ("my salary is 50000 how much can
+  /// i save"). The assistant chat answers these rather than sending them to Quick add.
+  static bool asksSomething(String text) => looksLikeQuestion(text) || _asks.hasMatch(text);
+
   /// Whether [text] reads like a record (a money verb and an amount), even if
   /// [parse] could not read every part of it.
   static bool looksLikeEntry(String text) {

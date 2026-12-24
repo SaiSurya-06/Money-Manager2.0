@@ -277,6 +277,20 @@ void main() {
       }
     });
 
+    test("a question about the user's own investments is not general advice; choosing a fund is", () {
+      for (final q in ['which mutual fund should i buy', 'best sip to start']) {
+        expect(AiAssistant.looksLikeGeneralAdvice(q), isTrue, reason: q);
+      }
+      for (final q in [
+        'how much did I invest in my SIP last month',
+        'how much did i invest in mutual funds this year',
+        'show my mutual fund payments',
+        'which sips are due this week',
+      ]) {
+        expect(AiAssistant.looksLikeGeneralAdvice(q), isFalse, reason: q);
+      }
+    });
+
     test('a date written in the message is read on the phone, and its day is not an amount', () async {
       final e = await understand(
           {'kind': 'entry', 'type': 'expense', 'amount': 250, 'title': 'Biryani', 'date': '2026-11-09'}, 'biryani 250 on 5 nov');
@@ -532,6 +546,22 @@ void main() {
       expect(EntryParser.parse('pani puri 100', accounts), isNull, reason: 'no money word');
       expect(EntryParser.looksLikeEntry('spent 100 on 5 nov'), isTrue);
       expect(EntryParser.looksLikeEntry('show my food spending'), isFalse);
+    });
+
+    test('a question that states a figure first is a question; a record with "vs" in its title is a record', () {
+      for (final q in [
+        'my salary is 50000 how much can i save',
+        'i spent 5000 on swiggy this month is that too much',
+        'paid 20000 rent today how much is left',
+        'got a bonus of 30000 where should i keep it',
+        'spent 3000 on food last month vs 2000 this month why',
+      ]) {
+        expect(EntryParser.asksSomething(q), isTrue, reason: q);
+      }
+      for (final record in ['spent 100 on pani puri', 'spent 1500 on india vs pakistan tickets', 'paid 800 for rcb vs csk match']) {
+        expect(EntryParser.asksSomething(record), isFalse, reason: record);
+        expect(EntryParser.parse(record, accounts, today: today), isNotNull, reason: record);
+      }
     });
 
     DateTime? dateOf(String text, [DateTime? on]) => EntryParser.parse(text, accounts, today: on ?? today)?.date;
