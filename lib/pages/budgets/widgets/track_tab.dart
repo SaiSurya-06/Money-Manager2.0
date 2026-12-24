@@ -199,7 +199,8 @@ class _TrackTabState extends ConsumerState<TrackTab> {
                       const SizedBox(height: 4),
                       Text(
                         CurrencyFormatter.format(
-                          summary.today!.remainingMinor / 100,
+                          // Capped as on the Money Map, by spending recorded for later this month.
+                          summary.safeTodayMinor! / 100,
                           currency,
                           locale: currency == 'INR' ? 'en_IN' : null,
                         ),
