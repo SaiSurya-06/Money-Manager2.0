@@ -710,6 +710,30 @@ void main() {
             reason: '$first >> $next');
       }
     });
+
+    test('OFF-06 a question counts as unmatched only when the planner could not place it', () async {
+      for (final q in [
+        'How much did I spend this month?', 'UPI payments above 500', 'How to save more?', 'How did November go?',
+        'How much did I spend in 2025?', 'Total spending this year', 'Where did my money go?', 'What if I cut food spending by 20%?',
+      ]) {
+        expect(RulePlanner.unmatched(q, await plan(q)), isFalse, reason: q);
+      }
+      // Nothing was read, or the plan holds another year, day or date than the question names.
+      for (final q in [
+        'tell me something', 'How much did I spend in November in 2025?', 'How much did I spend in March last year?',
+        'How much have I spent since 2025?', 'How much did I spend on 5 December?', 'How much will I spend next month?',
+      ]) {
+        expect(RulePlanner.unmatched(q, await plan(q)), isTrue, reason: q);
+      }
+      // A day or week question counts as matched once its plan holds the day.
+      ExecutionPlan spent(String? timeFilter) => ExecutionPlan.fromJson({
+            'intent': 'search', 'responseType': 'financial_review', 'targetType': 'expense',
+            'targetMonth': 12, 'targetYear': 2026, 'timeFilter': timeFilter,
+          });
+      expect(RulePlanner.unmatched('How much did I spend today?', spent(null)), isTrue);
+      expect(RulePlanner.unmatched('How much did I spend today?', spent('today')), isFalse);
+      expect(RulePlanner.unmatched('How much did I spend this week?', spent('weekend')), isTrue);
+    });
   });
 
   group('105 digit grouping and saved cards', () {

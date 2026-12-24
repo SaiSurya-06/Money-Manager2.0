@@ -112,6 +112,41 @@ class RulePlanner implements Planner {
   /// Whether the question names a month ("November"), as opposed to "last month".
   static bool namesMonth(String query) => _monthMatches(query.toLowerCase()).isNotEmpty;
 
+  /// A day, a week, a date or a range of time. A plan holds these only as a time filter, so
+  /// without one the answer is for the whole month.
+  static final _spanWord = RegExp('\\b(?:today|tonight|yesterday|last night|(?:this|last|past|previous|next) week|'
+      'next (?:month|year)|(?:last|past|previous|next) (?:few|\\d+) (?:days|weeks|months)|(?:a|per|each|every) (?:day|week)|'
+      'daily|weekly|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|since|between|until|till|\\d{1,2}(?:st|nd|rd|th)|'
+      '\\d{1,2}\\s+(?:of\\s+)?(?:${_months.keys.join('|')})|(?:${_months.keys.join('|')})\\s+\\d{1,2})\\b');
+
+  /// Questions the overview itself answers.
+  static final _overviewWord = RegExp(r'\b(?:review|summary|overview|health|report|status|how am i doing|doing|breakdown|'
+      r'where (?:did|does) (?:all )?(?:my|the) money go|save more|save money|spend less|cut (?:back|down))\b');
+
+  /// Whether [plan] answers [question] with the overview only because the planner could not read
+  /// it: a review with no filter, no period and no overview word, or one for another day, week
+  /// or year than the question names.
+  static bool unmatched(String question, ExecutionPlan plan) {
+    final clean = question.toLowerCase();
+    // A what-if question is answered by the simulation, not the overview.
+    if (plan.responseType != 'financial_review' || _has(clean, 'what if|simulate|suppose')) return false;
+    final missedSpan = _spanWord.hasMatch(clean) && (plan.timeFilter == null || plan.timeFilter == 'weekend');
+    final missedYear = _yearWord
+            .allMatches(clean)
+            .any((m) => m[2] == null ? plan.targetMonth != null : int.parse(m[2]!) != plan.targetYear) ||
+        AssistantAmounts._amount
+            .allMatches(clean)
+            .any((m) => AssistantAmounts._isYear(clean, m) && int.parse(m[2]!) != plan.targetYear);
+    final filtered = plan.merchant != null ||
+        plan.category != null ||
+        plan.minAmount != null ||
+        plan.maxAmount != null ||
+        plan.paymentMethod != null ||
+        plan.timeFilter != null ||
+        plan.targetType != null;
+    return missedSpan || missedYear || (!filtered && !namesPeriod(question) && !_overviewWord.hasMatch(clean));
+  }
+
   static bool _has(String clean, String words) =>
       RegExp('\\b(?:$words)\\b').hasMatch(clean);
 
