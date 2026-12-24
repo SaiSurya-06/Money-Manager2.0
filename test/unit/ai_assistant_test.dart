@@ -607,10 +607,11 @@ void main() {
         Category(id: id, name: name, icon: 'category', color: '757575', isDefault: false, type: type);
     final cats = [cat(1, 'Food'), cat(2, 'Transport'), cat(3, 'Snacks'), cat(4, 'Shopping')];
     var n = 0;
-    Transaction tx(String title, int categoryId, {String type = 'expense', int? to}) => Transaction(
+    Transaction tx(String title, int categoryId, {String type = 'expense', int? to, int? sub}) => Transaction(
           id: ++n,
           accountId: 1,
           categoryId: categoryId,
+          subcategoryId: sub,
           title: title,
           amount: 50,
           type: type,
@@ -674,6 +675,20 @@ void main() {
       final mixed = AiCategorizationHelper.guess('Movie with office friends', 'expense', history, withFun);
       expect((mixed.isSure, mixed.candidates.first), (false, 7));
       expect(AiCategorizationHelper.guess('Lunch at canteen', 'expense', history, withFun).categoryId, 1);
+    });
+
+    test('a record saved under a subcategory teaches the subcategory, not its parent', () {
+      const chaat = Category(id: 8, name: 'Chaat', icon: 'category', color: '757575', isDefault: false, type: 'expense', parentId: 1);
+      final g = AiCategorizationHelper.guess('Pani puri', 'expense', [tx('Pani puri', 1, sub: 8)], [...cats, chaat]);
+      expect((g.isSure, g.categoryId), (true, 8));
+    });
+
+    test('after a change of category the newest records lead: asked first, then sure after three', () {
+      final history = [for (var i = 0; i < 4; i++) tx('Pani puri', 3), tx('Pani puri', 1)];
+      final once = AiCategorizationHelper.guess('Pani puri', 'expense', history, cats);
+      expect((once.isSure, once.candidates.first), (false, 1));
+      final thrice = AiCategorizationHelper.guess('Pani puri', 'expense', [...history, tx('Pani puri', 1), tx('Pani puri', 1)], cats);
+      expect((thrice.isSure, thrice.categoryId), (true, 1));
     });
   });
 }

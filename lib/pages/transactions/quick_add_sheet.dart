@@ -203,6 +203,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
         ref.read(categoriesProvider).selectableCategories.where((c) => ids.contains(c.id)).toList());
   }
 
+  int? _parentOf(int categoryId) =>
+      ref.read(categoriesProvider).categories.where((c) => c.id == categoryId).firstOrNull?.parentId;
+
   Transaction? _find(int id) {
     for (final t in ref.read(transactionsProvider).transactions) {
       if (t.id == id) return t;
@@ -281,12 +284,15 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           await _askCategory(entry.title, entry.amount, type, cancelLabel: "Don't save");
     }
     if (categoryId == null || accountId == null) return _show(note: 'Not saved. Nothing was added.');
+    // A subcategory is saved under its parent, as the Add Transaction form saves it.
+    final parentId = type == 'transfer' ? null : _parentOf(categoryId);
 
     // Same times the Add Transaction form saves: now for today, the start of any other day.
     final today = DateUtils.dateOnly(DateTime.now());
     final id = await ref.read(transactionsProvider.notifier).addTransactionAndReturnId(
           accountId: accountId,
-          categoryId: categoryId,
+          categoryId: parentId ?? categoryId,
+          subcategoryId: parentId == null ? null : categoryId,
           title: entry.title,
           amount: entry.amount,
           type: type,
@@ -306,7 +312,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   String _describe(Transaction tx) {
     final accounts = ref.read(accountsProvider).accounts;
     String account(int? id) => accounts.where((a) => a.id == id).firstOrNull?.name ?? 'account';
-    final category = ref.read(categoriesProvider).categories.where((c) => c.id == tx.categoryId).firstOrNull?.name;
+    String? categoryName(int? id) => ref.read(categoriesProvider).categories.where((c) => c.id == id).firstOrNull?.name;
+    final category = categoryName(tx.subcategoryId) ?? categoryName(tx.categoryId);
     final today = DateUtils.dateOnly(DateTime.now());
     final diff = today.difference(DateUtils.dateOnly(tx.date)).inDays;
     // The year shows whenever it is not this year, so "30 dec" typed in January reads as last year.
@@ -333,10 +340,12 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
 
   Future<void> _changeCategory(Transaction tx) async {
     final picked = await _askCategory(tx.title, tx.amount, tx.type, cancelLabel: 'Keep it');
-    if (picked == null || picked == tx.categoryId || tx.id == null) return;
-    if (await ref.read(transactionsProvider.notifier).updateTransaction(tx.copyWith(categoryId: picked), tx)) {
+    if (picked == null || picked == (tx.subcategoryId ?? tx.categoryId) || tx.id == null) return;
+    final parentId = _parentOf(picked);
+    final moved = tx.copyWith(categoryId: parentId ?? picked, subcategoryId: parentId == null ? null : picked);
+    if (await ref.read(transactionsProvider.notifier).updateTransaction(moved, tx)) {
       final name = _categoryOptions(tx.type).where((o) => o.id == picked).firstOrNull?.label ?? 'the new category';
-      _show(saved: _find(tx.id!) ?? tx, note: 'Moved to $name. I will use $name for ${tx.title} next time.');
+      _show(saved: _find(tx.id!) ?? moved, note: "Moved to $name. Next time I'll offer $name first.");
     }
   }
 

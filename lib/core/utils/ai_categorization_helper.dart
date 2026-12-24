@@ -94,9 +94,11 @@ class AiCategorizationHelper {
     final eligible = [for (final c in categories) if (c.id != null) c];
     if (eligible.isEmpty) return const CategoryGuess(null, []);
     final ids = {for (final c in eligible) c.id!};
+    // A record filed under a subcategory teaches that subcategory, when it is offered.
+    int categoryOf(Transaction t) => ids.contains(t.subcategoryId) ? t.subcategoryId! : t.categoryId;
     // Category rows only: split parts stand in for their parent, transfers and goal moves are left out.
     final rows = LedgerRules.categoryTransactions(history)
-        .where((t) => t.type == type && ids.contains(t.categoryId))
+        .where((t) => t.type == type && ids.contains(categoryOf(t)))
         .toList();
     final clean = title.trim().toLowerCase();
 
@@ -106,10 +108,11 @@ class AiCategorizationHelper {
     final totals = <int, int>{};
     final vocabulary = <String>{};
     for (final t in rows) {
-      counts[t.categoryId] = (counts[t.categoryId] ?? 0) + 1;
+      final id = categoryOf(t);
+      counts[id] = (counts[id] ?? 0) + 1;
       for (final token in _tokenize(t.title)) {
-        (words[t.categoryId] ??= {})[token] = (words[t.categoryId]![token] ?? 0) + 1;
-        totals[t.categoryId] = (totals[t.categoryId] ?? 0) + 1;
+        (words[id] ??= {})[token] = (words[id]![token] ?? 0) + 1;
+        totals[id] = (totals[id] ?? 0) + 1;
         vocabulary.add(token);
       }
     }
@@ -130,15 +133,14 @@ class AiCategorizationHelper {
     List<int> candidatesWith(int? first) =>
         [if (first != null) first, ...ranked.where((id) => id != first)].take(4).toList();
 
-    // 1. The same title was filed before, nearly always under one category.
-    final same = rows.where((t) => t.title.trim().toLowerCase() == clean).toList();
+    // 1. The same title was filed before: sure when the newest three agree, so a change of category
+    // is followed; otherwise asked, the newest one first.
+    final same = rows.where((t) => t.title.trim().toLowerCase() == clean).toList()
+      ..sort((a, b) => (b.id ?? 0).compareTo(a.id ?? 0));
     if (same.isNotEmpty) {
-      final byCat = <int, int>{};
-      for (final t in same) {
-        byCat[t.categoryId] = (byCat[t.categoryId] ?? 0) + 1;
-      }
-      final best = byCat.entries.reduce((a, b) => a.value >= b.value ? a : b);
-      if (best.value / same.length >= 0.8) return CategoryGuess(best.key, candidatesWith(best.key));
+      final newest = same.take(3).map(categoryOf).toSet();
+      if (newest.length == 1) return CategoryGuess(newest.single, candidatesWith(newest.single));
+      return CategoryGuess(null, candidatesWith(categoryOf(same.first)));
     }
     // 2. The title names a category ("Rent", "Food court").
     for (final c in eligible) {
