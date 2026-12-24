@@ -244,6 +244,23 @@ void main() {
     expect(rows.single['text'] as String, startsWith('Hi! I am your'));
   });
 
+  testWidgets('OFF-06 an answer to a question the reader placed is not called unmatched', (tester) async {
+    await open(tester, welcome);
+    Future<String> confidenceOf(String question) async {
+      await ask(tester, question);
+      await settle(tester, () => sendEnabled(tester));
+      final saved = jsonDecode((await savedRows(tester)).last['text'] as String) as Map<String, dynamic>;
+      final scope = (saved['widgets'] as List).cast<Map<String, dynamic>>().firstWhere((w) => w['type'] == 'scopeCard');
+      return (scope['data'] as Map)['confidenceLine'] as String;
+    }
+
+    const unmatched = 'I could not match this question exactly';
+    for (final q in ['How to save more?', 'How much did I spend this month?', 'UPI payments above 500']) {
+      expect(await confidenceOf(q), isNot(contains(unmatched)), reason: q);
+    }
+    expect(await confidenceOf('Tell me something'), contains(unmatched), reason: 'the planner could not place it');
+  });
+
   testWidgets('the screen is an offline assistant with no cloud switch or consent prompt', (tester) async {
     await open(tester, welcome);
     expect(find.text('Offline assistant'), findsOneWidget);

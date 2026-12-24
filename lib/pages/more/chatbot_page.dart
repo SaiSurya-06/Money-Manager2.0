@@ -484,7 +484,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
       // 4. Transform to declarative UI Presentation Components (Task 5.2)
       final uiComponents = UIAdapter.adapt(finalContext);
-      final confidenceLine = await _offlineConfidence(text, mergedPlan.responseType);
+      final confidenceLine = await _offlineConfidence(text, mergedPlan);
       for (final c in uiComponents) {
         if (c.type == UiComponentType.scopeCard) c.data['confidenceLine'] = confidenceLine;
       }
@@ -674,17 +674,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return out;
   }
 
-  static final _overviewWords = RegExp(r'\b(?:review|summary|overview|health|report|status|how am i doing|doing)\b',
-      caseSensitive: false);
-
   /// How far an answer worked out on the phone can be trusted.
-  Future<String> _offlineConfidence(String question, String responseType) async {
+  Future<String> _offlineConfidence(String question, ExecutionPlan plan) async {
     final db = await AppDatabase.instance.database;
     final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
     final firstRecord = first == null || first.length < 10 ? null : DateTime.tryParse(first.substring(0, 10));
     return AnswerConfidence.rate(
       fullMonths: FinanceFacts.fullMonths(firstRecord, DateTime.now()),
-      unmatchedQuestion: responseType == 'financial_review' && !_overviewWords.hasMatch(question),
+      unmatchedQuestion: RulePlanner.unmatched(question, plan),
     ).line;
   }
 
