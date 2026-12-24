@@ -361,6 +361,18 @@ void main() {
       await reconcile(feb1, feb28, income: 100000, expense: 110000, personMinor: 0);
     });
 
+    test('Compare sets a running month against the same days of the month before', () async {
+      await seed2027();
+      int total(List<Map<String, dynamic>> rows) => rows.fold<int>(0, (s, r) => s + (r['total_minor'] as num).toInt());
+      // On 27 February: 1-27 February (the 28th not yet) against 1-27 January (the 31st left out).
+      final feb = await AdvancedAnalyticsQueries.periodComparison(db, '2027-02', '2027-01', today: DateTime(2027, 2, 27));
+      expect(total(feb['period1']!), 20000);
+      expect(feb['period2'], isEmpty);
+      // On 31 March, February is whole: it has no day after the 28th.
+      final mar = await AdvancedAnalyticsQueries.periodComparison(db, '2027-03', '2027-02', today: DateTime(2027, 3, 31));
+      expect((total(mar['period1']!), total(mar['period2']!)), (40000, 110000));
+    });
+
     test('the neighbouring months and an inclusive end day', () async {
       await seed2027();
       final all = await allRows();
@@ -375,7 +387,9 @@ void main() {
           .fold<int>(0, (s, r) => s + (r['total_minor'] as num).toInt());
       expect([monthTotal('2027-01'), monthTotal('2027-02'), monthTotal('2027-03')],
           [10000, 110000, 40000]);
-      final pair = await AdvancedAnalyticsQueries.periodComparison(db, '2027-01', '2027-02');
+      // Neither month is running on 15 March, so both are whole.
+      final pair =
+          await AdvancedAnalyticsQueries.periodComparison(db, '2027-01', '2027-02', today: DateTime(2027, 3, 15));
       expect(pair['period1']!.single['total_minor'], 10000);
       expect(pair['period2']!.fold<int>(0, (s, r) => s + (r['total_minor'] as num).toInt()), 110000);
     });

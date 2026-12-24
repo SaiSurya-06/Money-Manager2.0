@@ -8,9 +8,23 @@ import '../utils/date_helpers.dart';
 class AdvancedAnalyticsQueries {
   AdvancedAnalyticsQueries._();
 
-  /// Spending per category for [month] ('yyyy-MM'), largest first. Person
-  /// categories are left out, as in the dashboard's category list.
-  static Future<List<Map<String, dynamic>>> categorySpending(DatabaseExecutor db, String month) {
+  /// 'yyyy-MM-dd' of the day after [day] of [year]-[month], or the 1st of the next month when that
+  /// month is shorter: the end of a range that stops at [day].
+  static String _dayAfter(int year, int month, int day) {
+    final next = DateTime(year, month, day + 1);
+    final end = next.month == month ? next : DateTime(year, month + 1);
+    return '${end.year.toString().padLeft(4, '0')}-${end.month.toString().padLeft(2, '0')}-'
+        '${end.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Spending per category for [month] ('yyyy-MM'), largest first, up to [throughDay] of it when
+  /// given. Person categories are left out, as in the dashboard's category list.
+  static Future<List<Map<String, dynamic>>> categorySpending(DatabaseExecutor db, String month, {int? throughDay}) {
+    final range = DateHelpers.monthRange(month);
+    if (throughDay != null) {
+      final start = DateHelpers.parseMonthString(month);
+      range[1] = _dayAfter(start.year, start.month, throughDay);
+    }
     return db.rawQuery('''
       SELECT c.name AS name, c.color AS color, SUM(r.amount_minor) AS total_minor
       FROM ${LedgerRules.categoryRows} r
@@ -18,15 +32,19 @@ class AdvancedAnalyticsQueries {
       WHERE ${LedgerRules.spending('r')} AND r.date >= ? AND r.date < ? AND c.type != 'person'
       GROUP BY r.category_id
       ORDER BY total_minor DESC
-    ''', DateHelpers.monthRange(month));
+    ''', range);
   }
 
-  /// Compare tab: two months side by side.
+  /// Compare tab: two months side by side. While [month1] is still running on [today], both count
+  /// only up to today's day of the month, so 1-5 December is not set against all of November and a
+  /// bill entered ahead is not counted yet (AN-03), as on the year on year tab.
   static Future<Map<String, List<Map<String, dynamic>>>> periodComparison(
-      DatabaseExecutor db, String month1, String month2) async {
+      DatabaseExecutor db, String month1, String month2, {DateTime? today}) async {
+    final now = today ?? DateTime.now();
+    final day = month1 == DateHelpers.toMonthString(now) ? now.day : null;
     return {
-      'period1': await categorySpending(db, month1),
-      'period2': await categorySpending(db, month2),
+      'period1': await categorySpending(db, month1, throughDay: day),
+      'period2': await categorySpending(db, month2, throughDay: day),
     };
   }
 
@@ -43,13 +61,7 @@ class AdvancedAnalyticsQueries {
     for (var offset = 2; offset >= 0; offset--) {
       final y = year - offset;
       final range = DateHelpers.monthRange('$y-${month.toString().padLeft(2, '0')}');
-      if (running) {
-        // The day after today's day in that year, or the 1st of the next month when it is shorter.
-        final next = DateTime(y, month, now.day + 1);
-        final end = next.month == month ? next : DateTime(y, month + 1);
-        range[1] = '${end.year.toString().padLeft(4, '0')}-${end.month.toString().padLeft(2, '0')}-'
-            '${end.day.toString().padLeft(2, '0')}';
-      }
+      if (running) range[1] = _dayAfter(y, month, now.day);
       final rows = await db.rawQuery('''
         SELECT
           COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income_minor,

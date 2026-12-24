@@ -21,4 +21,10 @@ void main() {
     expect(merged['UAT_Rent'], {'current': 25000.0, 'previous': 0.0});
     expect(merged['UAT_Travel'], {'current': 0.0, 'previous': 6000.0});
   });
+
+  test('a year on year card names the days it counts while the month is running', () {
+    final now = DateTime(2026, 12, 25);
+    expect(yoyCardTitle(12, '2025', now), '1-25 Dec 2025');
+    expect(yoyCardTitle(11, '2025', now), 'Nov 2025');
+  });
 }

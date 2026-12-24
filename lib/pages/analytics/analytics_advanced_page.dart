@@ -30,6 +30,14 @@ Map<String, Map<String, double>> mergeCompareRows(
   return merged;
 }
 
+/// A year on year card's title: '1-25 Dec 2025' while [month] is still running on [now], as every year
+/// then counts only those days (AN-03), so it is not read as that whole month; otherwise 'Dec 2025'.
+@visibleForTesting
+String yoyCardTitle(int month, String year, DateTime now) {
+  final name = DateFormat('MMM').format(DateTime(2000, month));
+  return month == now.month ? '1-${now.day} $name $year' : '$name $year';
+}
+
 class AnalyticsAdvancedPage extends ConsumerStatefulWidget {
   const AnalyticsAdvancedPage({super.key});
 
@@ -363,9 +371,10 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
           children: [
             Row(
               children: [
-                _legendDot(const Color(0xFF1E88E5), 'Current Month', isDark),
+                // Both stop at today's day of the month (AN-03).
+                _legendDot(const Color(0xFF1E88E5), 'This month so far', isDark),
                 const SizedBox(width: 16),
-                _legendDot(Colors.grey, 'Previous Month', isDark),
+                _legendDot(Colors.grey, 'Same days last month', isDark),
               ],
             ),
             const SizedBox(height: 16),
@@ -588,7 +597,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${DateFormat('MMM').format(DateTime(2000, data['month'] as int))} ${data['year']}',
+                              yoyCardTitle(data['month'] as int, data['year'] as String, DateTime.now()),
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                             const SizedBox(height: 10),
@@ -839,13 +848,13 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
             const SizedBox(height: 8),
             _buildGuideItem(
               title: "⚖️ Compare Tab",
-              description: "Shows a side-by-side comparison of current vs. previous month expenses for each category. It highlights the exact increase/decrease.",
+              description: "Shows this month's expenses so far side by side with the same days of the previous month for each category. It highlights the exact increase/decrease.",
               isDark: isDark,
             ),
             const SizedBox(height: 8),
             _buildGuideItem(
               title: "📅 YoY (Year-over-Year) Tab",
-              description: "Compares income and expenses for this specific month across the current year and past years. Helps you see seasonal patterns (like higher utility bills in summer).",
+              description: "Compares income and expenses for this specific month across the current year and past years; while the month is still running, every year counts only the same days. Helps you see seasonal patterns (like higher utility bills in summer).",
               isDark: isDark,
             ),
             const SizedBox(height: 8),
