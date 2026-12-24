@@ -1058,6 +1058,7 @@ void main() {
         ('What did I earn vs spend in November?', 11),
         ('income vs expenses this month', 12),
         ('spending versus income last month', 11),
+        ('income vs expenses last month', 11),
       ]) {
         final p = await plan(q);
         expect((p.intent, p.responseType, p.targetType, p.targetMonth, p.comparisonMonth),
@@ -1066,6 +1067,8 @@ void main() {
       for (final (q, month, before) in [
         ('Compare income and expenses this month vs last month', 12, 11),
         ('spending vs income in November vs October', 11, 10),
+        ('income vs expenses this month vs last month', 12, 11),
+        ('Compare income vs expenses with last month', 12, 11),
         ('compare November vs October', 11, 10),
       ]) {
         final p = await plan(q);

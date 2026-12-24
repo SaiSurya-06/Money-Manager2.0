@@ -239,8 +239,11 @@ class RulePlanner implements Planner {
     }
 
     final named = _monthMatches(clean);
-    // "earn vs spend" sets income against spending, which the income answer shows, not two months.
-    final incomeVsSpending = named.length < 2 && _incomeVsSpending.hasMatch(clean);
+    // "earn vs spend" sets income against spending, which the income answer shows, unless two months
+    // are named or paired ("... this month vs last month").
+    final incomeVsSpending = named.length < 2 &&
+        !(_has(clean, 'last month') && _lastMonthPaired.hasMatch(clean)) &&
+        _incomeVsSpending.hasMatch(clean);
     final isComparison = !incomeVsSpending &&
         (_has(clean, 'compare|compared|comparison|vs|versus') ||
             (_has(clean, 'why') && _has(clean, 'increase|increased|decrease|decreased')));
