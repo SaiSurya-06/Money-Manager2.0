@@ -303,7 +303,7 @@ class RulePlanner implements Planner {
     } else if (_has(clean, 'big|biggest|large|largest|max|highest|most expensive')) {
       responseType = 'largest_transaction';
     } else if (_has(clean, 'balance|balances|available cash|money left|wallet|bank|checkings?|savings account|how much do i have|how much money|'
-        'net worth|networth|owe|loans?|debts?|emis?')) {
+        'net worth|networth')) {
       intent = 'balance';
       responseType = 'account_balance';
     } else if (_has(clean, 'recent|latest|last payments|history|transaction log|past transactions|last transaction')) {
@@ -311,6 +311,10 @@ class RulePlanner implements Planner {
     } else if (_has(clean, 'bill|bills|due|upcoming')) {
       responseType = 'bills_due';
       merchant = category = targetType = null;
+    } else if (_has(clean, 'owe|loans?|debts?|emis?') && targetType == null && merchant == null) {
+      // What is still owed. Spending on a loan ("spent on EMI") is answered as spending.
+      intent = 'balance';
+      responseType = 'account_balance';
     } else if (_has(clean, 'salary|income|earn|earning|earnings|earned|received|got')) {
       responseType = 'income_summary';
       merchant = category = targetType = null;

@@ -638,8 +638,23 @@ void main() {
     });
 
     test('OFF-08 net worth, loan and "earn" wording reach their answers', () async {
-      for (final q in ['What is my net worth?', 'How much do I owe on my loans?', 'my emi', 'how much is my home loan emi']) {
+      for (final q in [
+        'What is my net worth?', 'How much do I owe on my loans?', 'my emi', 'how much is my home loan emi',
+        'how much do i owe on my credit card',
+      ]) {
         expect((await plan(q)).responseType, 'account_balance', reason: q);
+      }
+      // Spending on a loan, its due day and the latest loan payments keep their own answers.
+      for (final (q, type) in [
+        ('How much did I spend on EMI last month?', 'merchant_search'),
+        ('How much did I spend on EMI in November?', 'merchant_search'),
+        ('How much did I spend on loan repayments last month?', 'merchant_search'),
+        ('What did I spend on loans in 2025?', 'merchant_search'),
+        ('When is my next EMI due?', 'bills_due'),
+        ('upcoming EMI payments', 'bills_due'),
+        ('show my recent loan payments', 'recent_transactions'),
+      ]) {
+        expect((await plan(q)).responseType, type, reason: q);
       }
       final earned = await plan('How much did I earn in November?');
       expect((earned.responseType, earned.targetMonth, earned.targetYear), ('income_summary', 11, 2026));
