@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 
+import '../../models/transaction.dart';
+import '../analytics/recurrence_engine.dart';
 import '../finance/ledger_rules.dart';
 import '../finance/net_worth.dart';
 import 'finance_facts.dart';
@@ -167,29 +169,42 @@ class FinanceFactsLoader {
       WHERE b.month = ?
     ''', [FinanceFacts.monthKey(now)]);
 
+    // A rule on an archived account is not recorded (postDueRecurrences), so it is left out.
     final rules = await db.rawQuery('''
-      SELECT title, ${LedgerRules.amountMinorSql('t')} AS amount_minor, type, recurrence, note,
-        transfer_to_account_id, is_private
-      FROM transaction_log t
-      WHERE parent_id IS NULL AND type IN ('expense', 'income')
-        AND recurrence != 'none' AND recurrence_template_id IS NULL
-        AND (recurrence_end_date IS NULL OR date(recurrence_end_date) >= date(?))
-      ORDER BY title
-    ''', [now.toIso8601String().substring(0, 10)]);
+      SELECT t.*, ${LedgerRules.amountMinorSql('t')} AS minor, a.recurrence_resume_after AS account_resume_after
+      FROM transaction_log t JOIN account a ON a.id = t.account_id
+      WHERE t.parent_id IS NULL AND t.type IN ('expense', 'income')
+        AND t.recurrence != 'none' AND t.recurrence_template_id IS NULL
+        AND (t.recurrence_end_date IS NULL OR date(t.recurrence_end_date) >= date(?))
+        AND a.is_archived = 0
+      ORDER BY t.title
+    ''', [_day(now)]);
+    final day = DateTime(now.year, now.month, now.day);
+    final monthEnd = DateTime(now.year, now.month + 1, 0);
     var billsPerMonth = 0;
+    var billsLeftThisMonth = 0;
     final recurring = <Map<String, Object?>>[];
     for (final r in rules) {
       if (LedgerRules.isInternal(r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?)) {
         continue;
       }
-      final monthly = FinanceFacts.monthlyMinor(r['amount_minor'] as int, r['recurrence'] as String);
-      if (r['type'] == 'expense') billsPerMonth += monthly;
+      final minor = r['minor'] as int;
+      final monthly = FinanceFacts.monthlyMinor(minor, r['recurrence'] as String);
+      final due = _dueAfter(r, day, DateTime(day.year + 1, day.month, day.day + 3));
+      final next = due.firstOrNull;
+      if (r['type'] == 'expense') {
+        billsPerMonth += monthly;
+        if (next != null && !next.isAfter(monthEnd)) {
+          billsLeftThisMonth += minor * due.takeWhile((d) => !d.isAfter(monthEnd)).length;
+        }
+      }
       recurring.add({
         'title': r['is_private'] == 1 ? 'Private record' : r['title'],
         'type': r['type'],
-        'amount': rupees(r['amount_minor'] as int),
+        'amount': rupees(minor),
         'repeats': r['recurrence'],
         'per_month': rupees(monthly),
+        if (r['is_private'] != 1 && next != null) 'next_due': _day(next),
       });
     }
 
@@ -227,7 +242,8 @@ class FinanceFactsLoader {
         // The offline assistant's rule: active accounts other than cards (debt) and investments.
         ..['spendable_balance'] = rupees(worth.accounts
             .where((a) => a.type != 'Credit Card' && a.type != 'Investment')
-            .fold<int>(0, (s, a) => s + a.balanceMinorUnits)),
+            .fold<int>(0, (s, a) => s + a.balanceMinorUnits))
+        ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth),
       'net_worth': rupees(worth.minor),
       'accounts': [
         for (final a in worth.accounts) {'name': a.name, 'type': a.type, 'balance': a.balance}
@@ -266,6 +282,20 @@ class FinanceFactsLoader {
             }
       ],
     };
+  }
+
+  /// The days after [day] that postDueRecurrences records [rule] on, through [through], as
+  /// DatabaseRetriever.nextDue reads them: the rule's own date when it is still ahead, then
+  /// its repeats, leaving out days on or before the rule's or its account's resume day.
+  static Iterable<DateTime> _dueAfter(Map<String, Object?> rule, DateTime day, DateTime through) sync* {
+    final template = Transaction.fromMap(rule);
+    final start = DateTime(template.date.year, template.date.month, template.date.day);
+    if (start.isAfter(day)) yield start;
+    final resumes = [rule['recurrence_resume_after'], rule['account_resume_after']].whereType<String>();
+    for (final d in RecurrenceEngine.datesThrough(template, through)) {
+      final iso = _day(d);
+      if (d.isAfter(day) && resumes.every((r) => iso.compareTo(r) > 0)) yield d;
+    }
   }
 
   /// Totals over every record for what the question names: spending at a

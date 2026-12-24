@@ -163,6 +163,25 @@ void main() {
         expect(s['spendable_balance'], 350000.0);
       });
 
+      test('each recurring rule carries its next due day; a rule on an archived account is left out', () async {
+        final bills = await addCategory('UAT_Bills', 'expense');
+        final bank = await addAccount('UAT_Bank', 10000000);
+        final old = await addAccount('UAT_Old wallet', 100000, archived: 1);
+        final paused = await addAccount('UAT_Paused', 100000, resume: '2026-12-28');
+        await add(bank, 'UAT_House rent', bills, 2000000, 'expense', '2025-01-03', recurrence: 'monthly');
+        await add(bank, 'UAT_Gym', bills, 50000, 'expense', '2026-12-01', recurrence: 'weekly');
+        await add(old, 'UAT_Yoga', bills, 200000, 'expense', '2026-01-02', recurrence: 'monthly');
+        await add(paused, 'UAT_Milk', bills, 6000, 'expense', '2026-12-01', recurrence: 'daily');
+
+        final facts = await FinanceFactsLoader.load(db, today: today);
+        final rules = {for (final r in (facts['recurring'] as List).cast<Map>()) r['title']: r['next_due']};
+        // 3 January 2027 is a Sunday; the gym repeats on Tuesdays; milk resumes after the 28th.
+        expect(rules, {'UAT_Gym': '2026-12-29', 'UAT_House rent': '2027-01-04', 'UAT_Milk': '2026-12-29'});
+        final s = facts['summary'] as Map;
+        expect(s['recurring_bills_per_month'], 23991.66, reason: 'rent 20,000 + gym 2,166.66 + milk 1,825, not the archived yoga');
+        expect(s['bills_still_due_this_month'], 500.0 + 3 * 60.0, reason: 'gym on the 29th, milk on the 29th to 31st');
+      });
+
       test('debts carry months and interest left, a linked debt names its account, goals their pace', () async {
         final food = await addCategory('UAT_Food', 'expense');
         final salary = await addCategory('UAT_Salary', 'income');
