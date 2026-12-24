@@ -1086,14 +1086,16 @@ Future<Map<int, String>> blueprintStoredGroups(DatabaseExecutor db) async {
   return groups;
 }
 
-/// Limits stored for [month] on [categoryIds], keyed by category.
+/// Limits stored for [month] on [categoryIds], keyed by category, leaving out
+/// rows already set aside as Savings or Investments.
 Future<Map<int, int>> blueprintStoredLimits(
     DatabaseExecutor db, String month, Iterable<int> categoryIds) async {
   final ids = categoryIds.toList();
   if (ids.isEmpty) return {};
   final rows = await db.query('budget',
       columns: ['category_id', 'limit_amount_minor'],
-      where: 'month = ? AND category_id IN (${List.filled(ids.length, '?').join(', ')})',
+      where: "month = ? AND (group_name IS NULL OR group_name NOT IN ('Savings', 'Investments')) "
+          "AND category_id IN (${List.filled(ids.length, '?').join(', ')})",
       whereArgs: [month, ...ids]);
   return {for (final row in rows) row['category_id'] as int: row['limit_amount_minor'] as int};
 }

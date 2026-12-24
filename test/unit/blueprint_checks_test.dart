@@ -53,15 +53,20 @@ void main() {
         limit_amount_minor INTEGER NOT NULL DEFAULT 0,
         recurrence TEXT NOT NULL DEFAULT 'monthly',
         group_name TEXT)''');
-    Future<void> budget(int category, String month, int minor) => db.insert('budget', {
+    Future<void> budget(int category, String month, int minor, [String? group = 'Wants']) =>
+        db.insert('budget', {
           'category_id': category, 'month': month, 'limit_amount': minor / 100,
-          'limit_amount_minor': minor, 'group_name': 'Wants',
+          'limit_amount_minor': minor, 'group_name': group,
         });
-    const sip = 1, food = 2, gold = 3;
+    const sip = 1, food = 2, gold = 3, mutualFund = 4, ppf = 5;
     await budget(sip, '2026-11', 500000);
     await budget(food, '2026-11', 800000);
     await budget(sip, '2026-10', 400000);
-    expect(await blueprintStoredLimits(db, '2026-11', [sip, gold]), {sip: 500000});
+    await budget(mutualFund, '2026-11', 300000, 'Investments');
+    await budget(ppf, '2026-11', 200000, null);
+    expect(await blueprintStoredLimits(db, '2026-11', [sip, gold, mutualFund, ppf]),
+        {sip: 500000, ppf: 200000},
+        reason: 'an Investments budget keeps its own group');
     expect(await blueprintStoredLimits(db, '2026-11', const []), isEmpty);
   });
 }
