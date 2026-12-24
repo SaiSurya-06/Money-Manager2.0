@@ -21,13 +21,17 @@ class FinanceFactsLoader {
   static const _recentDays = 60;
   static const _recentCap = 60;
 
-  static Future<Map<String, Object?>> load(DatabaseExecutor db, {DateTime? today, String currency = 'INR'}) async {
+  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  /// [merchant], [category], [month] and [year] are what the question asks
+  /// about, read on the phone; with them the facts also carry `asked_about`.
+  static Future<Map<String, Object?>> load(DatabaseExecutor db,
+      {DateTime? today, String currency = 'INR', String? merchant, String? category, int? month, int? year}) async {
     final now = today ?? DateTime.now();
     final from = FinanceFacts.monthKey(DateTime(now.year, now.month - _monthsBack));
     final rupees = FinanceFacts.rupees;
-    String day(DateTime d) => d.toIso8601String().substring(0, 10);
     // A record dated after today has not happened yet: no total, month or recent record holds it.
-    final tomorrow = day(DateTime(now.year, now.month, now.day + 1));
+    final tomorrow = _day(DateTime(now.year, now.month, now.day + 1));
 
     final firstRow = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
     final firstRecord = firstRow == null || firstRow.length < 10 ? null : DateTime.tryParse(firstRow.substring(0, 10));
@@ -61,8 +65,8 @@ class FinanceFactsLoader {
     // Last month from the 1st through today's day (or its own last day), to set this month against.
     final lastStart = DateTime(now.year, now.month - 1);
     final sameDays = [
-      day(lastStart),
-      day(DateTime(lastStart.year, lastStart.month, math.min(now.day, DateTime(now.year, now.month, 0).day) + 1)),
+      _day(lastStart),
+      _day(DateTime(lastStart.year, lastStart.month, math.min(now.day, DateTime(now.year, now.month, 0).day) + 1)),
     ];
     final sameTotals = (await db.rawQuery('''
       SELECT COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income,
@@ -166,8 +170,12 @@ class FinanceFactsLoader {
       LIMIT $_recentCap
     ''', [now.subtract(const Duration(days: _recentDays)).toIso8601String().substring(0, 10), tomorrow]);
 
+    final asked = await _askedAbout(db, '$from-01', tomorrow,
+        merchant: merchant, category: category, month: month, year: year);
+
     return {
       'currency': currency,
+      if (asked != null) 'asked_about': asked,
       'summary': FinanceFacts.summary(
         today: now,
         firstRecord: firstRecord,
@@ -202,6 +210,8 @@ class FinanceFactsLoader {
       'goals': goals,
       'debts': debts,
       'recurring': recurring,
+      // Only the latest records, back to this day: never a month's total.
+      'recent_records_from': [for (final r in recent) if (r['is_private'] != 1) r['day']].lastOrNull,
       'recent_records': [
         for (final r in recent)
           // A record marked Private is sent as its amount only, as the Connect screen says.
@@ -217,6 +227,66 @@ class FinanceFactsLoader {
               'account': r['account'],
             }
       ],
+    };
+  }
+
+  /// Totals over every record for what the question names: spending at a
+  /// merchant (by title, never a record marked Private) or in a category, or
+  /// income and spending for a period that starts before [windowStart], the
+  /// first month sent. Null when it names none of these or nothing matches.
+  static Future<Map<String, Object?>?> _askedAbout(DatabaseExecutor db, String windowStart, String tomorrow,
+      {String? merchant, String? category, int? month, int? year}) async {
+    final start = year == null ? null : DateTime(year, month ?? 1);
+    final lower = start == null ? '' : _day(start);
+    final end = year == null ? tomorrow : _day(DateTime(year, month == null ? 13 : month + 1));
+    final upper = end.compareTo(tomorrow) < 0 ? end : tomorrow;
+    final period = start == null ? 'all dates' : month == null ? '$year' : FinanceFacts.monthKey(start);
+    bool names(Object? text, String word) =>
+        text is String && RegExp('(?:^|[^a-z0-9])${RegExp.escape(word.toLowerCase())}').hasMatch(text.toLowerCase());
+
+    Future<Map<String, Object?>?> spending(String? title, String? group) async {
+      final rows = await db.rawQuery('''
+        SELECT r.id AS id, r.parent_id AS parent_id, r.title AS title, r.is_private AS is_private,
+          c.name AS category, r.amount_minor AS amount_minor
+        FROM ${group == null ? LedgerRules.totalRows : LedgerRules.categoryRows} r
+          LEFT JOIN category c ON c.id = r.category_id
+        WHERE ${LedgerRules.spending('r')} AND r.date >= ? AND r.date < ?
+          AND instr(lower(${group == null ? 'r.title' : 'c.name'}), ?) > 0
+      ''', [lower, upper, (group ?? title)!.toLowerCase()]);
+      final hits = [
+        for (final r in rows)
+          if ((group == null || names(r['category'], group)) &&
+              (title == null || (r['is_private'] != 1 && names(r['title'], title))))
+            r
+      ];
+      if (hits.isEmpty) return null;
+      return {
+        if (title != null) 'merchant': title,
+        if (group != null) 'category': group,
+        'period': period,
+        'spending': FinanceFacts.rupees(hits.fold<int>(0, (s, r) => s + (r['amount_minor'] as int))),
+        // A split counts once, however many of its parts match.
+        'records': {for (final r in hits) r['parent_id'] ?? r['id']}.length,
+      };
+    }
+
+    if (merchant != null || category != null) {
+      // A word read as a merchant can be the user's own category ("spent on shopping").
+      return await spending(merchant, category) ?? (category == null ? await spending(null, merchant) : null);
+    }
+    if (start == null || lower.compareTo(windowStart) >= 0) return null; // the months sent hold it
+    final t = (await db.rawQuery('''
+      SELECT COALESCE(SUM(CASE WHEN ${LedgerRules.income('r')} THEN r.amount_minor END), 0) AS income,
+        COALESCE(SUM(CASE WHEN ${LedgerRules.spending('r')} THEN r.amount_minor END), 0) AS spent,
+        COUNT(CASE WHEN r.is_internal = 0 AND r.type IN ('expense', 'income') THEN 1 END) AS records
+      FROM ${LedgerRules.totalRows} r WHERE r.date >= ? AND r.date < ?
+    ''', [lower, upper])).first;
+    if (t['records'] == 0) return null;
+    return {
+      'period': period,
+      'income': FinanceFacts.rupees(t['income'] as int),
+      'spending': FinanceFacts.rupees(t['spent'] as int),
+      'records': t['records'],
     };
   }
 }

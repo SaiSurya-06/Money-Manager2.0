@@ -119,6 +119,40 @@ void main() {
         expect(jsonEncode(facts), allOf(isNot(contains('UAT_Concert')), isNot(contains('UAT_Insurance'))));
       });
 
+      test('a merchant, category or older month the question names is totalled from every record', () async {
+        final food = await addCategory('UAT_Food', 'expense');
+        final shopping = await addCategory('UAT_Shopping', 'expense');
+        final salary = await addCategory('UAT_Salary', 'income');
+        final bank = await addAccount('UAT_Bank', 10000000);
+        await add(bank, 'UAT_Salary', salary, 8000000, 'income', '2025-03-01');
+        await add(bank, 'Swiggy order', food, 45050, 'expense', '2025-03-08');
+        await add(bank, 'Swiggy order', food, 45050, 'expense', '2025-03-21');
+        await add(bank, 'Swiggy dinner', food, 80000, 'expense', '2026-11-05');
+        await add(bank, 'Swiggy surprise', food, 150000, 'expense', '2026-11-06', private: 1);
+        final split = await add(bank, 'Big Bazaar', shopping, 700000, 'expense', '2026-11-12');
+        await add(bank, 'Big Bazaar (Split)', food, 400000, 'expense', '2026-11-12', parent: split);
+        await add(bank, 'Big Bazaar (Split)', shopping, 300000, 'expense', '2026-11-12', parent: split);
+        Future<Object?> asked({String? merchant, String? category, int? month, int? year}) async =>
+            (await FinanceFactsLoader.load(db,
+                today: today, merchant: merchant, category: category, month: month, year: year))['asked_about'];
+
+        // March 2025 is long before the months sent.
+        expect(await asked(merchant: 'swiggy', month: 3, year: 2025),
+            {'merchant': 'swiggy', 'period': '2025-03', 'spending': 901.0, 'records': 2});
+        expect(await asked(month: 3, year: 2025),
+            {'period': '2025-03', 'income': 80000.0, 'spending': 901.0, 'records': 3});
+        expect(await asked(merchant: 'swiggy', month: 11, year: 2026),
+            {'merchant': 'swiggy', 'period': '2026-11', 'spending': 800.0, 'records': 1},
+            reason: 'a record marked Private is never matched by its title');
+        expect(await asked(category: 'food', month: 11, year: 2026),
+            {'category': 'food', 'period': '2026-11', 'spending': 6300.0, 'records': 3},
+            reason: 'the split part counts, and the private record counts in its category as in the month figures');
+        expect(await asked(merchant: 'shopping', month: 11, year: 2026),
+            {'category': 'shopping', 'period': '2026-11', 'spending': 3000.0, 'records': 1});
+        expect(await asked(merchant: 'nykaa', month: 11, year: 2026), isNull);
+        expect(await asked(month: 11, year: 2026), isNull, reason: 'the months sent already hold November');
+      });
+
       test('splits count once, internal moves are left out, and private titles and notes never go', () async {
         Future<int> cat(String n, String t) =>
             db.insert('category', {'name': n, 'icon': 'x', 'color': '000000', 'type': t});
