@@ -62,7 +62,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
     try {
       final probe = AiConnection(providerId: _provider.id, apiKey: key, model: '', baseUrl: base);
       final models = await AiClient(probe).listModels();
-      final candidates = AiClient.rankModels(_provider, models).take(4).toList();
+      final candidates = AiClient.rankModels(_provider, models).take(3).toList();
       if (candidates.isEmpty) throw const AiException('No text models are available with this key.');
       // One tiny request proves the key and a model work before anything is saved. A model the
       // key cannot use (retired, not open to it, or out of free quota) moves on to the next one;
@@ -83,6 +83,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
       if (connection == null) {
         final code = last?.status;
         throw AiException(switch (code) {
+          408 => '${_provider.label} is answering too slowly right now. Try again in a minute.',
           429 => 'This key has no free requests left on its models right now. Try again later, or check its limits. (error 429)',
           final int c when c >= 500 =>
             '${_provider.label} is busy right now and none of its models answered. Try again in a minute. (error $c)',

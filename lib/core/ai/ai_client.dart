@@ -23,7 +23,7 @@ class AiClient {
   final http.Client _http;
   final Duration timeout;
 
-  AiClient(this.connection, {http.Client? httpClient, this.timeout = const Duration(seconds: 25)})
+  AiClient(this.connection, {http.Client? httpClient, this.timeout = const Duration(seconds: 45)})
       : _http = httpClient ?? http.Client();
 
   bool get _isClaude => connection.provider.format == AiFormat.anthropic;
@@ -150,7 +150,8 @@ class AiClient {
     try {
       return await request().timeout(timeout);
     } on TimeoutException {
-      throw const AiException('The AI took too long to answer. Check your connection and try again.');
+      // 408 marks a timeout, so connecting can move on to a quicker model.
+      throw const AiException('The AI took too long to answer. Try again, or pick a faster model.', 408);
     } on SocketException {
       throw const AiException('No internet connection. Your data is safe; the AI just could not be reached.');
     } on http.ClientException {
