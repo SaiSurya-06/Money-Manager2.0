@@ -153,7 +153,8 @@ class RulePlanner implements Planner {
         plan.paymentMethod != null ||
         plan.timeFilter != null ||
         plan.targetType != null;
-    return missedSpan || missedYear || (!filtered && !_overviewWord.hasMatch(clean));
+    // The review gives totals, never an average ("average spending on upi").
+    return missedSpan || missedYear || _has(clean, 'average') || (!filtered && !_overviewWord.hasMatch(clean));
   }
 
   static bool _has(String clean, String words) =>

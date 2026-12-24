@@ -793,9 +793,13 @@ void main() {
         'tell me something', 'grocery spending this month', 'how much tax did I pay this year',
         'How much did I spend in November in 2025?', 'How much did I spend in March last year?',
         'How much have I spent since 2025?', 'How much did I spend on 5 December?', 'How much will I spend next month?',
+        // The total of the matching rows is not their average.
+        'average spending on upi', 'average cash spending', 'average spending above 500', 'What is my average weekend spending?',
       ]) {
         expect(RulePlanner.unmatched(q, await plan(q)), isTrue, reason: q);
       }
+      expect(RulePlanner.unmatched('What is my average monthly spending?', await plan('What is my average monthly spending?')),
+          isFalse);
       // A day or week question counts as matched once its plan holds the day.
       ExecutionPlan spent(String? timeFilter) => ExecutionPlan.fromJson({
             'intent': 'search', 'responseType': 'financial_review', 'targetType': 'expense',
