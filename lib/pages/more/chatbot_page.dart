@@ -64,6 +64,20 @@ DateTime? chatAiPausedUntil(int? status, DateTime now) => switch (status) {
       _ => null,
     };
 
+/// Thrown when the user taps Stop while the AI is asked.
+class ChatStopped implements Exception {
+  const ChatStopped();
+}
+
+/// [work]'s result, or [ChatStopped] at once when [stop] completes first. [work]'s late result or error is
+/// then dropped.
+Future<T> chatUnlessStopped<T>(Future<T> work, Future<void> stop) =>
+    Future.any([work, stop.then<T>((_) => throw const ChatStopped())]);
+
+/// The waiting line while the AI is asked: "Asking Claude… 6 s".
+String chatAskingLine(String service, Duration waited) =>
+    'Asking $service…${waited.inSeconds < 1 ? '' : ' ${waited.inSeconds} s'}';
+
 /// A chart from the values saved with the answer, so it matches what was shown then.
 Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
   if (saved is! Map) return null;
@@ -136,8 +150,32 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// The AI's answer while it is being written; null when none is.
   String? _streaming;
 
-  /// The AI service being asked, named while the answer has not started.
+  /// The AI service being asked, and since when.
   String? _asking;
+  DateTime _askedAt = DateTime.now();
+
+  /// Completed by the Stop button; set only while the AI is asked.
+  Completer<void>? _stop;
+
+  /// [call] as the AI's request, which the user can stop: then [ChatStopped] is thrown at once and the late
+  /// reply is dropped. [call] gets whether Stop was tapped, so a late streamed part is not shown.
+  // shortcut: the request is abandoned, not cancelled, as AiClient takes no cancel trigger; it ends at its timeout.
+  Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped) call) async {
+    final stop = _stop = Completer<void>();
+    _askedAt = DateTime.now();
+    if (mounted) setState(() => _asking = connection.provider.label);
+    try {
+      return await chatUnlessStopped(call(() => stop.isCompleted), stop.future);
+    } finally {
+      if (identical(_stop, stop)) _stop = null;
+      if (mounted) setState(() => _asking = null);
+    }
+  }
+
+  void _stopAi() {
+    final stop = _stop;
+    if (stop != null && !stop.isCompleted) stop.complete();
+  }
 
   /// The connection whose AI failed, and until when it is not asked. Saving a connection makes a new
   /// object, so a changed key or model is asked again at once.
@@ -630,7 +668,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     }
     if (connection != null) {
       try {
-        final intent = await AiAssistant(AiClient(connection)).understand(text);
+        final intent = await _askAi(connection, (_) => AiAssistant(AiClient(connection)).understand(text));
         switch (intent) {
           case QuestionIntent():
             if (intent.notice != null) await _addBotText(intent.notice!);
@@ -649,6 +687,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       } on AiException catch (e) {
         _pauseAi(connection, e);
         await _addBotText('${e.message} I answered on this phone instead.');
+      } on ChatStopped {
+        await _addBotText(_stoppedNote);
       } catch (e) {
         AppLogger.w('AI assistant reply could not be used', error: e, tag: 'ChatbotPage');
         await _addBotText('The AI could not read this message, so I answered on this phone instead.');
@@ -674,20 +714,28 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         ? '\n${connection.model} · ${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s'
         : '';
     try {
-      if (mounted) setState(() => _asking = connection.provider.label);
-      final db = await AppDatabase.instance.database;
-      facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
-      final reply = await AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
-          onText: (soFar) {
-        final visible = AiAssistant.visibleText(soFar);
-        if (visible == shown || !mounted) return;
-        final follow = _atBottom;
-        shown = visible;
-        setState(() => _streaming = visible.isEmpty ? null : visible);
-        if (follow) _jumpToBottom();
+      final reply = await _askAi(connection, (stopped) async {
+        final db = await AppDatabase.instance.database;
+        facts = await FinanceFactsLoader.load(db, currency: CurrencyFormatter.displayCurrency);
+        return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(),
+            onText: (soFar) {
+          final visible = AiAssistant.visibleText(soFar);
+          if (stopped() || visible == shown || !mounted) return;
+          final follow = _atBottom;
+          shown = visible;
+          setState(() => _streaming = visible.isEmpty ? null : visible);
+          if (follow) _jumpToBottom();
+        });
       });
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}');
       return true;
+    } on ChatStopped {
+      if (shown.isNotEmpty) {
+        // The words already shown stay, marked as stopped.
+        await _addBotText('$shown …\n\n(You stopped this answer.)\n\n${confidence(shown, null)}${timing()}');
+        return true;
+      }
+      await _addBotText(_stoppedNote);
     } on AiException catch (e) {
       if (shown.isNotEmpty) {
         // The words already shown stay, marked as unfinished.
@@ -740,6 +788,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   static const _ownDataOnly = "I'm your personal accountant for your own records, so I answer only from your data: "
       'spending, income, budgets, bills, goals and savings. I cannot advise on general tax, investment or legal questions.';
+
+  static const _stoppedNote = 'You stopped the AI, so I answered on this phone instead.';
 
   static const _aiPausedNote =
       'Answered on this phone, as the AI failed just now. Tap AI connection at the top to check it.';
@@ -884,7 +934,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   },
                 ),
               ),
-              if (_isTyping && _streaming == null) _buildTypingIndicator(),
+              // Under an answer being written too, so it can be stopped.
+              if (_isTyping && (_streaming == null || _stop != null)) _buildTypingIndicator(),
               _buildSuggestionsRow(),
               _buildInputArea(),
             ],
@@ -1762,9 +1813,22 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 color: Colors.grey.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text(_asking == null ? 'Investigating...' : 'Asking $_asking…',
-                  style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+              child: _asking == null
+                  ? const Text('Investigating...', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic))
+                  // Ticks each second only while the AI is asked.
+                  : StreamBuilder<void>(
+                      stream: Stream<void>.periodic(const Duration(seconds: 1)),
+                      builder: (context, _) => Text(
+                          chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt)),
+                          style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+                    ),
             ),
+            if (_stop != null)
+              TextButton.icon(
+                onPressed: _stopAi,
+                icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                label: const Text('Stop', style: TextStyle(fontSize: 11)),
+              ),
           ],
         ),
       ),
