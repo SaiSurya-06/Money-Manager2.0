@@ -40,8 +40,11 @@ class MoneyMapOverview extends StatelessWidget {
         dark ? const Color(0xFF242117) : const Color(0xFFFFF4D7);
     final hasBudget = summary.totalBudgetMinor > 0;
     final today = currentMonth && hasBudget ? summary.today : null;
-    final headline = today?.remainingMinor ?? summary.remainingMinor;
+    final headline =
+        today == null ? summary.remainingMinor : summary.safeTodayMinor!;
     final overspent = headline < 0;
+    // Spending dated later this month leaves less than today's allowance.
+    final capped = today != null && headline < today.remainingMinor;
     final heroLabel = currentMonth
         ? 'Safe to Spend Today'
         : futureMonth
@@ -96,9 +99,13 @@ class MoneyMapOverview extends StatelessWidget {
                 if (today != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    overspent
-                        ? 'Today’s allowance exceeded'
-                        : 'Left after today’s spending',
+                    capped
+                        ? overspent
+                            ? 'Spending recorded for later this month uses the rest of this month’s budget'
+                            : 'Left after spending recorded for later this month'
+                        : overspent
+                            ? 'Today’s allowance exceeded'
+                            : 'Left after today’s spending',
                     style: theme.textTheme.bodyMedium,
                   ),
                   const Divider(height: 22),

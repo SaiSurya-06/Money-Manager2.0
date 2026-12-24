@@ -62,6 +62,13 @@ class DailyBudgetMonthSummary {
   double get netRolloverBalance => netRolloverBalanceMinor / 100.0;
   int get remainingMinor => totalBudgetMinor - totalSpentMinor;
   DailyBudgetDay? get today => currentDay == 0 ? null : days[currentDay - 1];
+
+  /// What can be spent today: today's allowance left, but never more than the
+  /// month has left once spending recorded for later this month is counted.
+  int? get safeTodayMinor {
+    final left = today?.remainingMinor;
+    return left == null || left <= remainingMinor ? left : remainingMinor;
+  }
   String get status => remainingMinor == 0
       ? 'Exactly on budget'
       : remainingMinor > 0 ? 'Under Budget' : 'Over Budget';
