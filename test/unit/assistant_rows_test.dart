@@ -713,14 +713,15 @@ void main() {
 
     test('OFF-06 a question counts as unmatched only when the planner could not place it', () async {
       for (final q in [
-        'How much did I spend this month?', 'UPI payments above 500', 'How to save more?', 'How did November go?',
-        'How much did I spend in 2025?', 'Total spending this year', 'Where did my money go?', 'What if I cut food spending by 20%?',
+        'How much did I spend this month?', 'UPI payments above 500', 'How to save more?', 'How much did I spend in 2025?',
+        'What did I spend last year?', 'Where did my money go?', 'What if I cut food spending by 20%?',
       ]) {
         expect(RulePlanner.unmatched(q, await plan(q)), isFalse, reason: q);
       }
-      // Nothing was read, or the plan holds another year, day or date than the question names.
+      // Nothing but the period was read, or the plan holds another year, day or date than the question names.
       for (final q in [
-        'tell me something', 'How much did I spend in November in 2025?', 'How much did I spend in March last year?',
+        'tell me something', 'grocery spending this month', 'how much tax did I pay this year',
+        'How much did I spend in November in 2025?', 'How much did I spend in March last year?',
         'How much have I spent since 2025?', 'How much did I spend on 5 December?', 'How much will I spend next month?',
       ]) {
         expect(RulePlanner.unmatched(q, await plan(q)), isTrue, reason: q);

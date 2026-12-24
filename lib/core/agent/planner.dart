@@ -131,8 +131,8 @@ class RulePlanner implements Planner {
       r'where (?:did|does) (?:all )?(?:my|the) money go|save more|save money|spend less|cut (?:back|down))\b');
 
   /// Whether [plan] answers [question] with the overview only because the planner could not read
-  /// it: a review with no filter, no period and no overview word, or one for another day, week
-  /// or year than the question names.
+  /// it: a review with no filter and no overview word, or one for another day, week or year than
+  /// the question names. A period alone does not count as read: "grocery spending this month".
   static bool unmatched(String question, ExecutionPlan plan) {
     final clean = question.toLowerCase();
     // A what-if question is answered by the simulation, not the overview.
@@ -151,7 +151,7 @@ class RulePlanner implements Planner {
         plan.paymentMethod != null ||
         plan.timeFilter != null ||
         plan.targetType != null;
-    return missedSpan || missedYear || (!filtered && !namesPeriod(question) && !_overviewWord.hasMatch(clean));
+    return missedSpan || missedYear || (!filtered && !_overviewWord.hasMatch(clean));
   }
 
   static bool _has(String clean, String words) =>
