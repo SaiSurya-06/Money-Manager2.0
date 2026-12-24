@@ -182,7 +182,8 @@ class EntryParser {
       toAccountId = _after(lower, 'to', named) ?? (named.length >= 2 ? named[1].id : null);
       accountId = _after(lower, 'from', named) ??
           named.map<int?>((a) => a.id).firstWhere((id) => id != toAccountId, orElse: () => null);
-      if (toAccountId == null || toAccountId == accountId) return null;
+      if (toAccountId != null && toAccountId == accountId) return null;
+      // No target named: the quick-add box asks which account it went to.
     } else if (named.length == 1) {
       accountId = named.single.id;
     } else if (named.length > 1) {

@@ -553,6 +553,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       await _addBotText(_ownDataOnly);
       return null;
     }
+    await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
     if (connection != null) {
       try {

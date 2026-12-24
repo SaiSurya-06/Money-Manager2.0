@@ -120,6 +120,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       _show(note: _askInChat);
       return null;
     }
+    await ref.read(aiConnectionProvider.notifier).ready;
     final connection = ref.read(aiConnectionProvider);
     if (connection == null) {
       _show(note: _cannotRead, offerAi: true);

@@ -277,6 +277,11 @@ void main() {
       expect((e.type, e.amount, e.accountId, e.toAccountId), ('transfer', 2000.0, 3, 1));
     });
 
+    test('a transfer with no target is kept, so the quick-add box can ask where it went', () {
+      final e = EntryParser.parse('moved 500 from HDFC', accounts, today: today)!;
+      expect((e.type, e.accountId, e.toAccountId), ('transfer', 3, null));
+    });
+
     test('"sent" to a person is spending; to an own account it is a transfer', () {
       expect(EntryParser.parse('sent 500 to Ravi', accounts, today: today)!.type, 'expense');
       expect(EntryParser.parse('sent 500 to Cash', accounts, today: today)!.type, 'transfer');
