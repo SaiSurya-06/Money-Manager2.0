@@ -327,6 +327,24 @@ void main() {
       expect(((foodBudget['spent'] as num) * 100).round(), 416839, reason: 'assistant budget');
     });
 
+    test('C7 the parts of an older split card bill stay out of the dashboard pie', () async {
+      // Saved before the form refused to split a card payment: 6,000.00 to the card, in two parts.
+      final day = DateTime(now.year, now.month, 1).toIso8601String();
+      Future<int> row(int minor, int cat, {int? parent, int? to}) => db.insert('transaction_log', {
+            'account_id': bank, 'category_id': cat, 'title': 'UAT_Card bill', 'amount': minor / 100,
+            'amount_minor': minor, 'type': 'expense', 'date': day, 'parent_id': parent,
+            'transfer_to_account_id': to, 'recurrence': 'none', 'is_private': 0, 'created_at': day,
+          });
+      final bill = await row(600000, other, to: card);
+      await row(200000, food, parent: bill);
+      await row(400000, other, parent: bill);
+      await row(100000, food);
+      await loadAll();
+      await container.read(analyticsProvider.notifier).loadHealthScore();
+      final pie = container.read(analyticsProvider).categoryData;
+      expect({for (final c in pie) c.categoryName: c.amount}, {'Food': 1000.0});
+    });
+
     test('the previous and next month rows are not in this month', () async {
       await seedCurrentMonth();
       final all = await allRows();

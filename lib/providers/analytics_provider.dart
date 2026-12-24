@@ -332,7 +332,10 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
           r['type'] as String, r['transfer_to_account_id'] as int?, r['note'] as String?,
           r['entry_kind'] as String?);
       bool countsTotal(Map<String, dynamic> r) => r['parent_id'] == null && !isInternal(r);
-      bool countsCategory(Map<String, dynamic> r) => !splitParents.contains(r['id']) && !isInternal(r);
+      // A part is judged by its parent: the parts of an older split card bill are a card bill too (C7).
+      final byId = {for (final r in txRows) r['id']: r};
+      bool countsCategory(Map<String, dynamic> r) =>
+          !splitParents.contains(r['id']) && !isInternal(byId[r['parent_id']] ?? r);
 
       final List<Map<String, dynamic>> allCategories = await db.query('category');
       final Map<int, String> categoryNamesMap = {
