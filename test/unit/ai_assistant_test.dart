@@ -559,6 +559,7 @@ void main() {
 
     test('a note that someone will pay the user back keeps it from being income; "us" is the user, not the US', () {
       expect(read('ravi paid 500 to me'), 'income 500.0 Ravi');
+      expect(read('ravi sent me 500 via bank transfer'), 'income 500.0 Ravi via bank', reason: '"transfer" names how');
       for (final paid in ['spent 800 on cab, office will pay me back', 'paid 500 for the book ravi gave me']) {
         expect(read(paid), isNull, reason: 'the user paid, so not sure which way it went: $paid');
       }

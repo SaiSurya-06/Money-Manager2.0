@@ -38,6 +38,8 @@ class EntryParser {
   };
   static const _incomeVerbs = {'received', 'got', 'earned', 'credited'};
   static const _transferVerbs = {'transferred', 'transfer', 'moved', 'move', 'sent'};
+  // Verbs that say someone paid, without "transfer" and "move", which are also nouns ("via bank transfer").
+  static const _payingVerbs = {..._expenseVerbs, 'transferred', 'moved', 'sent'};
   // Someone else paid the user: "ravi paid me 500", "client paid us 50000", "ravi transferred 500 to me".
   // "us" before another word is the country: "paid US visa fee 16000", "moved 2000 to US stocks".
   static final _toMe = RegExp(
@@ -242,7 +244,7 @@ class EntryParser {
     if (toMe != null || gotPaid) {
       // "ravi paid me 500", "got paid 50000": money that came in. A second paying verb ("spent 800 on cab,
       // office will pay me back") means the user paid as well: not sure which way it went.
-      if (tokens.where((t) => _expenseVerbs.contains(t) || _transferVerbs.contains(t)).length > 1) return null;
+      if (tokens.where(_payingVerbs.contains).length > 1) return null;
       type = 'income';
     } else if (words.any(_transferVerbs.contains)) {
       // "sent 500 to Ravi" is spending unless it names one of the user's accounts as the target.
