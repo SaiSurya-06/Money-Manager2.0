@@ -18,6 +18,7 @@ import 'transaction_form.dart';
 import 'bulk_transaction_screen.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../core/utils/app_logger.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/pdf_report_helper.dart';
 import '../../core/utils/category_icon_helper.dart';
@@ -536,14 +537,21 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       }).toList();
     }
 
-    await PdfReportHelper.generateAndShareReport(
-      transactions: exportTxs,
-      categoryNames: categoryNames,
-      accountNames: accountMap,
-      currency: currency,
-      dateRangeStr: selection['label'] as String,
-      themeName: themeName,
-    );
+    try {
+      await PdfReportHelper.generateAndShareReport(
+        transactions: exportTxs,
+        categoryNames: categoryNames,
+        accountNames: accountMap,
+        currency: currency,
+        dateRangeStr: selection['label'] as String,
+        themeName: themeName,
+      );
+    } catch (e, st) {
+      AppLogger.log('Exporting the Financial Summary PDF failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Transactions');
+      if (context.mounted) {
+        ToastNotification.show(context, 'Could not export the PDF. Please try again.', isError: true);
+      }
+    }
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {

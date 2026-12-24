@@ -1,5 +1,6 @@
 import 'csv_safe.dart';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
@@ -12,7 +13,41 @@ import '../../models/category.dart';
 import 'currency_formatter.dart';
 
 class PdfReportHelper {
+  /// Free text cut to 200 characters for a PDF cell: a row taller than a page never
+  /// finishes laying out.
+  static String clip(String text) =>
+      text.runes.length <= 200 ? text : '${String.fromCharCodes(text.runes.take(197))}...';
+
   static Future<void> generateAndShareReport({
+    required List<Transaction> transactions,
+    required Map<int, String> categoryNames,
+    required Map<int, String> accountNames,
+    required String currency,
+    required String dateRangeStr,
+    String themeName = 'classic',
+  }) async {
+    final bytes = await buildReport(
+      transactions: transactions,
+      categoryNames: categoryNames,
+      accountNames: accountNames,
+      currency: currency,
+      dateRangeStr: dateRangeStr,
+      themeName: themeName,
+    );
+
+    // Save and Share
+    final tempDir = await getTemporaryDirectory();
+    final file = File('${tempDir.path}/money_manager_report_$themeName.pdf');
+    await file.writeAsBytes(bytes);
+
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/pdf')],
+      subject: 'Financial Summary Report ($dateRangeStr)',
+    );
+  }
+
+  /// The Financial Summary document that [generateAndShareReport] shares.
+  static Future<Uint8List> buildReport({
     required List<Transaction> transactions,
     required Map<int, String> categoryNames,
     required Map<int, String> accountNames,
@@ -132,7 +167,7 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                        child: pw.Text(entry.key, style: const pw.TextStyle(fontSize: 10)),
+                        child: pw.Text(clip(entry.key), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.symmetric(vertical: 6),
@@ -161,10 +196,14 @@ class PdfReportHelper {
               ),
             ),
             pw.SizedBox(height: 8),
-            pw.Table(
-              border: const pw.TableBorder(
-                bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-                horizontalInside: pw.BorderSide(color: PdfColors.grey100, width: 0.5),
+            // One table per 40 rows: a single long table is laid out again for every page
+            // and stops the export past about 20 pages.
+            for (var start = 0; start == 0 || start < figures.rows.length; start += 40) pw.Table(
+              border: pw.TableBorder(
+                bottom: pw.BorderSide(
+                    color: start + 40 >= figures.rows.length ? PdfColors.grey300 : PdfColors.grey100,
+                    width: 0.5),
+                horizontalInside: const pw.BorderSide(color: PdfColors.grey100, width: 0.5),
               ),
               columnWidths: const {
                 0: pw.FixedColumnWidth(60),
@@ -175,7 +214,7 @@ class PdfReportHelper {
               },
               children: [
                 // Table Header Row
-                pw.TableRow(
+                if (start == 0) pw.TableRow(
                   decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                   children: [
                     pw.Padding(
@@ -204,9 +243,9 @@ class PdfReportHelper {
                   ],
                 ),
                 // Data Rows
-                ...figures.rows.map((tx) {
-                  final catName = categoryNames[tx.categoryId] ?? 'Other';
-                  final accName = accountNames[tx.accountId] ?? 'Account';
+                ...figures.rows.skip(start).take(40).map((tx) {
+                  final catName = clip(categoryNames[tx.categoryId] ?? 'Other');
+                  final accName = clip(accountNames[tx.accountId] ?? 'Account');
                   // Transfers and card payments move money between accounts; they are not income or spending.
                   final internal = LedgerRules.isInternal(tx.type, tx.transferToAccountId, tx.note);
                   final sign = internal ? '' : (tx.type == 'income' ? '+' : '-');
@@ -222,7 +261,7 @@ class PdfReportHelper {
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(tx.title, style: const pw.TextStyle(fontSize: 10)),
+                        child: pw.Text(clip(tx.title), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
@@ -252,15 +291,7 @@ class PdfReportHelper {
       ),
     );
 
-    // Save and Share
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/money_manager_report_$themeName.pdf');
-    await file.writeAsBytes(await pdf.save());
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: 'Financial Summary Report ($dateRangeStr)',
-    );
+    return pdf.save();
   }
 
   /// Figures the Financial Summary prints, in paise. Rows may include split
@@ -487,7 +518,7 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(cat.name, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text(clip(cat.name), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),

@@ -18,6 +18,7 @@ import '../database/database.dart';
 import '../notifications/notification_service.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/money.dart';
+import '../utils/pdf_report_helper.dart';
 import '../../models/account.dart';
 import '../../models/budget.dart';
 import '../../models/category.dart';
@@ -659,7 +660,7 @@ class MonthlyPdfReportService {
           pw.TableHelper.fromTextArray(
             headers: ['Category', 'Transactions', 'Amount', '% of Income'],
             data: incomeByCatMinor.entries.map((e) {
-              final catName = catMap[e.key] ?? 'Uncategorized';
+              final catName = PdfReportHelper.clip(catMap[e.key] ?? 'Uncategorized');
               final amt = e.value / 100.0;
               final pct = totalIncome > 0 ? (amt / totalIncome) * 100.0 : 0.0;
               return [catName, '${incomeByCatCount[e.key]}', CurrencyFormatter.format(amt, currency), '${pct.toStringAsFixed(1)}%'];
@@ -678,7 +679,7 @@ class MonthlyPdfReportService {
           pw.TableHelper.fromTextArray(
             headers: ['Category', 'Transactions', 'Amount', '% of Expenses'],
             data: expenseByCatMinor.entries.map((e) {
-              final catName = catMap[e.key] ?? 'Uncategorized';
+              final catName = PdfReportHelper.clip(catMap[e.key] ?? 'Uncategorized');
               final amt = e.value / 100.0;
               final pct = totalExpense > 0 ? (amt / totalExpense) * 100.0 : 0.0;
               return [catName, '${expenseByCatCount[e.key]}', CurrencyFormatter.format(amt, currency), '${pct.toStringAsFixed(1)}%'];
@@ -697,11 +698,11 @@ class MonthlyPdfReportService {
           pw.TableHelper.fromTextArray(
             headers: ['Date', 'Title', 'Category', 'Account', 'Amount'],
             data: top5Expenses.map((tx) {
-              final catName = catMap[tx.categoryId] ?? 'Other';
-              final accName = accMap[tx.accountId] ?? 'Account';
+              final catName = PdfReportHelper.clip(catMap[tx.categoryId] ?? 'Other');
+              final accName = PdfReportHelper.clip(accMap[tx.accountId] ?? 'Account');
               return [
                 DateFormat('yyyy-MM-dd').format(tx.date),
-                tx.title,
+                PdfReportHelper.clip(tx.title),
                 catName,
                 accName,
                 CurrencyFormatter.format(tx.amount, currency),
@@ -722,7 +723,7 @@ class MonthlyPdfReportService {
             headers: ['Account Name', 'Type', 'Balance as of ${DateFormat('yyyy-MM-dd').format(DateTime.now())}', 'Status'],
             data: accounts.map((acc) {
               return [
-                acc.name,
+                PdfReportHelper.clip(acc.name),
                 acc.type,
                 CurrencyFormatter.format(acc.balance, currency),
                 acc.isArchived ? 'Archived' : 'Active',
@@ -747,7 +748,7 @@ class MonthlyPdfReportService {
           ),
           if (top5Expenses.isNotEmpty)
             pw.Bullet(
-              text: 'Top Expense: "${top5Expenses.first.title}" accounted for ${CurrencyFormatter.format(top5Expenses.first.amount, currency)} (${totalExpense > 0 ? ((top5Expenses.first.amount / totalExpense) * 100).toStringAsFixed(1) : "0"}% of total outlays).',
+              text: 'Top Expense: "${PdfReportHelper.clip(top5Expenses.first.title)}" accounted for ${CurrencyFormatter.format(top5Expenses.first.amount, currency)} (${totalExpense > 0 ? ((top5Expenses.first.amount / totalExpense) * 100).toStringAsFixed(1) : "0"}% of total outlays).',
               style: const pw.TextStyle(fontSize: 10),
             ),
           pw.Bullet(
@@ -901,7 +902,7 @@ class MonthlyPdfReportService {
           pw.TableHelper.fromTextArray(
             headers: ['Category', 'Planned', 'Actual Spend', 'Variance', 'Status'],
             data: categoryIds.map((id) {
-              final catName = catMap[id] ?? 'Category';
+              final catName = PdfReportHelper.clip(catMap[id] ?? 'Category');
               final spentMinor = spentByCatMinor[id] ?? 0;
               final plannedMinor = plannedByCategory[id] ?? 0;
               final varMinor = plannedByCategory.containsKey(id) ? plannedMinor - spentMinor : 0;
