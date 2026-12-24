@@ -180,7 +180,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.check_circle, color: Colors.green),
         title: Text('Connected to ${connection.provider.label}'),
-        subtitle: const Text('Ask questions or type records in the assistant.'),
+        subtitle: const Text('Ask questions in the assistant, or add records with Quick add on the Dashboard.'),
       ),
       const SizedBox(height: 8),
       DropdownButtonFormField<String>(
