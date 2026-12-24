@@ -175,7 +175,17 @@ class ConversationMemory {
     final keepPeriod = comparesLast ||
         !RulePlanner.namesPeriod(query) ||
         (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType));
-    final before = comparesLast ? DateTime(last.targetYear!, last.targetMonth! - 1) : null;
+    final targetMonth = keepPeriod ? last.targetMonth : newPlan.targetMonth;
+    final targetYear = keepPeriod ? last.targetYear : newPlan.targetYear;
+    // A comparison follow-up with no second month ("and last month?") keeps the same pair when
+    // the period is kept, and otherwise compares its month with the one before.
+    final before = comparesLast
+        ? DateTime(last.targetYear!, last.targetMonth! - 1)
+        : responseType == 'comparison' && newPlan.comparisonMonth == null && targetMonth != null && targetYear != null
+            ? (keepPeriod && last.comparisonMonth != null && last.comparisonYear != null
+                ? DateTime(last.comparisonYear!, last.comparisonMonth!)
+                : DateTime(targetYear, targetMonth - 1))
+            : null;
     final merged = ExecutionPlan(
       intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
       responseType: responseType,
@@ -183,8 +193,8 @@ class ConversationMemory {
       category: newEntity ? newPlan.category : last.category,
       minAmount: newPlan.minAmount ?? last.minAmount,
       maxAmount: newPlan.maxAmount ?? last.maxAmount,
-      targetMonth: keepPeriod ? last.targetMonth : newPlan.targetMonth,
-      targetYear: keepPeriod ? last.targetYear : newPlan.targetYear,
+      targetMonth: targetMonth,
+      targetYear: targetYear,
       comparisonMonth: before?.month ?? newPlan.comparisonMonth,
       comparisonYear: before?.year ?? newPlan.comparisonYear,
       paymentMethod: newPlan.paymentMethod ?? last.paymentMethod,

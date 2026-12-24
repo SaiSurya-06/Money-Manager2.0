@@ -569,6 +569,24 @@ void main() {
       final budget = await say('and in 2025?');
       expect((budget.responseType, budget.targetMonth, budget.targetYear), ('budget_status', 11, 2026));
     });
+
+    test('MISS-03 a follow-up to a comparison compares too, never with "all recorded dates"', () async {
+      for (final (first, next, months) in [
+        ('Why did expenses increase?', 'and last month?', (11, 2026, 10, 2026)),
+        ('Why did expenses increase?', 'what about November?', (11, 2026, 10, 2026)),
+        ('compare November vs October', 'and in October?', (10, 2026, 9, 2026)),
+        // With the period kept, the pair asked about is kept.
+        ('compare November vs June', 'only above 500', (11, 2026, 6, 2026)),
+      ]) {
+        final memory = ConversationMemory();
+        Future<ExecutionPlan> say(String q) async =>
+            memory.mergeNewPlan(await planner().plan(q, memory), query: q);
+        await say(first);
+        final p = await say(next);
+        expect((p.responseType, (p.targetMonth, p.targetYear, p.comparisonMonth, p.comparisonYear)), ('comparison', months),
+            reason: '$first >> $next');
+      }
+    });
   });
 
   group('105 digit grouping and saved cards', () {
