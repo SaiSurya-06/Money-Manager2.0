@@ -130,6 +130,66 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     );
   }
 
+  /// The net worth card's contents: with Safe to Spend Today, the net worth above a divider and Safe to
+  /// Spend Today below it, each centred in its half; without it, spread over the card as before.
+  Widget _netWorthLayout(({double amount, bool hasLimit, bool capped})? safe, List<Widget> netWorth) {
+    if (safe == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: netWorth,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: netWorth,
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Divider(color: Colors.white24, height: 1, thickness: 1),
+        ),
+        Expanded(
+          flex: 2,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text(
+                'SAFE TO SPEND TODAY',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.5),
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: double.infinity,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    // No budget or plan: there is no allowance to show, and 0 would read as none left.
+                    safe.hasLimit ? CurrencyFormatter.format(safe.amount, widget.currency) : 'Set a budget to see this',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: safe.hasLimit ? 22 : 12,
+                      fontWeight: safe.hasLimit ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Figures that loaded without a score mean there are no records yet, not a failure (AN-14).
@@ -191,10 +251,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                   ],
                 ),
                 padding: const EdgeInsets.only(left: 20, right: 20, top: 16, bottom: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+                child: _netWorthLayout(safe, [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -271,37 +328,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                         ),
                       ],
                     ),
-                    if (safe != null) ...[
-                      const Divider(color: Colors.white24, height: 1, thickness: 1),
-                      const Text(
-                        'SAFE TO SPEND TODAY',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            // No budget or plan: there is no allowance to show, and 0 would read as none left.
-                            safe.hasLimit ? CurrencyFormatter.format(safe.amount, widget.currency) : 'Set a budget to see this',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: safe.hasLimit ? 20 : 12,
-                              fontWeight: safe.hasLimit ? FontWeight.w800 : FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                ]),
               ),
             ),
             
