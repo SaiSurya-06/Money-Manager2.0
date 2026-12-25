@@ -7,8 +7,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/analytics_provider.dart';
 import '../../providers/transactions_provider.dart';
 import '../../providers/accounts_provider.dart';
-import '../transactions/transaction_form.dart';
 import '../transactions/quick_add_sheet.dart';
+import '../analytics/trend_analytics_page.dart' show safeToSpendTodayProvider;
 import '../../widgets/common/toast_notification.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/utils/motion.dart';
@@ -91,34 +91,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             child: child,
           ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            FloatingActionButton.extended(
-              heroTag: 'quick-add',
-              tooltip: 'Quick add by typing',
-              onPressed: () => showQuickAddSheet(context),
-              icon: const Icon(Icons.edit_note),
-              label: const Text('Quick add'),
-            ),
-            const SizedBox(height: 12),
-            FloatingActionButton(
-              heroTag: 'add-transaction',
-              tooltip: 'Add transaction',
-              onPressed: () {
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (context) => const TransactionForm(),
-                );
-              },
-              backgroundColor: AppColors.expense,
-              foregroundColor: Colors.white,
-              child: const Icon(Icons.add),
-            ),
-          ],
+        // The full form opens from the Ledger's add button; the Dashboard keeps Quick add only.
+        child: FloatingActionButton.extended(
+          heroTag: 'quick-add',
+          tooltip: 'Quick add by typing',
+          onPressed: () => showQuickAddSheet(context),
+          icon: const Icon(Icons.edit_note),
+          label: const Text('Quick add'),
         ),
       ),
       body: AnalyticsLoadGuard(child: SafeArea(
@@ -236,6 +215,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     healthScore: analyticsState.displayedHealthScore,
                     currency: currency,
                     isLoading: showSkeleton,
+                    safeToday: ref.watch(safeToSpendTodayProvider),
                   ),
                   
                   const SizedBox(height: 20),

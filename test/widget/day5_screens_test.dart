@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/pages/budgets/budgets_page.dart';
 import 'package:money_manager/pages/more/chatbot_page.dart';
 import 'package:money_manager/pages/dashboard/dashboard_page.dart';
+import 'package:money_manager/pages/analytics/trend_analytics_page.dart' show safeToSpendTodayProvider;
 import 'package:money_manager/pages/dashboard/widgets/calendar_widget.dart';
 import 'package:money_manager/pages/dashboard/widgets/today_summary_card.dart';
 import 'package:money_manager/providers/accounts_provider.dart';
@@ -94,6 +95,8 @@ void main() {
           authProvider.overrideWith((_) => TestAuth()),
           transactionsProvider.overrideWith((ref) => TestTransactions(ref, [testExpense(1, 'UAT_Row')])),
           analyticsProvider.overrideWith((ref) => analytics = _Analytics(ref, initial)),
+          // Budgets come from the database, which these tests do not open.
+          safeToSpendTodayProvider.overrideWithValue((amount: 1500.0, hasLimit: true, capped: false)),
         ],
         child: MaterialApp(theme: ThemeData.dark(), home: const DashboardPage()),
       ));
@@ -108,6 +111,9 @@ void main() {
       analytics.publish(_figures());
       await tester.pump(const Duration(seconds: 2));
       expect(find.byType(TodaySummaryCard), findsOneWidget);
+      expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget, reason: 'shown with the net worth');
+      expect(find.byTooltip('Quick add by typing'), findsOneWidget);
+      expect(find.byTooltip('Add transaction'), findsNothing, reason: 'the full form opens from the Ledger');
 
       analytics.publish(_figures(isLoading: true));
       await tester.pump();

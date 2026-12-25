@@ -165,6 +165,28 @@ final currentMonthBudgetsProvider =
   );
 });
 
+/// Safe to Spend Today, the figure the Money Map shows for today, capped by spending dated later this month,
+/// so Trend Analytics, the Money Map and the Dashboard agree (#68). An overspent day stays negative (MISS-3);
+/// with no limit set there is no allowance to be over, so it stays 0. [capped] when spending dated later this
+/// month leaves less than today's own allowance.
+final safeToSpendTodayProvider = Provider<({double amount, bool hasLimit, bool capped})>((ref) {
+  final transactions = ref.watch(transactionsProvider.select((s) => s.transactions));
+  final thisMonth = ref.watch(currentMonthBudgetsProvider).valueOrNull;
+  final now = DateTime.now();
+  final limitMinor = thisMonth?.limitMinor ?? 0;
+  final day = DailySpendingCalculator.calculate(
+    year: now.year,
+    month: now.month,
+    monthlyBudgetMinor: limitMinor,
+    transactions: moneyMapSpending(thisMonth?.budgets ?? const <Budget>[], transactions),
+  );
+  return (
+    amount: day.today == null || limitMinor <= 0 ? 0.0 : day.safeTodayMinor! / 100,
+    hasLimit: limitMinor > 0,
+    capped: day.today != null && day.safeTodayMinor! < day.today!.remainingMinor,
+  );
+});
+
 final analyticsDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
 final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
@@ -175,8 +197,6 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final selectedRange = ref.watch(analyticsDateRangeProvider);
 
   final transactions = transactionsState.transactions;
-  final thisMonth = ref.watch(currentMonthBudgetsProvider).valueOrNull;
-  final budgets = thisMonth?.budgets ?? const <Budget>[];
   final categories = categoriesState.categories;
   final totalBalance = ref.watch(activeNetWorthMinorProvider) / 100;
   final cashAccounts = accountsState.accounts.where((a) => !a.isArchived && a.type != 'Credit Card');
@@ -259,19 +279,7 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
   final double projectedMonthEndBalance = cashBalance - (dailyBurnRate * daysRemaining);
   final double runwayDays = dailyBurnRate > 0 ? (cashBalance / dailyBurnRate) : double.infinity;
 
-  // The same figure the Money Map shows for today, capped by spending dated later this month,
-  // so both agree (#68).
-  final daySummary = DailySpendingCalculator.calculate(
-    year: currentYear,
-    month: currentMonth,
-    monthlyBudgetMinor: thisMonth?.limitMinor ?? 0,
-    transactions: moneyMapSpending(budgets, transactions),
-  );
-  // An overspent day stays negative, as on the Money Map (MISS-3); with no limit set there is
-  // no allowance to be over, so it stays 0.
-  final double safeToSpendToday = daySummary.today == null || (thisMonth?.limitMinor ?? 0) <= 0
-      ? 0.0
-      : daySummary.safeTodayMinor! / 100;
+  final safeToday = ref.watch(safeToSpendTodayProvider);
 
   // Velocity and acceleration set each month's 1st up to today's day against the same days of
   // the months before; a part month against whole ones read as falling spending (AN-03).
@@ -310,9 +318,9 @@ final derivedAnalyticsProvider = Provider<DerivedAnalyticsValues>((ref) {
     dailyBurnRate: dailyBurnRate,
     projectedMonthEndBalance: projectedMonthEndBalance,
     runwayDays: runwayDays,
-    safeToSpendToday: safeToSpendToday,
-    hasSpendingLimit: (thisMonth?.limitMinor ?? 0) > 0,
-    safeToSpendCapped: daySummary.today != null && daySummary.safeTodayMinor! < daySummary.today!.remainingMinor,
+    safeToSpendToday: safeToday.amount,
+    hasSpendingLimit: safeToday.hasLimit,
+    safeToSpendCapped: safeToday.capped,
     velocity: velocity,
     acceleration: acceleration,
     velocityTrendText: velocityTrendText,

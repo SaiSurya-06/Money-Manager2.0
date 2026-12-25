@@ -33,6 +33,9 @@ class SummaryCards extends ConsumerStatefulWidget {
   final String currency;
   final bool isLoading;
 
+  /// Safe to Spend Today (safeToSpendTodayProvider), shown under the net worth when given.
+  final ({double amount, bool hasLimit, bool capped})? safeToday;
+
   const SummaryCards({
     super.key,
     required this.totalBalance,
@@ -42,6 +45,7 @@ class SummaryCards extends ConsumerStatefulWidget {
     required this.healthScore,
     required this.currency,
     required this.isLoading,
+    this.safeToday,
   });
 
   @override
@@ -131,18 +135,21 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     // Figures that loaded without a score mean there are no records yet, not a failure (AN-14).
     final loaded = ref.watch(analyticsProvider.select((s) => s.hasData && s.errorMessage == null));
     final noRecords = widget.healthScore == null && loaded;
+    final safe = widget.safeToday;
+    // Both top cards share one height, grown with the text size; Safe to Spend Today needs more room.
+    final topHeight = (safe == null ? 140.0 : 188.0) * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
     if (widget.isLoading) {
-      return const Column(
+      return Column(
         children: [
           Row(
             children: [
-              Expanded(flex: 3, child: SkeletonLoader(height: 140, borderRadius: 24)),
-              SizedBox(width: 12),
-              Expanded(flex: 2, child: SkeletonLoader(height: 140, borderRadius: 24)),
+              Expanded(flex: 3, child: SkeletonLoader(height: topHeight, borderRadius: 24)),
+              const SizedBox(width: 12),
+              Expanded(flex: 2, child: SkeletonLoader(height: topHeight, borderRadius: 24)),
             ],
           ),
-          SizedBox(height: 12),
-          Row(
+          const SizedBox(height: 12),
+          const Row(
             children: [
               Expanded(child: SkeletonLoader(height: 90, borderRadius: 16)),
               SizedBox(width: 12),
@@ -167,7 +174,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
             Expanded(
               flex: 3,
               child: Container(
-                height: 140 * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0),
+                height: topHeight,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
                   gradient: const LinearGradient(
@@ -264,6 +271,35 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                         ),
                       ],
                     ),
+                    if (safe != null) ...[
+                      const Divider(color: Colors.white24, height: 1, thickness: 1),
+                      const Text(
+                        'SAFE TO SPEND TODAY',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            // No budget or plan: there is no allowance to show, and 0 would read as none left.
+                            safe.hasLimit ? CurrencyFormatter.format(safe.amount, widget.currency) : 'Set a budget to see this',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: safe.hasLimit ? 20 : 12,
+                              fontWeight: safe.hasLimit ? FontWeight.w800 : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -277,7 +313,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
               child: GlassmorphismCard(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                 child: SizedBox(
-                  height: 112, // match height with main container minus padding/margins
+                  height: topHeight - 28, // the net worth card's height less this card's padding
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
