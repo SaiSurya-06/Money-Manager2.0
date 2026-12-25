@@ -184,7 +184,9 @@ void main() {
             reason: 'the split part counts, and the private record counts in its category as in the month figures');
         expect(await asked(merchant: 'shopping', month: 11, year: 2026),
             {'category': 'shopping', 'period': '2026-11', 'spending': 3000.0, 'records': 1});
-        expect(await asked(merchant: 'nykaa', month: 11, year: 2026), isNull);
+        expect(await asked(merchant: 'nykaa', month: 11, year: 2026),
+            {'merchant': 'nykaa', 'period': '2026-11', 'spending': 0.0, 'records': 0},
+            reason: 'no match is sent as no match, so the AI does not guess');
         expect(await asked(month: 11, year: 2026), isNull, reason: 'the months sent already hold November');
 
         // The chat passes on what its plan of the question names.

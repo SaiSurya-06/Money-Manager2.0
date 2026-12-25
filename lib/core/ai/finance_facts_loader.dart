@@ -352,7 +352,16 @@ class FinanceFactsLoader {
 
     if (merchant != null || category != null) {
       // A word read as a merchant can be the user's own category ("spent on shopping").
-      return await spending(merchant, category) ?? (category == null ? await spending(null, merchant) : null);
+      // Nothing matching is said, so the AI does not guess that the app keeps no merchant names.
+      return await spending(merchant, category) ??
+          (category == null ? await spending(null, merchant) : null) ??
+          {
+            if (merchant != null) 'merchant': merchant,
+            if (category != null) 'category': category,
+            'period': period,
+            'spending': 0.0,
+            'records': 0,
+          };
     }
     if (start == null || lower.compareTo(windowStart) >= 0) return null; // the months sent hold it
     final t = (await db.rawQuery('''
