@@ -221,6 +221,11 @@ void main() {
           'type': 'transfer', 'date': '2026-09-05', 'transfer_to_account_id': cash, 'created_at': '2026-09-05',
         });
         expect(await chatFullMonths(db, today), 2, reason: 'October and November');
+        for (final m in ['01', '02', '03', '04', '05', '06', '07', '08', '09']) {
+          await add(bank, 'UAT_Lunch', food, 20000, 'expense', '2026-$m-05');
+        }
+        expect(await chatFullMonths(db, today), FinanceFactsLoader.monthsBack,
+            reason: 'only the months the AI averages, so both answers name the same count');
       });
 
       test('the spendable balance leaves out cards and investments, as the offline assistant does', () async {
@@ -231,6 +236,8 @@ void main() {
         await addAccount('UAT_Old wallet', 900000, archived: 1);
         final s = (await FinanceFactsLoader.load(db, today: today))['summary'] as Map;
         expect(s['spendable_balance'], 350000.0);
+        // A purchase is paid from what is left once the card is paid too.
+        expect((s['credit_cards_owed'], s['left_after_bills_and_cards']), (20000.0, 330000.0));
       });
 
       test('a month holding only a move between own accounts changes no average', () async {
@@ -407,6 +414,7 @@ void main() {
         expect((s['average_monthly_surplus'], s['average_left_after_loan_payments']), (54000.0, 52000.0),
             reason: 'the linked loan is paid out of the surplus');
         expect(s['spendable_balance'], 105000.0, reason: 'UAT_Bank and UAT_Cash');
+        expect(s['credit_cards_owed'], 0.0, reason: 'the card account the home loan is paid into is that loan');
         expect((s['goal_saving_needed_per_month'], s['recurring_bills_per_month']), (10000.0, 20000.0));
         expect((s['this_month'] as Map)['spending_so_far'], 3500.0, reason: 'a private record still counts');
         expect(all, isNot(contains('Secret gift')));
@@ -531,7 +539,7 @@ void main() {
       for (final key in [
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
-        'bills_still_due_this_month', 'next_due',
+        'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }

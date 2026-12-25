@@ -97,12 +97,15 @@ Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, 
 
 /// The full months before [today]'s month that hold income or spending, from the first full month of records:
 /// the months an offline answer rests on, counted as the AI's months_averaged is. A month with only moves
-/// between the user's own accounts does not count.
+/// between the user's own accounts does not count. Only the months the AI averages count, so both
+/// confidence lines name the same months.
 Future<int> chatFullMonths(DatabaseExecutor db, DateTime today) async {
   final first = (await db.rawQuery('SELECT MIN(date) AS d FROM transaction_log')).first['d'] as String?;
   final firstRecord = first == null || first.length < 10 ? null : DateTime.tryParse(first.substring(0, 10));
   if (firstRecord == null) return 0;
-  final firstFull = DateTime(firstRecord.year, firstRecord.month + (firstRecord.day == 1 ? 0 : 1));
+  final window = DateTime(today.year, today.month - FinanceFactsLoader.monthsBack);
+  final started = DateTime(firstRecord.year, firstRecord.month + (firstRecord.day == 1 ? 0 : 1));
+  final firstFull = started.isAfter(window) ? started : window;
   final row = (await db.rawQuery('''
     SELECT COUNT(DISTINCT strftime('%Y-%m', r.date)) AS n FROM ${LedgerRules.totalRows} r
     WHERE (${LedgerRules.income('r')} OR ${LedgerRules.spending('r')}) AND r.amount_minor != 0
@@ -2168,8 +2171,12 @@ Widget assistantText(String text, TextStyle style) {
   final parts = text.split('**');
   if (parts.length.isEven) parts[parts.length - 2] += '**${parts.removeLast()}'; // a stray marker stays as typed
   if (parts.length == 1) return Text(text, style: style);
-  return Text.rich(TextSpan(style: style, children: [
-    for (var i = 0; i < parts.length; i++)
-      TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.bold) : null),
-  ]));
+  return Text.rich(
+    TextSpan(style: style, children: [
+      for (var i = 0; i < parts.length; i++)
+        TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.bold) : null),
+    ]),
+    // One plain label, so a screen reader reads the whole answer, not nothing or its pieces.
+    semanticsLabel: parts.join(),
+  );
 }

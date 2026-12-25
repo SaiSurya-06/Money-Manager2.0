@@ -19,7 +19,8 @@ import 'finance_facts.dart';
 class FinanceFactsLoader {
   FinanceFactsLoader._();
 
-  static const _monthsBack = 6;
+  /// The full months sent before this one: the most the averages can cover.
+  static const monthsBack = 6;
   static const _recentDays = 60;
   static const _recentCap = 60;
 
@@ -30,7 +31,7 @@ class FinanceFactsLoader {
   static Future<Map<String, Object?>> load(DatabaseExecutor db,
       {DateTime? today, String currency = 'INR', String? merchant, String? category, int? month, int? year}) async {
     final now = today ?? DateTime.now();
-    final from = FinanceFacts.monthKey(DateTime(now.year, now.month - _monthsBack));
+    final from = FinanceFacts.monthKey(DateTime(now.year, now.month - monthsBack));
     final rupees = FinanceFacts.rupees;
     // This month counts whole, as the Dashboard and budgets do; a later month is not sent, and the
     // projection and recent records stop at today.
@@ -227,6 +228,16 @@ class FinanceFactsLoader {
       LIMIT $_recentCap
     ''', [now.subtract(const Duration(days: _recentDays)).toIso8601String().substring(0, 10), tomorrow]);
 
+    // The offline assistant's rule: active accounts other than cards (debt) and investments.
+    final spendable = worth.accounts
+        .where((a) => a.type != 'Credit Card' && a.type != 'Investment')
+        .fold<int>(0, (s, a) => s + a.balanceMinorUnits);
+    // What the cards owe is paid from that money. A card account a loan is paid into is that loan, not a card bill.
+    final loanAccounts = {for (final d in worth.debts) d.linkedAccountId};
+    final cardsOwed = worth.accounts
+        .where((a) => a.type == 'Credit Card' && a.balanceMinorUnits < 0 && !loanAccounts.contains(a.id))
+        .fold<int>(0, (s, a) => s - a.balanceMinorUnits);
+
     final asked = await _askedAbout(db, '$from-01', nextMonth,
         merchant: merchant, category: category, month: month, year: year);
 
@@ -250,11 +261,10 @@ class FinanceFactsLoader {
           for (final r in sameCategories) r['category'] as String: rupees(r['total'] as int),
         },
       )
-        // The offline assistant's rule: active accounts other than cards (debt) and investments.
-        ..['spendable_balance'] = rupees(worth.accounts
-            .where((a) => a.type != 'Credit Card' && a.type != 'Investment')
-            .fold<int>(0, (s, a) => s + a.balanceMinorUnits))
-        ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth),
+        ..['spendable_balance'] = rupees(spendable)
+        ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth)
+        ..['credit_cards_owed'] = rupees(cardsOwed)
+        ..['left_after_bills_and_cards'] = rupees(spendable - billsLeftThisMonth - cardsOwed),
       'net_worth': rupees(worth.minor),
       'accounts': [
         for (final a in worth.accounts) {'name': a.name, 'type': a.type, 'balance': a.balance}
