@@ -179,6 +179,7 @@ class AiClient {
     }
 
     tries = 0;
+    thinkingTokens = null;
     _sent = Stopwatch()..start();
 
     try {
@@ -196,6 +197,8 @@ class AiClient {
   /// reply's headers came after it was first sent.
   int tries = 0;
   Duration? headersAfter;
+  /// The reasoning tokens the last streamed answer used, when the service reports them.
+  int? thinkingTokens;
   Stopwatch? _sent;
 
   Future<String> _streamOnce(Uri url, String body, void Function(String) onText, Completer<void>? stop) {
@@ -255,6 +258,11 @@ class AiClient {
                 done = true;
             }
             return;
+          }
+          final usage = json['usage'];
+          if (usage is Map && usage['completion_tokens_details'] is Map) {
+            final r = (usage['completion_tokens_details'] as Map)['reasoning_tokens'];
+            if (r is int) thinkingTokens = r;
           }
           final choices = json['choices'];
           if (choices is! List || choices.isEmpty || choices.first is! Map) return;

@@ -814,6 +814,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             '${firstWords == null ? '' : ' · first words ${secs(firstWords!)} s'}'
             ' · ${secs(DateTime.now().difference(started))} s'
             ' · tries ${client.tries}${client.headersAfter == null ? '' : ' · headers ${secs(client.headersAfter!)} s'}'
+            '${client.thinkingTokens == null ? '' : ' · thinking ${client.thinkingTokens} tokens'}'
             ' · data ${jsonEncode(facts).length} chars'
         : '';
     try {
@@ -854,7 +855,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         return true;
       }
       _pauseAi(connection, e);
-      await _addBotText('${e.message} I answered on this phone instead.');
+      await _addBotText('${e.message} I answered on this phone instead.${timing()}');
     } catch (e) {
       // The error only, never the request or the reply: they hold the user's figures.
       AppLogger.w('AI answer could not be used: ${e.runtimeType}', tag: 'ChatbotPage');
