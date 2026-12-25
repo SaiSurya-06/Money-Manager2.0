@@ -550,8 +550,9 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
 
     return Padding(
       padding: const EdgeInsets.only(right: 8.0),
-      child: ChoiceChip(
+      child: Builder(builder: (chipContext) => ChoiceChip(
         label: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 16, color: active ? Colors.white : Colors.grey),
             const SizedBox(width: 6),
@@ -562,6 +563,8 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
         onSelected: (selected) {
           if (selected) {
             setState(() => _activeTab = index);
+            // A tab half past the screen edge is brought fully into view, so its name is never cut off.
+            Scrollable.ensureVisible(chipContext, alignment: 0.5, duration: const Duration(milliseconds: 250));
           }
         },
         selectedColor: AppColors.expense,
@@ -571,7 +574,7 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
           fontWeight: active ? FontWeight.bold : FontWeight.normal,
           fontSize: 12,
         ),
-      ),
+      )),
     );
   }
 }
