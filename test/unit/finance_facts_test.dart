@@ -186,7 +186,9 @@ void main() {
             {'category': 'shopping', 'period': '2026-11', 'spending': 3000.0, 'records': 1});
         expect(await asked(merchant: 'nykaa', month: 11, year: 2026),
             {'merchant': 'nykaa', 'period': '2026-11', 'spending': 0.0, 'records': 0},
-            reason: 'no match is sent as no match, so the AI does not guess');
+            reason: 'a shop nothing matched is sent as no match, so the AI does not guess');
+        expect(await asked(category: 'travel', month: 11, year: 2026), isNull,
+            reason: 'a category the planner named may not be the user\'s own name for it; the months hold its total');
         expect(await asked(month: 11, year: 2026), isNull, reason: 'the months sent already hold November');
 
         // The chat passes on what its plan of the question names.
