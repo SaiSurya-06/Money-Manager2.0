@@ -803,14 +803,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           aiRating: aiRating,
         ).line;
     // Test builds show which model answered, how long the figures took to read, when its first words came
-    // and how long it took in all.
+    // and how long it took in all; then how many times it was sent, when the reply's headers came after
+    // sending, and the size of the figures sent.
     Duration? factsTook;
     Duration? firstWords;
+    final client = AiClient(connection);
     String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
     String timing() => kDebugMode
         ? '\n${connection.model}${factsTook == null ? '' : ' · facts ${secs(factsTook!)} s'}'
             '${firstWords == null ? '' : ' · first words ${secs(firstWords!)} s'}'
             ' · ${secs(DateTime.now().difference(started))} s'
+            ' · tries ${client.tries}${client.headersAfter == null ? '' : ' · headers ${secs(client.headersAfter!)} s'}'
+            ' · data ${jsonEncode(facts).length} chars'
         : '';
     try {
       final reply = await _askAi(connection, (stopped, cancel) async {
@@ -819,7 +823,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         factsTook = DateTime.now().difference(started);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
-        return AiAssistant(AiClient(connection)).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
+        return AiAssistant(client).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
             onText: (soFar) {
           final visible = AiAssistant.visibleText(soFar);
           if (stopped() || visible == shown || !mounted) return;

@@ -172,6 +172,9 @@ class AiClient {
       onText(text);
     }
 
+    tries = 0;
+    _sent = Stopwatch()..start();
+
     try {
       return await _streamOnce(url, body, show, stop);
     } on AiException catch (e) {
@@ -183,13 +186,21 @@ class AiClient {
     }
   }
 
+  /// For the test builds' timing line: how many times the last streamed answer was sent, and when the
+  /// reply's headers came after it was first sent.
+  int tries = 0;
+  Duration? headersAfter;
+  Stopwatch? _sent;
+
   Future<String> _streamOnce(Uri url, String body, void Function(String) onText, Completer<void>? stop) {
     final abort = _abortOn(stop);
+    tries++;
     return _guard(() async {
         final request = http.AbortableRequest('POST', url, abortTrigger: abort.future)
           ..headers.addAll(_headers)
           ..body = body;
         final response = await _http.send(request).timeout(timeout);
+        headersAfter = _sent?.elapsed;
         if (response.statusCode != 200) {
           throw _failure(response.statusCode, await response.stream.toBytes().timeout(timeout));
         }
