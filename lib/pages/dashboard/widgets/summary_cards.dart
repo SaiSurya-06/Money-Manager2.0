@@ -14,6 +14,7 @@ import '../../../core/utils/category_icon_helper.dart';
 import '../../transactions/transaction_form.dart';
 import 'package:intl/intl.dart';
 import '../../../theme/app_theme.dart';
+import '../../analytics/widgets/overview_tab.dart' show safeTodayNote;
 
 /// The health score bands every screen uses, so one score has one label and colour (MISS-4).
 ({String label, Color color}) healthScoreBand(double? score) {
@@ -132,7 +133,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
 
   /// The net worth card's contents: with Safe to Spend Today, the net worth centred above a divider and
   /// Safe to Spend Today below it at its own height; without it, spread over the card as before.
-  Widget _netWorthLayout(({double amount, bool hasLimit, bool capped})? safe, List<Widget> netWorth) {
+  Widget _netWorthLayout(({double amount, bool hasLimit, bool capped})? safe, String? note, List<Widget> netWorth) {
     if (safe == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,6 +181,11 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                   ),
                 ),
               ),
+              if (note != null) ...[
+                const SizedBox(height: 2),
+                Text(note, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600)),
+              ],
             ],
         ),
       ],
@@ -192,8 +198,13 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final loaded = ref.watch(analyticsProvider.select((s) => s.hasData && s.errorMessage == null));
     final noRecords = widget.healthScore == null && loaded;
     final safe = widget.safeToday;
+    // Nothing or less than nothing left today gets the same reason Trend Analytics gives under it.
+    final note = safe != null && safe.hasLimit && safe.amount <= 0
+        ? safeTodayNote(safe.amount, hasLimit: true, capped: safe.capped).subtitle
+        : null;
     // Both top cards share one height, grown with the text size; Safe to Spend Today needs more room.
-    final topHeight = (safe == null ? 140.0 : 204.0) * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
+    final topHeight = (safe == null ? 140.0 : (note == null ? 204.0 : 230.0)) *
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
     if (widget.isLoading) {
       return Column(
         children: [
@@ -247,7 +258,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                   ],
                 ),
                 padding: const EdgeInsets.only(left: 20, right: 20, top: 16, bottom: 14),
-                child: _netWorthLayout(safe, [
+                child: _netWorthLayout(safe, note, [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
