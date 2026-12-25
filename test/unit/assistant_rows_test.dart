@@ -706,7 +706,10 @@ void main() {
         expect((await ask('how much income do i need to cover my expenses')).coaching.summary,
             'No spending is recorded yet, so I cannot work out the income you need.');
 
-        await add('UAT_Shop', 1200000, 'expense', day(0, now.day));
+        // Today is read here, not when the file loads, so a run that passes midnight still agrees with the app.
+        final now = DateTime.now();
+        final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        await add('UAT_Shop', 1200000, 'expense', today);
         final days = DateTime(now.year, now.month + 1, 0).day;
         final pace = CoachingEngine.money((1200000 * days ~/ now.day) / 100);
         // Before the 15th a pace from so few days is not an estimate (the facts send no figure).

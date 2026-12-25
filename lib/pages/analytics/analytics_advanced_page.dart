@@ -88,7 +88,8 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
   }
 
   Widget _loadError(String what) => Center(
-        child: Padding(
+        // Scrolls when the guide card leaves little room (small screens, large text).
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('Could not load $what.', style: const TextStyle(color: Colors.grey)),
