@@ -130,8 +130,8 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     );
   }
 
-  /// The net worth card's contents: with Safe to Spend Today, the net worth above a divider and Safe to
-  /// Spend Today below it, each centred in its half; without it, spread over the card as before.
+  /// The net worth card's contents: with Safe to Spend Today, the net worth centred above a divider and
+  /// Safe to Spend Today below it at its own height; without it, spread over the card as before.
   Widget _netWorthLayout(({double amount, bool hasLimit, bool capped})? safe, List<Widget> netWorth) {
     if (safe == null) {
       return Column(
@@ -144,7 +144,6 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          flex: 3,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -152,14 +151,12 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
           ),
         ),
         const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
+          padding: EdgeInsets.symmetric(vertical: 8),
           child: Divider(color: Colors.white24, height: 1, thickness: 1),
         ),
-        Expanded(
-          flex: 2,
-          child: Column(
+        Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
                 'SAFE TO SPEND TODAY',
@@ -184,7 +181,6 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                 ),
               ),
             ],
-          ),
         ),
       ],
     );
@@ -197,7 +193,7 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
     final noRecords = widget.healthScore == null && loaded;
     final safe = widget.safeToday;
     // Both top cards share one height, grown with the text size; Safe to Spend Today needs more room.
-    final topHeight = (safe == null ? 140.0 : 188.0) * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
+    final topHeight = (safe == null ? 140.0 : 204.0) * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
     if (widget.isLoading) {
       return Column(
         children: [
