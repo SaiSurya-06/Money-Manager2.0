@@ -76,7 +76,11 @@ class AiClient {
     final model = connection.model.toLowerCase();
     return switch (connection.providerId) {
       // Flash-Lite already thinks at minimal, or not at all.
-      'gemini' when !model.contains('lite') => const {'reasoning_effort': 'low'},
+      'gemini' when model.contains('lite') => const {},
+      // Gemini's thinking docs list minimal ("near-off thinking, lowest latency") only for these; it
+      // cannot be asked of others, and 2.5 models read it as low.
+      'gemini' when _geminiMinimal.any(model.contains) => const {'reasoning_effort': 'minimal'},
+      'gemini' => const {'reasoning_effort': 'low'},
       // GPT-5.1 to 5.4 do not reason unless asked.
       'openai' when RegExp(r'^(?:gpt-5(?!\.[1-4])|gpt-[6-9]|o\d)').hasMatch(model) => const {'reasoning_effort': 'low'},
       'groq' when model.contains('gpt-oss') => const {'reasoning_effort': 'low'},
@@ -86,6 +90,8 @@ class AiClient {
       _ => const {},
     };
   }
+
+  static const _geminiMinimal = ['gemini-3.6-flash', 'gemini-3-flash-preview'];
 
   // Models asked without the speed fields: ones that refused them, and OpenRouter models whose
   // list entry says low effort would not lower their default (see [listModels]).

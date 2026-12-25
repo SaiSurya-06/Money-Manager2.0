@@ -52,6 +52,11 @@ void main() {
       // Gemini Flash-Lite already thinks at minimal, or not at all.
       expect(await effort(AiProvider.gemini, 'gemini-3.5-flash-lite'), isNull);
       expect(await effort(AiProvider.gemini, 'gemini-3.8-flash'), 'low');
+      // Only the Flash models Gemini lists with minimal thinking are asked for it; 2.5 reads it as low.
+      expect(await effort(AiProvider.gemini, 'gemini-3.6-flash'), 'minimal');
+      expect(await effort(AiProvider.gemini, 'gemini-3-flash-preview'), 'minimal');
+      expect(await effort(AiProvider.gemini, 'gemini-2.5-flash'), 'low');
+      expect(await effort(AiProvider.gemini, 'gemini-3.1-pro-preview'), 'low');
     });
 
     test('OpenRouter: once its list is read, a model whose reasoning is off by default, or no deeper than low, '
