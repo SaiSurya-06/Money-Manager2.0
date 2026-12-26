@@ -170,6 +170,49 @@ void main() {
     expect(asked, 1);
   });
 
+  test('a busy Gemini model hands the question to Flash-Lite once, only where the caller allows it', () async {
+    AiClient.retryDelay = Duration.zero;
+    // Every request to [busyModel] gets [status]; any other model answers "OK".
+    (AiClient, List<String>) client(String model, {String busyModel = 'gemini-4-helium', int status = 503}) {
+      final asked = <String>[];
+      return (
+        AiClient(conn(AiProvider.gemini, model), httpClient: MockClient((r) async {
+          final m = (jsonDecode(r.body) as Map<String, dynamic>)['model'] as String;
+          asked.add(m);
+          return m == busyModel ? http.Response('{}', status) : http.Response(jsonEncode(openAiReply('OK')), 200);
+        })),
+        asked
+      );
+    }
+
+    final (busy, asked) = client('gemini-4-helium');
+    expect(await busy.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
+    expect(asked, ['gemini-4-helium', 'gemini-4-helium', AiClient.geminiLighter], reason: 'one retry, then the lighter model');
+    expect(busy.answeredBy, AiClient.geminiLighter);
+
+    // Over the chosen model's own rate limit: the lighter model has limits of its own.
+    final (limited, _) = client('gemini-4-helium', status: 429);
+    expect(await limited.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
+
+    // The connection check tests the chosen model only.
+    final (check, checkAsked) = client('gemini-4-helium');
+    await expectLater(check.complete(system: 'S', user: 'U'), throwsA(isA<AiException>()));
+    expect(checkAsked.toSet(), {'gemini-4-helium'});
+
+    // A Flash-Lite model has nothing lighter to hand to.
+    final (lite, liteAsked) = client('gemini-3.1-flash-lite', busyModel: 'gemini-3.1-flash-lite');
+    await expectLater(lite.complete(system: 'S', user: 'U', lighterWhenBusy: true), throwsA(isA<AiException>()));
+    expect(liteAsked.toSet(), {'gemini-3.1-flash-lite'});
+
+    // When the lighter model fails too, the chosen model's own failure is told.
+    final allBusy = AiClient(conn(AiProvider.gemini, 'gemini-4-helium'),
+        httpClient: MockClient((r) async => http.Response('{}',
+            (jsonDecode(r.body) as Map<String, dynamic>)['model'] == AiClient.geminiLighter ? 404 : 503)));
+    await expectLater(allBusy.complete(system: 'S', user: 'U', lighterWhenBusy: true),
+        throwsA(isA<AiException>().having((e) => e.status, 'status', 503)));
+    expect(allBusy.answeredBy, isNull);
+  });
+
   test('no connection is marked as a network failure; a refused or empty reply is not', () async {
     Future<AiException> failure(Future<http.Response> Function() reply,
         {AiProvider provider = AiProvider.gemini, String model = 'gemini-3.8-flash'}) async {

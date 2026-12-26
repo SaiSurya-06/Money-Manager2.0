@@ -101,12 +101,57 @@ class AiClient {
   /// streams, and [onText] gets the text so far each time more arrives. [allowEmpty] takes an
   /// empty reply as an answer: the connection check needs only a reply. When [cancel] completes, the
   /// request is aborted, so the service stops working (and billing) on it, and it is not tried again.
+  /// With [lighterWhenBusy], a busy or rate-limited Gemini model that has shown no words is asked
+  /// once more on [geminiLighter]; [answeredBy] then names it. The connection check leaves it off, as
+  /// it checks the chosen model.
   Future<String> complete(
       {required String system,
       required String user,
       void Function(String soFar)? onText,
       bool allowEmpty = false,
-      Future<void>? cancel}) async {
+      Future<void>? cancel,
+      bool lighterWhenBusy = false}) async {
+    answeredBy = null;
+    var shown = false;
+    var cancelled = false;
+    cancel?.then((_) => cancelled = true);
+    final show = onText == null
+        ? null
+        : (String text) {
+            if (text.isNotEmpty) shown = true;
+            onText(text);
+          };
+    try {
+      return await _completeOnModel(system, user, show, allowEmpty, cancel);
+    } on AiException catch (e) {
+      final lighter = connection.providerId == 'gemini' && !connection.model.toLowerCase().contains('lite')
+          ? geminiLighter
+          : null;
+      if (!lighterWhenBusy || lighter == null || shown || cancelled || !_overloaded.contains(e.status)) rethrow;
+      final other = AiClient(connection.withModel(lighter), httpClient: _http, timeout: timeout);
+      try {
+        final text = await other.complete(
+            system: system, user: user, onText: onText, allowEmpty: allowEmpty, cancel: cancel);
+        answeredBy = lighter;
+        return text;
+      } on AiException {
+        // The chosen model's own failure is the one worth telling.
+        throw e;
+      } finally {
+        tries += other.tries;
+        headersAfter = other.headersAfter ?? headersAfter;
+      }
+    }
+  }
+
+  /// Gemini's lighter Flash model, which has its own free-tier limits and is seldom as busy.
+  static const geminiLighter = 'gemini-3.5-flash-lite';
+
+  /// The model that wrote the last reply when it was not the chosen one; null when it was.
+  String? answeredBy;
+
+  Future<String> _completeOnModel(
+      String system, String user, void Function(String)? onText, bool allowEmpty, Future<void>? cancel) async {
     final id = '$_base ${connection.model}';
     final extras = !_plain.contains(id) && (_isClaude ? _claudeEffort || _claudeFallbacks : _reasoning.isNotEmpty);
     final stop = cancel == null ? null : Completer<void>();
@@ -390,6 +435,8 @@ class AiClient {
   // A busy or briefly failing server (Gemini's "model is overloaded" is a 503, Claude's 529) often
   // answers a moment later.
   static const _busy = {500, 502, 503, 504, 529};
+  // Busy, or over this model's own rate limit: another model may still answer.
+  static const _overloaded = {429, ..._busy};
 
   /// An abort trigger for one request, completed by a timeout or by [stop].
   static Completer<void> _abortOn(Completer<void>? stop) {

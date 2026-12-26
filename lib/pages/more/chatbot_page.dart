@@ -828,7 +828,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     final client = AiClient(connection);
     String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
     String timing() => kDebugMode
-        ? '\n${connection.model}${factsTook == null ? '' : ' · facts ${secs(factsTook!)} s'}'
+        ? '\n${client.answeredBy ?? connection.model}${factsTook == null ? '' : ' · facts ${secs(factsTook!)} s'}'
             '${firstWords == null ? '' : ' · first words ${secs(firstWords!)} s'}'
             ' · ${secs(DateTime.now().difference(started))} s'
             ' · tries ${client.tries}${client.headersAfter == null ? '' : ' · headers ${secs(client.headersAfter!)} s'}'
@@ -856,7 +856,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       // The phone's chart for the question stays under the AI's words, and is redrawn when the chat reopens.
       // Its follow-up questions are offered as chips; they are not saved.
       final extras = await _phoneExtras(text, plan);
-      await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}${timing()}',
+      // Said in every build: a lighter model may answer less fully than the one the user chose.
+      final lighter = client.answeredBy == null
+          ? ''
+          : '\n${client.answeredBy} answered, as ${connection.model} was busy.';
+      await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}$lighter${timing()}',
           chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;
     } on ChatStopped {

@@ -134,6 +134,7 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
           '${history.isEmpty ? '' : 'Earlier in this chat:\n$history\n'}Question: $question',
       onText: onText,
       cancel: cancel,
+      lighterWhenBusy: true,
     );
     return parseAnswer(reply);
   }
@@ -182,7 +183,8 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     final today = now();
     final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
     final reply =
-        await client.complete(system: instruction, user: 'Today is $date.\nMessage: $message', cancel: cancel);
+        await client.complete(
+            system: instruction, user: 'Today is $date.\nMessage: $message', cancel: cancel, lighterWhenBusy: true);
     final json = AiClient.jsonObject(reply);
     if (json == null) throw const AiException('The AI reply could not be read.');
     return switch (json['kind']) {
