@@ -6,6 +6,7 @@ import '../../models/transaction.dart';
 import '../analytics/recurrence_engine.dart';
 import '../finance/ledger_rules.dart';
 import '../finance/net_worth.dart';
+import '../utils/currency_formatter.dart';
 import 'finance_facts.dart';
 
 /// Reads the user's figures for their own AI. Only called when the user asks
@@ -244,6 +245,8 @@ class FinanceFactsLoader {
     final cardsOwed = worth.accounts
         .where((a) => a.type == 'Credit Card' && a.balanceMinorUnits < 0 && !loanAccounts.contains(a.id))
         .fold<int>(0, (s, a) => s - a.balanceMinorUnits);
+    final left = spendable - billsLeftThisMonth - cardsOwed;
+    String money(int minor) => CurrencyFormatter.formatMinorUnits(minor, currency);
 
     final asked = await _askedAbout(db, '$from-01', nextMonth,
         merchant: merchant, category: category, month: month, year: year);
@@ -271,13 +274,15 @@ class FinanceFactsLoader {
         ..['spendable_balance'] = rupees(spendable)
         ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth)
         ..['credit_cards_owed'] = rupees(cardsOwed)
-        ..['left_after_bills_and_cards'] = rupees(spendable - billsLeftThisMonth - cardsOwed)
+        ..['left_after_bills_and_cards'] = rupees(left)
         // A purchase asked about gets the app's own yes or no, so no model works it out differently.
         ..addAll({
           if (purchaseMinor != null) ...{
             'purchase': rupees(purchaseMinor),
-            'left_after_purchase': rupees(spendable - billsLeftThisMonth - cardsOwed - purchaseMinor),
-            'can_afford': spendable - billsLeftThisMonth - cardsOwed - purchaseMinor > 0,
+            'left_after_purchase': rupees(left - purchaseMinor),
+            'can_afford': left - purchaseMinor > 0,
+            // Written here, symbols and all: Flash-Lite left the symbols out and wrote field names.
+            'purchase_sum': '${money(left)} - ${money(purchaseMinor)} = ${money(left - purchaseMinor)}',
           },
         }),
       'net_worth': rupees(worth.minor),

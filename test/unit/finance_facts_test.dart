@@ -244,6 +244,8 @@ void main() {
             (await FinanceFactsLoader.load(db, today: today, purchaseMinor: minor))['summary'] as Map;
         final small = await bought(300000);
         expect((small['purchase'], small['left_after_purchase'], small['can_afford']), (3000.0, 327000.0, true));
+        expect(small['purchase_sum'], '₹330,000.00 - ₹3,000.00 = ₹327,000.00');
+        expect((await bought(34000000))['purchase_sum'], '₹330,000.00 - ₹340,000.00 = -₹10,000.00');
         final all = await bought(33000000);
         expect((all['left_after_purchase'], all['can_afford']), (0.0, false), reason: 'nothing left is not affordable');
         final plan = await RulePlanner(now: () => today).plan('Can I afford 5000?', ConversationMemory());
@@ -552,7 +554,7 @@ void main() {
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
         'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
-        'can_afford', 'left_after_purchase', 'summary.purchase',
+        'can_afford', 'purchase_sum', 'summary.purchase',
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }
