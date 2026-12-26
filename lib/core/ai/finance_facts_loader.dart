@@ -246,7 +246,8 @@ class FinanceFactsLoader {
         .where((a) => a.type == 'Credit Card' && a.balanceMinorUnits < 0 && !loanAccounts.contains(a.id))
         .fold<int>(0, (s, a) => s - a.balanceMinorUnits);
     final left = spendable - billsLeftThisMonth - cardsOwed;
-    String money(int minor) => CurrencyFormatter.formatMinorUnits(minor, currency);
+    String money(int minor) =>
+        CurrencyFormatter.formatMinorUnits(minor, currency, locale: currency == 'INR' ? 'en_IN' : null);
 
     final asked = await _askedAbout(db, '$from-01', nextMonth,
         merchant: merchant, category: category, month: month, year: year);

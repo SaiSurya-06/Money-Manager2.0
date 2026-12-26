@@ -244,8 +244,8 @@ void main() {
             (await FinanceFactsLoader.load(db, today: today, purchaseMinor: minor))['summary'] as Map;
         final small = await bought(300000);
         expect((small['purchase'], small['left_after_purchase'], small['can_afford']), (3000.0, 327000.0, true));
-        expect(small['purchase_sum'], '₹330,000.00 - ₹3,000.00 = ₹327,000.00');
-        expect((await bought(34000000))['purchase_sum'], '₹330,000.00 - ₹340,000.00 = -₹10,000.00');
+        expect(small['purchase_sum'], '₹3,30,000.00 - ₹3,000.00 = ₹3,27,000.00');
+        expect((await bought(34000000))['purchase_sum'], '₹3,30,000.00 - ₹3,40,000.00 = -₹10,000.00');
         final all = await bought(33000000);
         expect((all['left_after_purchase'], all['can_afford']), (0.0, false), reason: 'nothing left is not affordable');
         final plan = await RulePlanner(now: () => today).plan('Can I afford 5000?', ConversationMemory());
