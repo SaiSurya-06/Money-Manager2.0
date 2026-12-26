@@ -187,7 +187,8 @@ void main() {
 
     final (busy, asked) = client('gemini-4-helium');
     expect(await busy.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
-    expect(asked, ['gemini-4-helium', 'gemini-4-helium', AiClient.geminiLighter], reason: 'one retry, then the lighter model');
+    expect(asked, ['gemini-4-helium', AiClient.geminiLighter],
+        reason: 'with a lighter model to hand to, the busy one is not asked again first');
     expect(busy.answeredBy, AiClient.geminiLighter);
 
     // Over the chosen model's own rate limit: the lighter model has limits of its own.
@@ -197,7 +198,7 @@ void main() {
     // The connection check tests the chosen model only.
     final (check, checkAsked) = client('gemini-4-helium');
     await expectLater(check.complete(system: 'S', user: 'U'), throwsA(isA<AiException>()));
-    expect(checkAsked.toSet(), {'gemini-4-helium'});
+    expect(checkAsked, ['gemini-4-helium', 'gemini-4-helium'], reason: 'it still asks a busy model once more');
 
     // A Flash-Lite model has nothing lighter to hand to.
     final (lite, liteAsked) = client('gemini-3.1-flash-lite', busyModel: 'gemini-3.1-flash-lite');

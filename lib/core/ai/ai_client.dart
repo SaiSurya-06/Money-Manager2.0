@@ -121,13 +121,16 @@ class AiClient {
             if (text.isNotEmpty) shown = true;
             onText(text);
           };
+    final lighter = lighterWhenBusy && connection.providerId == 'gemini' && !connection.model.toLowerCase().contains('lite')
+        ? geminiLighter
+        : null;
+    // With a lighter model to hand to, a busy chosen model is not asked again first: that wait is ~1.5 s plus
+    // a second busy reply, often 6-8 s in all.
+    _retryBusy = lighter == null;
     try {
       return await _completeOnModel(system, user, show, allowEmpty, cancel);
     } on AiException catch (e) {
-      final lighter = connection.providerId == 'gemini' && !connection.model.toLowerCase().contains('lite')
-          ? geminiLighter
-          : null;
-      if (!lighterWhenBusy || lighter == null || shown || cancelled || !_overloaded.contains(e.status)) rethrow;
+      if (lighter == null || shown || cancelled || !_overloaded.contains(e.status)) rethrow;
       final other = AiClient(connection.withModel(lighter), httpClient: _http, timeout: timeout);
       try {
         final text = await other.complete(
@@ -151,6 +154,9 @@ class AiClient {
 
   /// The model that wrote the last reply when it was not the chosen one; null when it was.
   String? answeredBy;
+
+  /// Whether a busy reply is asked once more on the same model (see [complete]).
+  bool _retryBusy = true;
 
   Future<String> _completeOnModel(
       String system, String user, void Function(String)? onText, bool allowEmpty, Future<void>? cancel) async {
@@ -233,7 +239,7 @@ class AiClient {
       return await _streamOnce(url, body, show, stop);
     } on AiException catch (e) {
       // A busy server is asked once more, as in [_send], unless words were already shown or it was stopped.
-      if (shown.isNotEmpty || !_busy.contains(e.status) || (stop?.isCompleted ?? false)) rethrow;
+      if (shown.isNotEmpty || !_busy.contains(e.status) || !_retryBusy || (stop?.isCompleted ?? false)) rethrow;
       await Future<void>.delayed(retryDelay);
       if (stop?.isCompleted ?? false) rethrow;
       return _streamOnce(url, body, show, stop);
@@ -459,7 +465,7 @@ class AiClient {
     }
 
     var response = await once();
-    if (_busy.contains(response.statusCode) && !(stop?.isCompleted ?? false)) {
+    if (_busy.contains(response.statusCode) && _retryBusy && !(stop?.isCompleted ?? false)) {
       await Future<void>.delayed(retryDelay);
       if (!(stop?.isCompleted ?? false)) response = await once();
     }

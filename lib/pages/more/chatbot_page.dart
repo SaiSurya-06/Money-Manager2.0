@@ -98,9 +98,12 @@ String chatAskingLine(String service, Duration waited, {bool figures = true}) {
 
 /// The figures the AI is given for a question read as [plan], with asked_about for the merchant, category or
 /// older month it names. A day or week has no month, so a merchant or category is not totalled over all dates.
-Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, {DateTime? today}) {
+/// A purchase [question] with a price also gets the app's yes or no.
+Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, {DateTime? today, String? question}) {
   final named = plan.timeFilter == null;
+  final price = plan.responseType == 'affordability' && question != null ? AssistantAmounts.price(question) : null;
   return FinanceFactsLoader.load(db,
+      purchaseMinor: price == null || price <= 0 ? null : (price * 100).round(),
       today: today,
       currency: CurrencyFormatter.displayCurrency,
       merchant: named ? plan.merchant : null,
@@ -838,7 +841,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       final reply = await _askAi(connection, (stopped, cancel) async {
         final db = await AppDatabase.instance.database;
-        facts = await chatFacts(db, plan);
+        facts = await chatFacts(db, plan, question: text);
         factsTook = DateTime.now().difference(started);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
@@ -859,7 +862,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       // Said in every build: a lighter model may answer less fully than the one the user chose.
       final lighter = client.answeredBy == null
           ? ''
-          : '\n${client.answeredBy} answered, as ${connection.model} was busy.';
+          : '\n${client.answeredBy} answered, as ${connection.model} was busy or at its limit.';
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}$lighter${timing()}',
           chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;

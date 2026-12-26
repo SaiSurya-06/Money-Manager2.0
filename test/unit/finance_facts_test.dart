@@ -238,6 +238,18 @@ void main() {
         expect(s['spendable_balance'], 350000.0);
         // A purchase is paid from what is left once the card is paid too.
         expect((s['credit_cards_owed'], s['left_after_bills_and_cards']), (20000.0, 330000.0));
+        expect(s.containsKey('can_afford'), isFalse, reason: 'no price was asked about');
+        // The phone works out the yes or no, so the AI cannot flip it.
+        Future<Map> bought(int minor) async =>
+            (await FinanceFactsLoader.load(db, today: today, purchaseMinor: minor))['summary'] as Map;
+        final small = await bought(300000);
+        expect((small['purchase'], small['left_after_purchase'], small['can_afford']), (3000.0, 327000.0, true));
+        final all = await bought(33000000);
+        expect((all['left_after_purchase'], all['can_afford']), (0.0, false), reason: 'nothing left is not affordable');
+        final plan = await RulePlanner(now: () => today).plan('Can I afford 5000?', ConversationMemory());
+        final asked = await chatFacts(db, plan, today: today, question: 'Can I afford 5000?');
+        expect(((asked['summary'] as Map)['purchase'], (asked['summary'] as Map)['can_afford']), (5000.0, true),
+            reason: plan.responseType);
       });
 
       test('a month holding only a move between own accounts changes no average', () async {
@@ -540,6 +552,7 @@ void main() {
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
         'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
+        'can_afford', 'left_after_purchase', 'summary.purchase',
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }

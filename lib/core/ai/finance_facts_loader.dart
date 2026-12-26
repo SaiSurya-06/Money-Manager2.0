@@ -27,9 +27,16 @@ class FinanceFactsLoader {
   static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 
   /// [merchant], [category], [month] and [year] are what the question asks
-  /// about, read on the phone; with them the facts also carry `asked_about`.
+  /// about, read on the phone; with them the facts also carry `asked_about`. [purchaseMinor] is the price in a
+  /// purchase question; with it the summary also carries the app's yes or no.
   static Future<Map<String, Object?>> load(DatabaseExecutor db,
-      {DateTime? today, String currency = 'INR', String? merchant, String? category, int? month, int? year}) async {
+      {DateTime? today,
+      String currency = 'INR',
+      String? merchant,
+      String? category,
+      int? month,
+      int? year,
+      int? purchaseMinor}) async {
     final now = today ?? DateTime.now();
     final from = FinanceFacts.monthKey(DateTime(now.year, now.month - monthsBack));
     final rupees = FinanceFacts.rupees;
@@ -264,7 +271,15 @@ class FinanceFactsLoader {
         ..['spendable_balance'] = rupees(spendable)
         ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth)
         ..['credit_cards_owed'] = rupees(cardsOwed)
-        ..['left_after_bills_and_cards'] = rupees(spendable - billsLeftThisMonth - cardsOwed),
+        ..['left_after_bills_and_cards'] = rupees(spendable - billsLeftThisMonth - cardsOwed)
+        // A purchase asked about gets the app's own yes or no, so no model works it out differently.
+        ..addAll({
+          if (purchaseMinor != null) ...{
+            'purchase': rupees(purchaseMinor),
+            'left_after_purchase': rupees(spendable - billsLeftThisMonth - cardsOwed - purchaseMinor),
+            'can_afford': spendable - billsLeftThisMonth - cardsOwed - purchaseMinor > 0,
+          },
+        }),
       'net_worth': rupees(worth.minor),
       'accounts': [
         for (final a in worth.accounts) {'name': a.name, 'type': a.type, 'balance': a.balance}
