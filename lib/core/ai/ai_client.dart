@@ -145,6 +145,8 @@ class AiClient {
   }
 
   /// Gemini's lighter Flash model, which has its own free-tier limits and is seldom as busy.
+  // shortcut: a fixed id from Gemini's model docs; a key without it gets the chosen model's failure, as
+  // before. Pick it from the key's model list once Connect keeps that list.
   static const geminiLighter = 'gemini-3.5-flash-lite';
 
   /// The model that wrote the last reply when it was not the chosen one; null when it was.
