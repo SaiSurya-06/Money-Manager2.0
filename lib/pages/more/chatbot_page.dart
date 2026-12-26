@@ -80,15 +80,17 @@ Future<T> chatUnlessStopped<T>(Future<T> work, Future<void> stop) =>
     Future.any([work, stop.then<T>((_) => throw const ChatStopped())]);
 
 /// The waiting line while the AI is asked: a step of the work every few seconds, then, once the service is
-/// slow, its name and the seconds waited.
-String chatAskingLine(String service, Duration waited) {
-  const steps = [
+/// slow, its name and the seconds waited. Without [figures] the AI gets only the typed message, so the steps
+/// do not speak of the records.
+String chatAskingLine(String service, Duration waited, {bool figures = true}) {
+  const withFigures = [
     (3, 'Reading your transactions…'),
     (8, 'Analyzing your spending…'),
     (15, 'Checking your budgets and bills…'),
     (25, 'Working out your answer…'),
   ];
-  for (final (until, line) in steps) {
+  const messageOnly = [(3, 'Reading your message…'), (25, 'Working out your answer…')];
+  for (final (until, line) in figures ? withFigures : messageOnly) {
     if (waited.inSeconds < until) return line;
   }
   return '$service is busy, still working on it… ${waited.inSeconds} s';
@@ -206,6 +208,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// The AI service being asked, and since when.
   String? _asking;
   DateTime _askedAt = DateTime.now();
+  bool _askingFigures = true;
 
   /// Completed by the Stop button; set only while the AI is asked.
   Completer<void>? _stop;
@@ -213,9 +216,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// [call] as the AI's request, which the user can stop: then [ChatStopped] is thrown at once and the late
   /// reply is dropped. [call] gets whether Stop was tapped, so a late streamed part is not shown, and the Stop
   /// future, which it passes to AiClient so the request itself is aborted and stops using the key.
-  Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped, Future<void> cancel) call) async {
+  Future<T> _askAi<T>(AiConnection connection, Future<T> Function(bool Function() stopped, Future<void> cancel) call,
+      {bool figures = true}) async {
     final stop = _stop = Completer<void>();
     _askedAt = DateTime.now();
+    _askingFigures = figures;
     if (mounted) setState(() => _asking = connection.provider.label);
     try {
       return await chatUnlessStopped(call(() => stop.isCompleted, stop.future), stop.future);
@@ -768,7 +773,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     if (connection != null) {
       try {
         final intent = await _askAi(
-            connection, (_, cancel) => AiAssistant(AiClient(connection)).understand(text, cancel: cancel));
+            connection, (_, cancel) => AiAssistant(AiClient(connection)).understand(text, cancel: cancel),
+            figures: false);
         switch (intent) {
           case QuestionIntent():
             if (intent.notice != null) await _addBotText(intent.notice!);
@@ -1951,7 +1957,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         child: StreamBuilder<void>(
                           stream: Stream<void>.periodic(const Duration(seconds: 1)),
                           builder: (context, _) {
-                            final line = chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt));
+                            final line = chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt),
+                                figures: _askingFigures);
                             return AnimatedSwitcher(
                               duration: const Duration(milliseconds: 300),
                               child: Text(line,
@@ -2077,8 +2084,18 @@ class _ThinkingDots extends StatefulWidget {
 }
 
 class _ThinkingDotsState extends State<_ThinkingDots> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // No ticking behind still dots.
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _pulse.stop();
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat();
+    }
+  }
 
   @override
   void dispose() {

@@ -29,5 +29,8 @@ void main() {
     expect(chatAskingLine('Claude', const Duration(seconds: 15)), 'Working out your answer…');
     expect(chatAskingLine('Claude', const Duration(seconds: 31, milliseconds: 900)),
         'Claude is busy, still working on it… 31 s');
+    // With figure sharing off the AI reads only the message, and the line says no more than that.
+    expect(chatAskingLine('Claude', const Duration(seconds: 6), figures: false), 'Working out your answer…');
+    expect(chatAskingLine('Claude', const Duration(seconds: 1), figures: false), 'Reading your message…');
   });
 }
