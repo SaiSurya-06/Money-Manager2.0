@@ -112,6 +112,7 @@ class AiClient {
       Future<void>? cancel,
       bool lighterWhenBusy = false}) async {
     answeredBy = null;
+    atLimit = false;
     var shown = false;
     var cancelled = false;
     cancel?.then((_) => cancelled = true);
@@ -136,6 +137,7 @@ class AiClient {
         final text = await other.complete(
             system: system, user: user, onText: onText, allowEmpty: allowEmpty, cancel: cancel);
         answeredBy = lighter;
+        atLimit = e.status == 429;
         return text;
       } on AiException {
         // The chosen model's own failure is the one worth telling.
@@ -154,6 +156,10 @@ class AiClient {
 
   /// The model that wrote the last reply when it was not the chosen one; null when it was.
   String? answeredBy;
+
+  /// With [answeredBy]: whether the chosen model was over its rate limit (the user's to wait out or raise),
+  /// not busy on the service's side.
+  bool atLimit = false;
 
   /// Whether a busy reply is asked once more on the same model (see [complete]).
   bool _retryBusy = true;

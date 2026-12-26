@@ -189,11 +189,12 @@ void main() {
     expect(await busy.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
     expect(asked, ['gemini-4-helium', AiClient.geminiLighter],
         reason: 'with a lighter model to hand to, the busy one is not asked again first');
-    expect(busy.answeredBy, AiClient.geminiLighter);
+    expect((busy.answeredBy, busy.atLimit), (AiClient.geminiLighter, false));
 
     // Over the chosen model's own rate limit: the lighter model has limits of its own.
     final (limited, _) = client('gemini-4-helium', status: 429);
     expect(await limited.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
+    expect(limited.atLimit, isTrue, reason: 'the note tells a used-up limit from a busy service');
 
     // The connection check tests the chosen model only.
     final (check, checkAsked) = client('gemini-4-helium');

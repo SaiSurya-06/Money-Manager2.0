@@ -862,7 +862,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       // Said in every build: a lighter model may answer less fully than the one the user chose.
       final lighter = client.answeredBy == null
           ? ''
-          : '\n${client.answeredBy} answered, as ${connection.model} was busy or at its limit.';
+          : '\n${client.answeredBy} answered, as ${connection.model} '
+              '${client.atLimit ? 'has reached its usage limit for now' : 'was busy'}.';
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}$lighter${timing()}',
           chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;
