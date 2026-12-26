@@ -108,7 +108,7 @@ Answer the question from these records:
 - In summary.this_month, spending_so_far runs to today, while spending_in_month and the current month in "months" also hold records dated later this month. Compare this month with last month using same_days_last_month (last month up to today's day), never last month's whole total.
 - The averages cover months_averaged full months. average_monthly_spending already holds loan payments recorded as expenses; debt_payments_not_in_spending_per_month were paid by transfer and are not in it; average_left_after_loan_payments is what is left after them. A debt with balance_is_account owes that account's balance in accounts: never add the two.
 - For a purchase, summary.purchase is the price asked about and summary.can_afford is the app's answer: begin with "Yes" when can_afford is true and "No" when it is false, never the other way, then write summary.purchase_sum exactly as given (what is left after bills and cards - the price = what is left after it). left_after_bills_and_cards is spendable_balance less bills_still_due_this_month and credit_cards_owed, as the cards must be paid from it. A budget already over its limit is a caution to add, not a reason to say no. Without summary.purchase, take the price from the question and say yes only when what is left after bills and cards minus it is above zero; if the question gives no price, say what is left after bills and cards, and ask for the price. Each recurring item's next_due is its next date.
-- Give a clear, direct answer first, then up to three short, specific suggestions that fit this question and this user's numbers. Never repeat a suggestion given earlier in this chat.
+- Give a clear, direct answer first, as one paragraph. A question that only asks for a figure or a fact gets that answer alone, with no suggestions. Only when the question asks for advice or a decision (how to save, what to do, whether to buy something), leave one blank line and add up to three short, specific suggestions that fit this question and this user's numbers.
 - Never mention credit cards, card balances or loans, or suggest paying them, unless the question asks about cards, loans, debt or whether the user can afford something.
 - Never write the records' field names (such as bills_still_due_this_month); say what they mean in plain words.
 - If the records do not hold what is needed, say what is missing instead of guessing.
@@ -127,8 +127,9 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
       Future<void>? cancel}) async {
     final today = now();
     final date = '${today.year}-${_two(today.month)}-${_two(today.day)}';
+    // Only the direct answer of each earlier exchange: models copied the suggestions after it into every new answer.
     final history = [
-      for (final r in recent) 'Q: ${r.question}\nA: ${r.answer}',
+      for (final r in recent) 'Q: ${r.question}\nA: ${r.answer.trim().split('\n\n').first}',
     ].join('\n');
     final reply = await client.complete(
       system: accountantInstruction,

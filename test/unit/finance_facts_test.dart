@@ -533,7 +533,8 @@ void main() {
       );
       final answer = await AiAssistant(client, now: () => today).answer(
           'how much should i earn to meet my expenses', {'net_worth': 19251.95},
-          recent: [(question: 'my balance?', answer: 'Net worth ₹19,251.95')]);
+          // The suggestions after an earlier answer are not sent back, or the AI repeats them.
+          recent: [(question: 'my balance?', answer: 'Net worth ₹19,251.95\n\nWatch your grocery spending.')]);
       final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
       final messages = body['messages'] as List;
       expect((answer.text, answer.rating), ('You need **₹65,000** a month.', 88));
