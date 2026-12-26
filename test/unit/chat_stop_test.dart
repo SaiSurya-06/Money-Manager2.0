@@ -23,8 +23,11 @@ void main() {
         throwsA(isA<FormatException>()));
   });
 
-  test('the waiting line names the service and the whole seconds waited', () {
-    expect(chatAskingLine('Claude', const Duration(milliseconds: 400)), 'Asking Claude…');
-    expect(chatAskingLine('Claude', const Duration(seconds: 6, milliseconds: 700)), 'Asking Claude… 6 s');
+  test('the waiting line steps through the work, then names a slow service and the whole seconds waited', () {
+    expect(chatAskingLine('Claude', const Duration(milliseconds: 400)), 'Reading your transactions…');
+    expect(chatAskingLine('Claude', const Duration(seconds: 6, milliseconds: 700)), 'Analyzing your spending…');
+    expect(chatAskingLine('Claude', const Duration(seconds: 15)), 'Working out your answer…');
+    expect(chatAskingLine('Claude', const Duration(seconds: 31, milliseconds: 900)),
+        'Claude is busy, still working on it… 31 s');
   });
 }

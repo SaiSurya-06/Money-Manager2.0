@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'widgets/health_score_component.dart';
 import '../../providers/analytics_provider.dart';
 import 'dart:convert';
@@ -78,9 +79,20 @@ class ChatStopped implements Exception {
 Future<T> chatUnlessStopped<T>(Future<T> work, Future<void> stop) =>
     Future.any([work, stop.then<T>((_) => throw const ChatStopped())]);
 
-/// The waiting line while the AI is asked: "Asking Claude… 6 s".
-String chatAskingLine(String service, Duration waited) =>
-    'Asking $service…${waited.inSeconds < 1 ? '' : ' ${waited.inSeconds} s'}';
+/// The waiting line while the AI is asked: a step of the work every few seconds, then, once the service is
+/// slow, its name and the seconds waited.
+String chatAskingLine(String service, Duration waited) {
+  const steps = [
+    (3, 'Reading your transactions…'),
+    (8, 'Analyzing your spending…'),
+    (15, 'Checking your budgets and bills…'),
+    (25, 'Working out your answer…'),
+  ];
+  for (final (until, line) in steps) {
+    if (waited.inSeconds < until) return line;
+  }
+  return '$service is busy, still working on it… ${waited.inSeconds} s';
+}
 
 /// The figures the AI is given for a question read as [plan], with asked_about for the merchant, category or
 /// older month it names. A day or week has no month, so a merchant or category is not totalled over all dates.
@@ -1922,7 +1934,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               child: Icon(Icons.psychology, size: 14, color: isDark ? Colors.tealAccent : Colors.teal),
             ),
             const SizedBox(width: 8),
-            Container(
+            // Flexible: the longest waiting line wraps beside the Stop button on narrow phones.
+            Flexible(child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: Colors.grey.withValues(alpha: 0.05),
@@ -1930,14 +1943,27 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               ),
               child: _asking == null
                   ? const Text('Investigating...', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic))
-                  // Ticks each second only while the AI is asked.
-                  : StreamBuilder<void>(
-                      stream: Stream<void>.periodic(const Duration(seconds: 1)),
-                      builder: (context, _) => Text(
-                          chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt)),
-                          style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
-                    ),
-            ),
+                  // Ticks each second only while the AI is asked; each new step fades in.
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      _ThinkingDots(color: isDark ? Colors.tealAccent : Colors.teal),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: StreamBuilder<void>(
+                          stream: Stream<void>.periodic(const Duration(seconds: 1)),
+                          builder: (context, _) {
+                            final line = chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt));
+                            return AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 300),
+                              child: Text(line,
+                                  // Keyed by the words before the seconds, so only a new step fades in.
+                                  key: ValueKey(line.split('…').first),
+                                  style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+                            );
+                          },
+                        ),
+                      ),
+                    ]),
+            )),
             if (_stop != null)
               TextButton.icon(
                 onPressed: _stopAi,
@@ -2037,6 +2063,50 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Three dots that pulse in turn while the AI works; still when the system asks for less motion.
+class _ThinkingDots extends StatefulWidget {
+  const _ThinkingDots({required this.color});
+  final Color color;
+
+  @override
+  State<_ThinkingDots> createState() => _ThinkingDotsState();
+}
+
+class _ThinkingDotsState extends State<_ThinkingDots> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  Widget _dot(double strength) => Container(
+        width: 6,
+        height: 6,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: BoxDecoration(
+            color: widget.color.withValues(alpha: 0.35 + 0.65 * strength), shape: BoxShape.circle),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return ExcludeSemantics(
+      child: still
+          ? Row(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < 3; i++) _dot(1)])
+          : AnimatedBuilder(
+              animation: _pulse,
+              builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                // Each dot peaks a third of a cycle after the one before it.
+                for (var i = 0; i < 3; i++) _dot(0.5 + 0.5 * math.sin(2 * math.pi * (_pulse.value - i / 3))),
+              ]),
+            ),
     );
   }
 }
