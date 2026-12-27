@@ -247,6 +247,63 @@ void main() {
             '400.00 spent, 1 record, 2026-11-01 to 2026-12-31, on all of Groceries (UAT_Monthly basket)');
       });
 
+      test('no total in words for several categories, what is left out, some records only, or days not read', () async {
+        final bank = await addAccount('UAT_Bank', 10000000);
+        final ids = <String, int>{
+          for (final c in ['Food & Dining', 'Shopping', 'Rent', 'Health', 'Pets']) c: await addCategory(c, 'expense'),
+        };
+        for (final (month, share) in [('2026-10', 50), ('2026-11', 75), ('2026-12', 100)]) {
+          await add(bank, 'Swiggy', ids['Food & Dining']!, 4000 * share, 'expense', '$month-05');
+          await add(bank, 'Ratna stores', ids['Food & Dining']!, 1200 * share, 'expense', '$month-06');
+          await add(bank, 'Myntra', ids['Shopping']!, 2000 * share, 'expense', '$month-07');
+          await add(bank, 'Apollo', ids['Health']!, 400 * share, 'expense', '$month-04');
+          await add(bank, 'Dog food', ids['Pets']!, 40 * share, 'expense', '$month-04');
+          await add(bank, 'UAT_House', ids['Rent']!, 1500000, 'expense', '$month-02');
+        }
+        await add(bank, 'UAT_House', ids['Rent']!, 1500000, 'expense', '2026-09-02');
+        Future<(String?, String?)> said(List<String> chat) async {
+          final memory = ConversationMemory();
+          late Map<String, Object?> facts;
+          for (final (i, question) in chat.indexed) {
+            final plan = memory.mergeNewPlan(await RulePlanner(now: () => today).plan(question, memory), query: question);
+            facts = await chatFacts(db, plan, today: today, question: question, earlier: chat.sublist(0, i));
+          }
+          final found = facts['matching_records'] as Map?;
+          String? plain(Object? s) => (s as String?)?.replaceAll(RegExp(r'[₹$]'), '');
+          return (plain(found?['finished_total'])?.split(' spent').first, plain(found?['spending_in_all_compared']));
+        }
+
+        for (final question in [
+          'how much on food and shopping this month', 'is my shopping more than food this month',
+          'how much did I spend without rent this month', 'how much is left after rent this month',
+          'food by upi this month', 'food payments above 2000 this month', 'food today vs yesterday', 'food on 5/12',
+        ]) {
+          expect(await said([question]), (null, null), reason: question);
+        }
+        for (final (question, total) in [
+          ('how much on food this month', '5,200.00'), ('how much on dog food this month', '40.00'),
+          ('food since 1st december', '5,200.00'), ('food expense previous month', '3,900.00'),
+          ('health expenses last month', '300.00'), ('food from 1 to 5 november', '3,000.00'),
+          ('did I spend more than 2000 on food this month', '5,200.00'),
+        ]) {
+          expect(await said([question]), (total, null), reason: question);
+        }
+        for (final question in ['compare food this month with october', 'compare food with october']) {
+          expect(await said([question]),
+              (null, '5,200.00 this month so far, 2,600.00 more than the 2,600.00 in the same days of 2026-10'), reason: question);
+        }
+        for (final question in ['compare food in october with last month', 'did I spend more on food in november than october']) {
+          expect(await said([question]), (null, '3,900.00 in 2026-11, 1,300.00 more than the 2,600.00 in 2026-10'), reason: question);
+        }
+        // A follow-up that steps back, or asks for the whole, is not the same total again.
+        for (final next in ['and the month before?', 'and before that?', 'and total?']) {
+          expect(await said(['swiggy last month', next]), (null, null), reason: next);
+        }
+        expect(await said(['swiggy last month', 'and in october?']), ('2,000.00', null));
+        expect(await said(['shopping in october', 'compare with this month']),
+            (null, '2,000.00 this month so far, 1,000.00 more than the 1,000.00 in the same days of 2026-10'));
+      });
+
       test('the total said in words is of what was asked, over the days asked, or is not given', () async {
         final bank = await addAccount('UAT_Bank', 10000000);
         final ids = <String, int>{

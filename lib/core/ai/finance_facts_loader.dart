@@ -40,7 +40,8 @@ class FinanceFactsLoader {
   /// on the phone. [days] is the day or week it asks about, which those are then totalled over; leave
   /// [question] out for a filter the totals cannot follow (weekends). [earlier] is the questions before it
   /// in this chat, oldest first: "and last month?" looks for what the one before it named. [otherMonth] and
-  /// [otherYear] are the month a comparison sets [month] against.
+  /// [otherYear] are the month a comparison sets [month] against. [filtered] says the question asks for some of
+  /// the records only ("by UPI", "above 500"), so the total of all of them is not said to be its answer.
   static Future<Map<String, Object?>> load(DatabaseExecutor db,
       {DateTime? today,
       String currency = 'INR',
@@ -51,23 +52,32 @@ class FinanceFactsLoader {
       int? otherMonth,
       int? otherYear,
       int? purchaseMinor,
+      bool filtered = false,
       String? question,
       List<String> earlier = const [],
       ({DateTime from, DateTime until})? days}) async {
     final now = today ?? DateTime.now();
+    if (question != null) question = RulePlanner.plain(question);
     final when = question == null ? null : _periodWords(question, earlier);
     // A range is totalled here, so the AI has no months to add up. One in the question's own words goes before the
     // days a follow-up kept from the question before it.
     final span = question == null
         ? null
         : RulePlanner.span(question, now) ?? (days == null ? RulePlanner.span(when!, now) : null);
-    days = span ?? days;
-    // A follow-up that names nothing is about what the question before it named.
+    // Of two days named ("today vs yesterday") the plan holds one, whose total is not the answer.
+    final missed = question != null && RulePlanner.unreadPeriod(question);
+    days = missed ? null : span ?? days;
+    // A follow-up that names nothing is about what the question before it named, unless it asks for the whole.
     var about = question;
-    for (var i = earlier.length - 1; i >= 0 && _followUp.hasMatch(about!) && !RecordIndex.namesSomething(about); i--) {
+    for (var i = earlier.length - 1;
+        i >= 0 && _followUp.hasMatch(about!) && !_whole.hasMatch(about) && !RecordIndex.namesSomething(about);
+        i--) {
       about = earlier[i];
     }
-    final own = about == null ? null : await _ownCategory(db, about);
+    final owned = about == null ? const <String>{} : await _ownCategories(db, about);
+    final own = owned.length == 1 ? owned.single : null;
+    // "Without rent" or "food and shopping" is a total of no one thing: the months hold each category's part.
+    final mixed = owned.length > 1 || question != null && _leavesOut.hasMatch(question);
     if (about != null) {
       // The planner files a word under a broad category ("coffee" under Food): that total is not the answer, and
       // the records are found by meaning instead. A name kept from an earlier question is not asked about now.
@@ -299,8 +309,9 @@ class FinanceFactsLoader {
         ? null
         : _monthPair(when, now, year == null || month == null ? null : DateTime(year, month), other);
     // A period that is named but not read gets no total, as any total would be of other days.
-    final unread = when != null && days == null && pair == null && (RulePlanner.unreadPeriod(when) || _namesYearsOnly(when));
-    final matching = question == null
+    final unread = missed && pair == null ||
+        when != null && days == null && pair == null && (RulePlanner.unreadPeriod(when) || _namesYearsOnly(when));
+    final matching = question == null || mixed
         ? null
         : await _matching(db, about!, now, nextMonth,
             firstRecord: firstRecord,
@@ -308,6 +319,7 @@ class FinanceFactsLoader {
             year: year,
             pair: pair,
             unread: unread,
+            filtered: filtered,
             days: days,
             when: when!,
             own: own,
@@ -316,7 +328,7 @@ class FinanceFactsLoader {
             isSpan: span != null);
     final found = (matching?['groups'] as List?)?.isNotEmpty == true;
     // The total by the word alone gives way to the records found, so one question never gets two totals.
-    final asked = found || unread
+    final asked = found || unread || mixed
         ? null
         : await _askedAbout(db, '$from-01', nextMonth,
             merchant: merchant, category: category, month: month, year: year, days: days);
@@ -536,50 +548,77 @@ class FinanceFactsLoader {
     for (var i = earlier.length - 1;
         i >= 0 && _followUp.hasMatch(when) && !RulePlanner.namesPeriod(when) && !_severalMonths(when);
         i--) {
-      when = earlier[i];
+      when = RulePlanner.plain(earlier[i]);
     }
     return when;
   }
 
-  /// The one category of the user's own that [text] asks about, in small letters: its full name stands in [text]
-  /// and nothing else to look for does. "electricity bills" is not all of Bills, nor "food on swiggy" all of Food.
-  static Future<String?> _ownCategory(DatabaseExecutor db, String text) async {
-    final words = text.toLowerCase();
-    String? own;
-    for (final r in await db.rawQuery(
-        "SELECT DISTINCT lower(trim(name)) AS name FROM category WHERE name != 'Total Budget' ORDER BY length(name)")) {
-      final name = r['name'] as String;
-      if (name.isEmpty) continue;
-      final spelt = '(?<![\\p{L}\\p{N}])${RegExp.escape(name)}(?![\\p{L}\\p{N}])';
+  /// The user's own categories that [text] asks for, in small letters: its full name stands in [text], or one word
+  /// of it that no other category has ("food" for "Food & Dining"). A single one counts only when nothing else to
+  /// look for stands there: "electricity bills" is not all of Bills, nor "food on swiggy" all of Food.
+  static Future<Set<String>> _ownCategories(DatabaseExecutor db, String text) async {
+    var rest = text.toLowerCase();
+    RegExp spelt(String name) => RegExp('(?<![\\p{L}\\p{N}])${RegExp.escape(name)}(?![\\p{L}\\p{N}])', unicode: true);
+    // The longest first, so "Food" is not found again inside "Food & Dining".
+    final rows = await db.rawQuery('''
+      SELECT lower(trim(name)) AS name, MAX(EXISTS (SELECT 1 FROM transaction_log t WHERE t.category_id = c.id)) AS used
+      FROM category c WHERE name != 'Total Budget' AND trim(name) != '' GROUP BY lower(trim(name)) ORDER BY length(name) DESC
+    ''');
+    final names = [for (final r in rows) if (r['used'] == 1) r['name'] as String];
+    final own = <String>{};
+    void findIn(String name) {
+      final word = spelt(name);
+      if (!word.hasMatch(rest)) return;
       // A name that is also an everyday word ("Other", "Health") counts only where a category would stand.
-      final stands = RecordIndex.namesSomething(name)
-          ? RegExp(spelt, unicode: true)
-          : RegExp('\\b(?:on|under|for) $spelt(?=\\s*(?:\$|[?.!,]|(?:this|last|in|since|from|till|and|category|compared|vs|during)\\b))',
-              unicode: true);
-      // The longest wins, as it is last: "Food & Dining" over "Food".
-      if (stands.hasMatch(words) && !RecordIndex.namesSomething(words.replaceAll(RegExp(spelt, unicode: true), ' '))) {
-        own = name;
+      if (!RecordIndex.namesSomething(name) &&
+          !RegExp('\\b(?:on|under|for) ${RegExp.escape(name)}(?=\\s*(?:\$|[?.!,]|(?:this|last|in|since|from|till|and|category|compared|vs|during)\\b))')
+              .hasMatch(rest) &&
+          (name.startsWith('other') || !RegExp('\\b${RegExp.escape(name)} (?:expenses?|spendings?|category)\\b').hasMatch(rest))) {
+        return;
+      }
+      own.add(name);
+      rest = rest.replaceAll(word, ' ');
+    }
+
+    names.forEach(findIn);
+    final parts = <String, Set<String>>{};
+    for (final name in names) {
+      final words = {for (final m in RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(name)) m[0]!};
+      if (words.length > 1) {
+        for (final w in words.where(RecordIndex.namesSomething)) {
+          (parts[w] ??= {}).add(name);
+        }
       }
     }
-    return own;
+    for (final MapEntry(key: w, value: of) in parts.entries) {
+      if (of.length == 1 && spelt(w).hasMatch(rest)) {
+        own.add(of.single);
+        rest = rest.replaceAll(spelt(w), ' ');
+      }
+    }
+    // One with no records, such as a built-in "Food" beside the "Food & Dining" in use, answers nothing alone.
+    for (final r in rows) {
+      if (r['used'] != 1) findIn(r['name'] as String);
+    }
+    return own.length == 1 && (RecordIndex.namesSomething(rest) || !names.contains(own.single)) ? const {} : own;
   }
 
   static const _soFar = 'this month so far';
   static const _sameDaysOfLast = 'in the same days of last month';
 
-  static final _comparing = RegExp(
-      r'\b(?:than|compar\w*|vs|versus|against|more|less|higher|lower|increas\w*|decreas\w*|chang\w*)\b',
+  static final _followUp = RegExp(r'^\s*(?:and|also|what about|how about|same|only|just|compare\s+(?:it\s+|this\s+|that\s+)?(?:with|to|against))\b',
       caseSensitive: false);
-
-  static final _followUp = RegExp(r'^\s*(?:and|also|what about|how about|same|only|just)\b', caseSensitive: false);
+  static final _whole = RegExp(r'\b(?:total|overall|everything|altogether)\b', caseSensitive: false);
+  static final _leavesOut = RegExp(
+      r'\b(?:without|except|excluding|exclude|not including|other than|apart from|aside from|besides|leaving|minus|(?:left|remaining|remains) after)\b',
+      caseSensitive: false);
 
   static final _range = RegExp(
       r'\b(?:since|between|until|till|onwards?|to (?:now|date|today)|months|monthly|(?:each|every|per|by|which|what) month)\b',
       caseSensitive: false);
   static final _monthNear = RegExp(r'\b(?:this|last|previous) month\b', caseSensitive: false);
   static final _thisMonth = RegExp(r'\bthis month\b', caseSensitive: false);
-  static final _thanLastMonth = RegExp(
-      r'\b(?:than|with|to|vs|versus|against)(?: in| during)?(?: the)? (?:last|previous) month\b', caseSensitive: false);
+  static final _dayNamed = RegExp(r'\b(?:today|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b', caseSensitive: false);
   // Not 2000 or 2050, which are amounts more often than years.
   static final _yearNamed = RegExp(r'\b(?:(this|last) year|(20[12]\d))\b', caseSensitive: false);
   static final _wordOrSo = RegExp('[a-z]+', caseSensitive: false);
@@ -599,18 +638,16 @@ class FinanceFactsLoader {
       _yearNamed.hasMatch(question) &&
       (_yearNamed.allMatches(question).length > 1 || _monthNear.hasMatch(question));
 
-  /// The two months [question] sets against each other, the later first: those the planner read, [asked] and
-  /// [other], or this month and the last ("more on groceries than last month"), or last month and the one before
-  /// it ("did I spend more last month"). Null when it compares no months: "more than 2000 last month" is a bound.
+  /// The two months [question] sets against each other, the later first: those the plan read, [asked] and [other],
+  /// or those its own words name. Null when it compares no months.
   static (DateTime, DateTime)? _monthPair(String question, DateTime now, DateTime? asked, DateTime? other) {
-    if (RulePlanner.hasAmountBound(question) || _namesYearsOnly(question)) return null;
+    if (RulePlanner.hasAmountBound(question) || _namesYearsOnly(question) || _dayNamed.hasMatch(question)) return null;
     if (asked == null || other == null) {
-      if (!_monthNear.hasMatch(question) || !_comparing.hasMatch(question) || RulePlanner.namesMonth(question)) {
+      if (RulePlanner.monthPair(question, now) case (final a, final b)) {
+        (asked, other) = (a, b);
+      } else {
         return null;
       }
-      final ago = _thisMonth.hasMatch(question) || _thanLastMonth.hasMatch(question) ? 0 : 1;
-      asked = DateTime(now.year, now.month - ago);
-      other = DateTime(now.year, now.month - ago - 1);
     }
     return asked == other ? null : asked.isAfter(other) ? (asked, other) : (other, asked);
   }
@@ -627,6 +664,7 @@ class FinanceFactsLoader {
       required String Function(int minor) money,
       required DateTime? firstRecord,
       required bool unread,
+      required bool filtered,
       int? month,
       int? year,
       (DateTime, DateTime)? pair,
@@ -698,7 +736,9 @@ class FinanceFactsLoader {
       bool recordedFrom(DateTime d) => firstRecord != null && !firstRecord.isAfter(d);
       final weeks = isSpan && RulePlanner.setsWeeks(when);
       String? compared;
-      if (weeks) {
+      if (filtered) {
+        // Those sums are of all the records too.
+      } else if (weeks) {
         if (recordedFrom(lastMonday)) {
           compared = against(await spentIn(monday, tomorrow), 'this week so far (from Monday)',
               await spentIn(lastMonday, DateTime(lastMonday.year, lastMonday.month, lastMonday.day + now.weekday)),
@@ -717,7 +757,7 @@ class FinanceFactsLoader {
                 await spentIn(b, DateTime(b.year, b.month + 1)), 'in ${FinanceFacts.monthKey(b)}');
       }
       // A total of all dates is no answer to a question that names its period.
-      final total = !unread && !weeks && pair == null && !(period == 'all dates' && RulePlanner.namesPeriod(when));
+      final total = !unread && !filtered && !weeks && pair == null && !(period == 'all dates' && RulePlanner.namesPeriod(when));
 
       // Each month's part, from the earliest month asked about or the first month sent, whichever is earlier.
       final since = !several

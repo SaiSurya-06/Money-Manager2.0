@@ -188,7 +188,12 @@ class ConversationMemory {
     // A comparison follow-up with no second month ("and last month?") keeps the same pair when
     // the period is kept, and otherwise compares its month with the one before.
     final before = comparesLast
-        ? DateTime(last.targetYear!, last.targetMonth! - 1)
+        // "Compare with this month" sets the month just answered against this one.
+        ? RulePlanner.plain(query).contains('this month') &&
+                newPlan.targetMonth != null && newPlan.targetYear != null &&
+                (newPlan.targetMonth, newPlan.targetYear) != (last.targetMonth, last.targetYear)
+            ? DateTime(newPlan.targetYear!, newPlan.targetMonth!)
+            : DateTime(last.targetYear!, last.targetMonth! - 1)
         : responseType == 'comparison' && newPlan.comparisonMonth == null && targetMonth != null && targetYear != null
             ? (keepPeriod && last.comparisonMonth != null && last.comparisonYear != null
                 ? DateTime(last.comparisonYear!, last.comparisonMonth!)

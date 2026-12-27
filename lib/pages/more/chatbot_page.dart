@@ -116,6 +116,11 @@ Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan,
       question: named || days != null ? question : null,
       earlier: earlier,
       days: days,
+      // "Spent more than 2,000 on petrol?" asks about the whole; "payments above 2,000" about some of them.
+      filtered: plan.paymentMethod != null ||
+          ((plan.minAmount != null || plan.maxAmount != null) &&
+              !RegExp(r'\b(?:spend|spent|spending|cost|total)\b[^.?]*?(?:more|less|greater|above|below|over|under)', caseSensitive: false)
+                  .hasMatch(question ?? '')),
       purchaseMinor: price == null || price <= 0 ? null : (price * 100).round(),
       today: today,
       currency: CurrencyFormatter.displayCurrency,

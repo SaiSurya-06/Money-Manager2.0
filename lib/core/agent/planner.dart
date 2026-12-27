@@ -108,8 +108,18 @@ class RulePlanner implements Planner {
   /// The year typed beside the month [m]: "October 2025", "October last year", "last year in October".
   static int? _yearBeside(String clean, RegExpMatch m, DateTime today) {
     final year = m[2] ?? RegExp(r'\b((?:last|this) year),?\s+(?:in\s+)?$').firstMatch(clean.substring(0, m.start))?[1];
-    return year == null ? null : _yearOf(year, today);
+    if (year != null) return _yearOf(year, today);
+    // "Last December", asked in December, is the one a year ago.
+    return _months[m[1]] == today.month && RegExp(r'\blast $').hasMatch(clean.substring(0, m.start)) ? today.year - 1 : null;
   }
+
+  /// [query] in small letters, with the usual other words for "this month" and "last month". As a follow-up,
+  /// "and the previous month?" is the one before the month just answered, so it stays as typed.
+  static String plain(String query) => query
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(RegExp(r'\b(?:current|present|running|ongoing) (month|week|year)\b'), (m) => 'this ${m[1]}')
+      .replaceAll(RegExp(r'(?<!^ ?(?:and|also|what about|how about)(?: in)?(?: the)? )\b(?:previous|prev) month\b'), 'last month');
 
   static bool _isModalMay(String clean, RegExpMatch m) =>
       m.group(1) == 'may' &&
@@ -133,12 +143,13 @@ class RulePlanner implements Planner {
 
   /// Whether the question itself names a period.
   static bool namesPeriod(String query) {
-    final clean = query.toLowerCase();
+    final clean = plain(query);
     return _monthMatches(clean).isNotEmpty ||
         RegExp(r'\b(this|last) month\b').hasMatch(clean) ||
         _yearWord.hasMatch(clean) ||
         _dayWord.hasMatch(clean) ||
-        span(clean, DateTime.now()) != null;
+        span(clean, DateTime.now()) != null ||
+        unreadPeriod(clean);
   }
 
   /// A day or week read as the period: "today", "yesterday" or "last night", "this week",
@@ -183,7 +194,15 @@ class RulePlanner implements Planner {
   static const _counts = ['one', 'two', 'three', 'four', 'five', 'six'];
   static final _lastCount =
       RegExp('\\b(?:last|past|previous) (\\d{1,2}|${_counts.join('|')}) (day|week|month)s?\\b');
-  static final _weekOf = RegExp('\\b(first|last) week of (?:(last|this) month|(?:${_months.keys.join('|')})\\b)');
+  static const _part = '(first|1st|second|2nd|third|3rd|fourth|4th|last) (week|half|\\d{1,2} days)';
+  static final _monthName = '(?:(last|this) month|(?:${_months.keys.join('|')})\\b)';
+  static final _partOf = RegExp('\\b$_part (?:of|in) (?:the )?$_monthName');
+  static final _partAfter = RegExp('\\b$_monthName(?:\'s)?(?: (?:20\\d{2}|last year))?,? $_part\\b');
+  static final _daysOf = RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)? ?(to|till|until|-|–|and) ?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? $_monthName');
+  static final _daysAfter = RegExp('\\b$_monthName (\\d{1,2})(?:st|nd|rd|th)? ?(to|till|until|-|–|and) ?(\\d{1,2})(?:st|nd|rd|th)?\\b'
+      '(?! ?(?:of )?(?:${_months.keys.join('|')})\\b)(?!\\s*(?:$_moneyMark))');
+  static final _ago = RegExp('\\b(\\d{1,2}|a|${_counts.join('|')}) (day|month)s? ago\\b');
+  static final _bareYear = RegExp('(?<!(?:than|above|below|over|under|rs|rs\\.|₹|inr) ?)(?<![-/])\\b(20[12]\\d)\\b(?![-/]|\\.\\d|\\s*(?:$_moneyMark))');
   static final _sinceNear = RegExp('\\b(?:since|from) (?:the )?(last|this) (week|month|year)\\b'
       '(?!\'|,? (?:in )?(?:${_months.keys.join('|')})\\b| (?:to|till|until|through|and)\\b(?! (?:now|date|today|this month)\\b))');
   static final _sinceDay = RegExp('\\b(?:since|from) (today|yesterday|last night|(?:last )?(?:${_weekdays.join('|')}))\\b');
@@ -200,22 +219,54 @@ class RulePlanner implements Planner {
   /// before this), "last week" (Monday to Sunday; from its Monday to today when set against this week), "15 October":
   /// the first day and the day after the last. Null when it names none, or one that is not read (see [unreadPeriod]).
   static ({DateTime from, DateTime until})? span(String query, DateTime today) {
-    final clean = query.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final clean = plain(query);
     DateTime back(int n) => DateTime(today.year, today.month, today.day - n);
     final monday = back(today.weekday - 1);
     final lastMonday = back(today.weekday + 6);
     final nextMonth = DateTime(today.year, today.month + 1);
     int usualYear(int month) => month > today.month ? today.year - 1 : today.year;
 
-    if (_weekOf.firstMatch(clean) case final m?) {
-      final named = _monthWord.firstMatch(clean.substring(m.start));
-      final month = m[2] != null || named == null
-          ? DateTime(today.year, today.month - (m[2] == 'last' ? 1 : 0))
-          : DateTime(_yearBeside(clean.substring(m.start), named, today) ?? usualYear(_months[named[1]]!), _months[named[1]]!);
-      return m[1] == 'first'
-          ? (from: month, until: DateTime(month.year, month.month, 8))
-          : (from: DateTime(month.year, month.month + 1, -6), until: DateTime(month.year, month.month + 1));
+    // The month a part or some days of it were asked for, named in [m]'s own text.
+    DateTime monthIn(RegExpMatch m, String? near) {
+      final named = near != null ? null : _monthMatches(clean).where((n) => n.start >= m.start && n.start < m.end).firstOrNull;
+      return named == null
+          ? DateTime(today.year, today.month - (near == 'last' ? 1 : 0))
+          : DateTime(_yearBeside(clean, named, today) ?? usualYear(_months[named[1]]!), _months[named[1]]!);
     }
+
+    final partOf = _partOf.firstMatch(clean);
+    if (partOf ?? _partAfter.firstMatch(clean) case final m?) {
+      final month = monthIn(m, partOf != null ? m[3] : m[1]);
+      final (which, what) = partOf != null ? (m[1]!, m[2]!) : (m[2]!, m[3]!);
+      final length = DateTime(month.year, month.month + 1, 0).day;
+      final nth = const {'first': 0, '1st': 0, 'second': 1, '2nd': 1, 'third': 2, '3rd': 2, 'fourth': 3, '4th': 3}[which];
+      final size = what == 'week' ? 7 : what == 'half' ? 15 : int.parse(what.split(' ').first);
+      final start = nth == null ? (what == 'half' ? 16 : length - size + 1) : nth * size + 1;
+      final end = nth == null || (what == 'half' && nth == 1) ? length : start + size - 1;
+      return (from: DateTime(month.year, month.month, start), until: DateTime(month.year, month.month, end + 1));
+    }
+    final daysOf = _daysOf.firstMatch(clean);
+    if (daysOf ?? _daysAfter.firstMatch(clean) case final m?) {
+      final month = monthIn(m, daysOf != null ? m[4] : m[1]);
+      final (a, joint, b) = daysOf != null ? (int.parse(m[1]!), m[2], int.parse(m[3]!)) : (int.parse(m[2]!), m[3], int.parse(m[4]!));
+      // "5 and 6 December" are those days; "5 and 9 December" are two days that no range holds.
+      if (a > b || (joint == 'and' && b != a + 1 && !_has(clean, 'between'))) return null;
+      return (from: DateTime(month.year, month.month, a), until: DateTime(month.year, month.month, b + 1));
+    }
+    if (_has(clean, 'last to last month|month before last')) {
+      return (from: DateTime(today.year, today.month - 2), until: DateTime(today.year, today.month - 1));
+    }
+    if (_has(clean, 'last to last week|week before last')) {
+      return (from: back(today.weekday + 13), until: lastMonday);
+    }
+    if (_has(clean, 'day before yesterday')) return (from: back(2), until: back(1));
+    if (_ago.firstMatch(clean) case final m?) {
+      final n = m[1] == 'a' ? 1 : int.tryParse(m[1]!) ?? _counts.indexOf(m[1]!) + 1;
+      return m[2] == 'day'
+          ? (from: back(n), until: back(n - 1))
+          : (from: DateTime(today.year, today.month - n), until: DateTime(today.year, today.month - n + 1));
+    }
+    if (_has(clean, 'today and yesterday|yesterday and today')) return (from: back(1), until: back(-1));
     if (_sinceNear.firstMatch(clean) case final m?) {
       final ago = m[1] == 'last' ? 1 : 0;
       return switch (m[2]) {
@@ -254,6 +305,14 @@ class RulePlanner implements Planner {
         }()
     ];
     if (named.isEmpty) {
+      // "Petrol 2025"; "in 2025" the plan itself reads.
+      final years = _yearWord.hasMatch(clean) ? const <RegExpMatch>[] : _bareYear.allMatches(clean).toList();
+      if (years.length == 1) {
+        final from = DateTime(int.parse(years.single[1]!));
+        return from.isBefore(nextMonth)
+            ? (from: from, until: from.year == today.year ? nextMonth : DateTime(from.year + 1))
+            : null;
+      }
       if (!_tillNow.hasMatch(clean)) return null;
       return _has(clean, 'this month')
           ? (from: DateTime(today.year, today.month), until: nextMonth)
@@ -300,25 +359,71 @@ class RulePlanner implements Planner {
 
   /// Whether [query] sets this week against the last, as [span] then covers both.
   static bool setsWeeks(String query) {
-    final clean = query.toLowerCase();
+    final clean = plain(query);
     return _has(clean, 'last week|previous week') &&
+        !_has(clean, 'last to last week') &&
         _lastWeekSet.hasMatch(clean) &&
         !_sinceNear.hasMatch(clean) &&
-        !_weekOf.hasMatch(clean) &&
+        !_partOf.hasMatch(clean) &&
+        !_partAfter.hasMatch(clean) &&
         !hasAmountBound(clean);
   }
 
   static final _periodWord = RegExp('\\b(?:since|between|until|till|upto|onwards?|next (?:week|month|year)|'
       '(?:before|after) (?:last|this|the (?:last|\\d)|\\d|${_months.keys.join('|')})\\b|'
       '(?:last|past|previous) (?:few|couple|\\d+|${_counts.join('|')})\\b|(?:last|this|previous) (?:quarter|half)|'
-      '\\d{1,2}(?:st|nd|rd|th))\\b');
+      '\\d{1,2}(?:st|nd|rd|th)|(?:past|previous|prev) (?:month|year)|(?:week|month|year|day|before) (?:before|that)|'
+      'last to last|ago|earlier|prior|(?:first|second|2nd|third|3rd|fourth|4th) (?:week|half)|(?:week|half) of|mid|'
+      'financial year|fy|ytd|year to date|tonight|(?:this|yesterday) (?:morning|evening|afternoon)|\\d{1,2}/\\d{1,2}|\\d{1,2}-\\d{1,2}-\\d{2,4}|20\\d{2}-\\d{1,2}-\\d{1,2}|\\d{1,2} ?(?:to|-|–|and) ?\\d{1,2} '
+      '(?:${_months.keys.join('|')}|(?:this|last) month))\\b');
+  static final _dayToken = RegExp('\\b(?:today|yesterday|last night|(?:${_weekdays.join('|')})s?)\\b');
 
   /// Whether [query] names a period that neither [plan] nor [span] reads ("before October", "since the 5th", "in
   /// October and December"), so no total can be said to be its answer.
   static bool unreadPeriod(String query) {
-    final clean = query.toLowerCase();
-    return span(clean, DateTime.now()) == null &&
-        (_periodWord.hasMatch(clean.replaceAll(_tillNow, ' ')) || _monthMatches(clean).length > 1);
+    final clean = plain(query);
+    if (span(clean, DateTime.now()) != null) return false;
+    final rest = clean.replaceAll(_tillNow, ' ');
+    return _periodWord.hasMatch(rest) ||
+        _monthMatches(clean).length > 1 ||
+        // "Today vs yesterday", "Monday to Friday": the plan holds only one of them.
+        {for (final m in _dayToken.allMatches(rest)) m[0]}.length > 1;
+  }
+
+  static final _pairWord = RegExp(r'\b(?:compar\w*|vs|versus|than|against|differen\w*|more|less|higher|lower|'
+      r'increas\w*|decreas\w*|chang\w*)\b');
+  static final _nearMonth = RegExp(r'\b(this|last) month\b');
+
+  /// The two months [query] sets against each other, in the order typed: "this month vs October", "more than last
+  /// month" (this month and that one), "why did it increase last month" (that month and the one before). Null when
+  /// it compares nothing, no months, or days: "more than 2000 last month" is a bound.
+  static (DateTime, DateTime)? monthPair(String query, DateTime today) {
+    final clean = plain(query);
+    if (!_pairWord.hasMatch(clean) || hasAmountBound(clean) || _dayToken.hasMatch(clean) || _has(clean, 'weeks?')) return null;
+    final sides = [
+      for (final m in _monthMatches(clean))
+        (
+          at: m.start,
+          month: DateTime(_yearBeside(clean, m, today) ?? (_months[m[1]]! > today.month ? today.year - 1 : today.year), _months[m[1]]!)
+        ),
+      for (final m in _nearMonth.allMatches(clean))
+        (at: m.start, month: DateTime(today.year, today.month - (m[1] == 'last' ? 1 : 0))),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    final months = {for (final s in sides) s.month}.toList();
+    if (months.length == 2) {
+      // "Last month with this month" is this month against the last, as the answer puts it.
+      return _monthMatches(clean).isEmpty ? (DateTime(today.year, today.month), DateTime(today.year, today.month - 1)) : (months[0], months[1]);
+    }
+    if (months.length != 1) return null;
+    final month = months.single;
+    final thisMonth = DateTime(today.year, today.month);
+    final before = clean.substring(0, sides.first.at);
+    if (month != thisMonth && RegExp(r'\b(?:with|to|vs|versus|against|than)(?: in| of| during)?(?: the)? $').hasMatch(before)) {
+      return (thisMonth, month);
+    }
+    // "November 2026 with last year": the same month a year before.
+    if (_has(clean, '(?:with|to|vs|versus|against|than) last year')) return (month, DateTime(month.year - 1, month.month));
+    return (month, DateTime(month.year, month.month - 1));
   }
 
   static final _amountBound = RegExp(
@@ -381,7 +486,7 @@ class RulePlanner implements Planner {
 
   @override
   Future<ExecutionPlan> plan(String query, ConversationMemory memory) async {
-    final clean = query.toLowerCase();
+    final clean = plain(query);
     final today = now();
 
     // A month later than the current one, with no year typed, is last year's.
@@ -414,8 +519,15 @@ class RulePlanner implements Planner {
       targetYear = lastMonth.year;
     }
 
+    if (_has(clean, 'last to last month|month before last')) {
+      final before = DateTime(today.year, today.month - 2);
+      (targetMonth, targetYear) = (before.month, before.year);
+    }
     if (isComparison) {
-      if (named.length > 1) {
+      if (monthPair(query, today) case (final a, final b)) {
+        (targetMonth, targetYear) = (a.month, a.year);
+        (comparisonMonth, comparisonYear) = (b.month, b.year);
+      } else if (named.length > 1) {
         (comparisonMonth, comparisonYear) = resolve(named[1]);
       } else {
         final before = DateTime(targetYear, targetMonth - 1);

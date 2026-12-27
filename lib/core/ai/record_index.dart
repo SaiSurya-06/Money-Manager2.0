@@ -160,7 +160,10 @@ class RecordIndex {
 
   /// The words of [line] that say what it is about.
   static List<String> _wordsOf(String line) => [for (final m in _word.allMatches(line.toLowerCase())) _stem(m[0]!)]
-    ..removeWhere((w) => w.length < 2 || _stopWords.contains(w) || double.tryParse(w) != null);
+    ..removeWhere((w) => w.length < 2 || _stopWords.contains(w) || _number.hasMatch(w));
+
+  // A count, an amount or a day ("1st", "5th").
+  static final _number = RegExp(r'^\d+(?:st|nd|rd|th|k)?$');
 
   static final _word = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
 
