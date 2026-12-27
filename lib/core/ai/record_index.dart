@@ -90,10 +90,12 @@ class RecordIndex {
     // about a whole group is: "cabs" means Uber too, though one title says "Cab". Not when it also names the
     // shop or person of the closest title ("dinner at Rajdhani").
     final titleTerms = closest.isEmpty ? const <String>[] : _terms(_wordsOf(_words(closest).split('\n').first));
-    final namesOne = terms.any((t) => !_wholeGroups.containsKey(t) && !_commonWords.contains(t) && titleTerms.contains(t));
+    final names = {for (final t in terms) if (!_wholeGroups.containsKey(t) && !_commonWords.contains(t) && titleTerms.contains(t)) t};
+    // "Ramesh" also means the longer "Paid Ramesh for painting".
+    bool named(String text) => names.isNotEmpty && _terms(_wordsOf(_words(text).split('\n').first)).any(names.contains);
     return {
       for (final MapEntry(key: text, value: score) in scores.entries)
-        if (score >= _floor && (score >= best * 0.65 || (!namesOne && inGroup.contains(text)))) text: score,
+        if (score >= _floor && (score >= best * 0.65 || (names.isEmpty ? inGroup.contains(text) : named(text)))) text: score,
     };
   }
 

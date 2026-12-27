@@ -163,12 +163,13 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
       ));
     }
 
+    bool wrong(AiAnswer a) => AnswerConfidence.madeUp(a.text, facts, question, before: recent.lastOrNull?.question);
     final first = await ask();
-    if (!AnswerConfidence.madeUp(first.text, facts, question)) return first;
+    if (!wrong(first)) return first;
     onText?.call(''); // the made-up amount goes from the screen at once
     try {
       final second = await ask(again: true);
-      if (!AnswerConfidence.madeUp(second.text, facts, question)) return second;
+      if (!wrong(second)) return second;
     } on AiException {
       // The app's own words answer instead.
     }

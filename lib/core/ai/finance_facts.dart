@@ -223,41 +223,79 @@ class AnswerConfidence {
     'finished_total', 'spending_in_all_compared', 'could_spend_less_on', 'purchase_sum', 'same_days_last_month',
   };
 
-  /// Whether [answer] to [question] gives a wrong amount, where the app has said what the total is: one that is not
-  /// in [facts], or one of something else there, such as a habit's total for a month's. An amount to the paisa is
-  /// never a rounding, so it is always one the AI made up; where nothing was recorded, so is any other.
-  static bool madeUp(String answer, Map<String, Object?> facts, String question) {
+  /// Whether [answer] to [question], asked after [before], is wrong about a total the app has stated: it gives an
+  /// amount that is not in [facts], one of something else there (a habit's total for a month's, one shop's for the
+  /// category's), or says that nothing was recorded. An amount to the paisa is never a rounding, so it is always one
+  /// the AI made up; where nothing was recorded, so is any other.
+  static bool madeUp(String answer, Map<String, Object?> facts, String question, {String? before}) {
     final Object? matching = facts['matching_records'];
-    final Object? total = matching is Map ? matching['finished_total'] ?? matching['spending_in_all_compared'] : null;
-    if (total is! String || !asksSpending(question)) return false;
+    if (matching is! Map || !asksSpending(question, before: before)) return false;
+    final Object? finished = matching['finished_total'];
+    final Object? total = finished ?? matching['spending_in_all_compared'];
+    if (total is! String) return false;
     final none = total.startsWith(nothingRecorded);
-    if (_figures(answer, facts, question: question).unchecked.any((x) => none || _toThePaisa(x))) return true;
-    final (:all, unchecked: elsewhere) = _figures(answer, {
+    final saysNone = _saysNone.hasMatch(answer);
+    final given = _figures(answer, facts, question: question);
+    if (given.all.isEmpty) return !none && saysNone;
+    if (given.unchecked.any((x) => none || _toThePaisa(x))) return true;
+    if (none) return !saysNone;
+    if (_asksUsual.hasMatch(question)) return false;
+    // The first amount is the answer itself; a budget or a usual amount may stand beside it, not instead of it.
+    if (given.unchecked.contains(given.all.first)) return true;
+    final elsewhere = _figures(answer, {
       for (final k in const ['currency', 'matching_records']) k: facts[k],
-    }, question: question);
-    // Beside the total, a budget or a usual amount may be named; instead of it, only when asked for.
-    return all > 0 && elsewhere.length == all && !_asksUsual.hasMatch(question);
+    }, question: question).unchecked;
+    if (elsewhere.length == given.all.length) return true;
+    // Of the records found by meaning the AI may count some; a category of the user's own has one total.
+    if (finished is! String || !finished.contains(', on all of ') || matching['by_month_from'] != null) return false;
+    final whole = _figures(finished.split(', on ').first, const {}).all.firstOrNull;
+    return whole != null && !given.all.any((x) => (x - whole).abs() <= math.max(1, whole * 0.01));
   }
 
-  /// Whether [question] asks what was spent, which only a total of those records answers. Not one for advice, an
-  /// opinion or a purchase, or about what is left, owed, planned or earned: other figures answer those.
-  static bool asksSpending(String question) => _spent.hasMatch(question) || !_otherThanSpending.hasMatch(question);
+  static final _saysNone = RegExp(r"(?:\b(?:no|not|nothing|never|none)\b|n't\b)[^.\n]{0,60}\b(?:record|spen[dt]|found)|"
+      r"\b(?:record|spen[dt])\w*[^.\n]{0,20}\b(?:nothing|none)\b|[₹$€£¥] ?0(?:\.0+)?(?![\d,.]*\d)", caseSensitive: false);
 
-  static final _spent = RegExp(r'\b(?:spent|did (?:i|we) (?:spend|pay)|(?:have|had) (?:i|we) paid)\b', caseSensitive: false);
+  /// Whether [question] asks what was spent, which only a total of those records answers: not one for advice, a
+  /// reason or a list, nor about what is due, left, owed, planned or earned, as other figures answer those. A
+  /// follow-up ("and shopping?") is about what [before] asked.
+  static bool asksSpending(String question, {String? before}) {
+    if (before != null && _followsOn.hasMatch(question) && !_spent.hasMatch(question)) return asksSpending(before);
+    if (_neverSpending.hasMatch(question)) return false;
+    if (_spent.hasMatch(question)) return true;
+    if (_otherThanSpending.hasMatch(question)) return false;
+    return _total.hasMatch(question) || !_sentence.hasMatch(question);
+  }
+
+  static final _followsOn = RegExp(r'^\s*(?:and|also|what about|how about|same)\b', caseSensitive: false);
+  static final _neverSpending = RegExp(
+      r'\b(?:why|how to|overspen\w*|due|outstanding|pending|upcoming|earn(?:ed)?|emis?|loans?)\b', caseSensitive: false);
+  static final _spent = RegExp(
+      r'\b(?:spent|(?:did|do) (?:i|we) spend|how much (?:did|do|have|had) (?:i|we) (?:pay|paid))\b', caseSensitive: false);
   static final _otherThanSpending = RegExp(
-      r'\b(?:save|saving|savings|cut|reduce|should|(?:can|could|do|may|must) i|afford|buy|advice|advi[sc]e|suggest|recommend|think|'
-      r'manage|improve|plan|better|worth|enough|ok|okay|fine|good|bad|left|remaining|remains|balance|owe[ds]?|loans?|debts?|lent|'
-      r'borrow(?:ed)?|goals?|budgets?|income|salary|earn(?:ed)?|received|refunds?)\b',
+      r'\b(?:saved?|savings?|cut|reduce|should|(?:can|could|must) i|afford|buy|advice|advi[sc]e|suggest|recommend|think|manage|'
+      r'improve|control|plan|better|worth|enough|ok|okay|fine|good|bad|left|remaining|remains|balance|owe[ds]?|debts?|lent|'
+      r'borrow(?:ed)?|goals?|funds?|budgets?|income|salary|received|refunds?)\b',
+      caseSensitive: false);
+  static final _total = RegExp(
+      r'\b(?:how much(?! (?:is|are|am|was|were|do|does|should|can|could|will|would|money|of)\b)|total|spendings?|expenses?)\b',
       caseSensitive: false);
 
-  static final _asksUsual = RegExp(r'\b(?:average|usual|usually|typical|typically|normally|budget|often|habits?)\b', caseSensitive: false);
+  static final _asksUsual = RegExp(r'\b(?:average|usual|usually|typical|typically|normally|often|habits?)\b', caseSensitive: false);
+
+  /// Starts as a sentence, unlike "food last month" or "swiggy vs zomato".
+  static final _sentence = RegExp(
+      r'^\s*(?:is|am|are|was|were|when|which|what|how|who|where|does|do|did|will|show|list|tell|give|has|have|can|could|that|this|you|it|i|my)\b',
+      caseSensitive: false);
 
   /// How a finished total of no records begins.
   static const nothingRecorded = 'nothing recorded';
 
+  static final _amountShape = RegExp(r'\d,\d{3}(?!\d)|\.\d\d$');
+  static final _divided = RegExp(r'^\W*[/÷]\s*(\d{1,4})\b[^\d=]*=');
+
   static bool _toThePaisa(double x) => (x - x.roundToDouble()).abs() > 0.001;
 
-  static ({int all, List<double> unchecked}) _figures(String answer, Object facts, {String question = ''}) {
+  static ({List<double> all, List<double> unchecked}) _figures(String answer, Object facts, {String question = ''}) {
     final known = <double>[];
     // Sums and differences of siblings: the numbers under one map, or under one key across a
     // list ("target − saved", "November − October", "bank + cash").
@@ -307,7 +345,9 @@ class AnswerConfidence {
     final before = <String>[]; // the text between each figure and the one before it
     var end = 0;
     for (final m in money.allMatches(answer)) {
-      if (_figureValue(m) case final x? when x > 0) {
+      // Written as an amount, though without its symbol: "7,340.50", never a share such as "12.50%".
+      final bare = _amountShape.hasMatch(m[2]!) && !answer.startsWith('%', m.end);
+      if (_figureValue(m, bare: bare) case final x? when x > 0) {
         figures.add(x);
         before.add(answer.substring(end, m.start));
         end = m.end;
@@ -325,6 +365,11 @@ class AnswerConfidence {
     bool addsUp(int i) {
       if (i == 0 || !before[i].contains('=') || before[i].contains('\n')) return false;
       var j = i - 1;
+      // "2,000 / 3 orders = 666.67".
+      if (_divided.firstMatch(before[i]) case final m?) {
+        final n = int.parse(m[1]!);
+        return checked[j] && n > 0 && (figures[i] * n - figures[j]).abs() <= math.max(1, n * 0.011);
+      }
       var sum = figures[j];
       var all = checked[j];
       while (j > 0 && before[j].contains('+') && !before[j].contains('\n')) {
@@ -348,6 +393,6 @@ class AnswerConfidence {
         }
       }
     }
-    return (all: figures.length, unchecked: [for (final (i, x) in figures.indexed) if (!checked[i]) x]);
+    return (all: figures, unchecked: [for (final (i, x) in figures.indexed) if (!checked[i]) x]);
   }
 }

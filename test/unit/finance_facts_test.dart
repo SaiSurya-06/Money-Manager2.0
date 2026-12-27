@@ -862,6 +862,46 @@ void main() {
       expect((a.text, sent.length), ('Aim for ₹4,321.50.', 1));
     });
 
+    test('a right answer is kept and a wrong total caught, whatever the question asks', () {
+      const facts = {
+        'currency': 'INR',
+        'recurring': [{'title': 'Rent', 'amount': 15000.0}],
+        'goals': [{'name': 'Goa trip', 'saved': 20000.0, 'target': 50000.0}],
+        'budgets_this_month': [{'category': 'Food', 'limit': 10000.0, 'spent': 8500.0}],
+        'matching_records': {
+          'finished_total': '₹8,500.00 spent, 5 records, 2026-11, on all of Food (Swiggy, Blinkit)',
+          'groups': [{'title': 'Swiggy', 'total': 6000.0}, {'title': 'Blinkit', 'total': 2500.0}],
+        },
+      };
+      for (final (question, answer, wrong) in [
+        ('food last month', 'You spent ₹8,500.00, most of it ₹6,000.00 on Swiggy.', false),
+        ('food last month', 'You spent about ₹8,500.', false),
+        ('food last month', 'You spent ₹9,700, most of it ₹6,000 on Swiggy.', true),
+        ('food last month', 'You spent ₹6,000.00 on food.', true),
+        ('food last month', 'You did not record any food spending.', true),
+        ('food last month', 'You spent ₹0 on food.', true),
+        ('food last month', 'You spent 7,340.50 on food.', true),
+        ('how much do i spend on food', 'You spent ₹31,234.56.', true),
+        ('how much did i spend per order on food', '₹8,500.00 / 6 orders = ₹1,416.67', false),
+        ('how much did i spend per order on food', '₹8,500.00 / 6 orders = ₹1,816.67', true),
+        ('how much is my rent', 'Your rent is ₹15,000.00 a month.', false),
+        ('when is my rent due this month', '₹15,000.00 is due on 28 December.', false),
+        ('how is my goa trip fund doing', 'You saved ₹20,000.00 of ₹50,000.00.', false),
+        ('how to spend less on swiggy', 'One order less saves ₹545.45.', false),
+        ('am i overspending on food this month', 'You have ₹1,500.00 left of ₹10,000.00.', false),
+      ]) {
+        expect(AnswerConfidence.madeUp(answer, facts, question), wrong, reason: '$question: $answer');
+      }
+      expect(AnswerConfidence.madeUp('₹1,500.00 left of ₹10,000.00.', facts, 'and food?', before: 'how is my shopping budget'), isFalse);
+      expect(AnswerConfidence.madeUp('₹15,000.00.', facts, 'and food?', before: 'shopping last month'), isTrue);
+      const nothing = {
+        'matching_records': {'finished_total': 'nothing recorded for this, 2026-12'},
+        'months': [{'spending': 1200.0}],
+      };
+      expect(AnswerConfidence.madeUp('No petrol is recorded. Last month it was ₹1,200.00.', nothing, 'petrol this month'), isFalse);
+      expect(AnswerConfidence.madeUp('You spent ₹1,200.00.', nothing, 'petrol this month'), isTrue);
+    });
+
     test('the instruction says what each easily misread figure means', () {
       for (final key in [
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',

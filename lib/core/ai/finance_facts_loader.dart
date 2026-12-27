@@ -423,13 +423,13 @@ class FinanceFactsLoader {
       },
     );
     if (!comparesThisMonth) (summary['this_month'] as Map).remove('same_days_last_month');
+    final spending = question != null && AnswerConfidence.asksSpending(question, before: earlier.lastOrNull);
     // Said in words: sent nothing, or groups without a total, Flash-Lite made a total up.
-    if (matching != null && !found && !unread && AnswerConfidence.asksSpending(question!) &&
+    if (matching != null && !found && !unread && eachSide == null && spending &&
         (asked == null || asked['records'] == 0)) {
       matching['finished_total'] = '${AnswerConfidence.nothingRecorded} for this, ${matching['period']}';
     }
-    final noTotal = purchaseMinor == null && eachSide == null && (mixed || unread || sides && found) &&
-        AnswerConfidence.asksSpending(question!);
+    final noTotal = purchaseMinor == null && eachSide == null && (mixed || unread || sides && found) && spending;
     return {
       'currency': currency,
       if (noTotal) 'no_total': FinanceFacts.noTotal,
@@ -626,7 +626,7 @@ class FinanceFactsLoader {
       caseSensitive: false);
   static final _whole = RegExp(r'\b(?:total|overall|everything|altogether)\b', caseSensitive: false);
   static final _leavesOut = RegExp(
-      r'\b(?:without|except|excluding|exclude|not including|other than|not|apart from|aside from|besides|leaving|minus|(?:left|remaining|remains) after)\b',
+      r'\b(?:without|except|excluding|exclude|(?:but|and) not|not (?:including|counting|on|for)|other than|apart from|aside from|besides|leaving|minus|(?:left|remaining|remains) after)\b|, ?not\b',
       caseSensitive: false);
 
   static final _range = RegExp(
@@ -654,15 +654,18 @@ class FinanceFactsLoader {
   /// Whether [text] sets two things to look for against each other: "more on Swiggy than Zomato", "compare petrol and cabs".
   static bool _setsThings(String text) => _thingsSet(text).length > 1;
 
-  static List<String> _thingsSet(String text) {
+  static List<String> _thingsSet(String text) => _partsSet(text).where(RecordIndex.namesSomething).toList();
+
+  static List<String> _partsSet(String text) {
     final split = RegExp(r'\bcompar|\bdifferen', caseSensitive: false).hasMatch(text)
         ? RegExp(r'\b(?:than|vs|versus|or|against|and|with|to)\b|&', caseSensitive: false)
         : RegExp(r'\b(?:than|vs|versus|or|against)\b', caseSensitive: false);
-    return text.split(split).where(RecordIndex.namesSomething).toList();
+    return text.split(split);
   }
 
   /// The records of each of the two things [about] sets against each other, and which had more. Null when they are
-  /// not two, or share a record, so neither has a total of its own.
+  /// not two, or share a record, so neither has a total of its own. When only one is known at all ("petrol or
+  /// diesel"), its records alone.
   static Future<Map<String, Object?>?> _eachSide(
       DatabaseExecutor db,
       String about,
@@ -670,19 +673,34 @@ class FinanceFactsLoader {
           matchingOf,
       String Function(int a, String inA, int b, String inB) against) async {
     final things = _thingsSet(about);
-    if (things.length != 2) return null;
+    // "Compare food and petrol with last month" sets months against each other, not only the two things.
+    if (things.length != 2 || _partsSet(about).any((p) => !RecordIndex.namesSomething(p) && RulePlanner.namesPeriod(p))) {
+      return null;
+    }
+    Map<String, Object?>? alone;
     final sides = <({String name, int spent, Set<Object?> found, Map<String, Object?> matching})>[];
     for (final thing in things) {
       final owned = await _ownCategories(db, thing);
       if (owned.length > 1) return null;
       (int, Set<Object?>)? sum;
       final matching = await matchingOf(thing, owned.firstOrNull, onSpent: (spent, found) => sum = (spent, found));
-      if (matching == null || sum == null) return null;
+      if (matching == null) continue;
+      if (sum == null) return null;
+      alone = matching;
+      final groups = (matching['groups'] as List).cast<Map<String, Object?>>();
+      // Money received is no spending of 0.
+      if (sum!.$2.isEmpty && groups.isNotEmpty) return null;
+      final words = [for (final m in RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true).allMatches(thing))
+        if (RecordIndex.namesSomething(m[0]!)) m[0]!];
+      // Found by meaning only: what was counted is said, as no record names it.
+      final named = groups.isEmpty || groups.any((g) => words.any((w) =>
+          '${g['title']} ${g['category']}'.toLowerCase().contains(w.toLowerCase().replaceFirst(RegExp(r's$'), ''))));
+      final counted = named ? const <Object?>[] : [for (final g in groups) if (!'${g['title']}'.contains(RegExp(r'\d'))) g['title']];
       final name = owned.firstOrNull ??
-          [for (final m in RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true).allMatches(thing))
-            if (RecordIndex.namesSomething(m[0]!)) m[0]!].join(' ');
+          '${words.join(' ')}${counted.isEmpty ? '' : ' (${counted.take(3).join(', ')}${groups.length > 3 ? ' and more' : ''})'}';
       sides.add((name: name, spent: sum!.$1, found: sum!.$2, matching: matching));
     }
+    if (sides.length < 2) return alone?['finished_total'] == null ? null : alone;
     final [a, b] = sides;
     if (a.found.intersection(b.found).isNotEmpty || a.found.isEmpty && b.found.isEmpty) return null;
     return {

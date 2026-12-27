@@ -382,6 +382,40 @@ void main() {
     expect((f['matching_records'] as Map)['finished_total'], startsWith('₹500.00 spent'));
   });
 
+  test('everyday questions keep their answer; only a spending total can be refused', () async {
+    await add('House rent', 'Rent', 1500000, '2026-12-02');
+    await add('Salary', 'Pay', 8000000, '2026-12-01', type: 'income');
+    await add('Petrol', 'UAT_Car', 150000, '2026-12-03');
+    await add('Suresh', 'UAT_Misc', 500000, '2026-11-09');
+    await add('Suresh plumber', 'UAT_Misc', 70000, '2026-12-09');
+    await add('Zomato', 'UAT_Out', 90000, '2026-12-10');
+    await add('Starbucks', 'UAT_Out', 45000, '2026-12-11');
+    await add('Medicine', 'UAT_Health', 60000, '2026-12-12');
+    await add('Medicine', 'UAT_Health', 20000, '2026-11-12');
+    Future<Map<String, Object?>> facts(String q, {bool filtered = false}) => FinanceFactsLoader.load(db,
+        today: today, question: q, month: 12, year: 2026, filtered: filtered);
+    for (final q in ['did i pay rent this month or not', 'did i pay my rent this month or is it pending',
+        'why is my spending not going down', "that's not right", 'which bills are coming next month', 'is netflix due this month',
+        'compare my salary and rent this month']) {
+      final f = await facts(q);
+      expect(f, isNot(contains('no_total')), reason: q);
+      expect('${f['matching_records']}', isNot(anyOf(contains('nothing recorded'), contains('0.00 on'))), reason: q);
+    }
+    for (final q in ['what is my credit card bill', 'show my upi payments this month']) {
+      expect(await facts(q, filtered: true), isNot(contains('no_total')), reason: q);
+    }
+    expect(await FinanceFactsLoader.load(db, today: today, month: 12, year: 2026, filtered: true), isNot(contains('no_total')),
+        reason: 'a weekend question is sent without its words');
+    Future<Object?> total(String q) async => ((await facts(q))['matching_records'] as Map)['finished_total'];
+    expect(await total('how much did i pay suresh this month'), '₹700.00 spent, 1 record, 2026-12, on Suresh plumber');
+    expect(await total('how much on petrol or zebra this month'), '₹1,500.00 spent, 1 record, 2026-12, on Petrol');
+    // Two things and two months at once have no one comparison.
+    expect(await facts('compare petrol and medicine with last month'), contains('no_total'));
+    // What was only found by meaning is named, as no record says biryani.
+    expect(((await facts('did i spend more on biryani than petrol this month'))['matching_records'] as Map)['spending_in_all_compared'],
+        allOf(contains('on biryani ('), contains('Zomato'), contains('than the ₹1,500.00 on petrol, 2026-12')));
+  });
+
   test('earlier answers that name a record marked Private since are not sent again', () async {
     final clinic = await add('UAT_Clinic', 'UAT_Health', 90000, '2026-12-02');
     await add('Swiggy', 'UAT_Food', 20000, '2026-12-02');
