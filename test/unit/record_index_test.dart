@@ -251,7 +251,7 @@ void main() {
     await add('Swiggy order', 'UAT_Food', 45000, '2026-12-01');
     await db.insert('record_vector', {'text': '0\nswiggy order\nuat_eating out', 'vector': utf8.encode('older')});
     await synced();
-    expect((await db.query('record_vector')).single['text'], '3\nswiggy order\nuat_eating out');
+    expect((await db.query('record_vector')).single['text'], '4\nswiggy order\nuat_eating out');
   });
 
   test('totals are exact for the period asked: a split counts by its parts, a refund apart, Private never', () async {

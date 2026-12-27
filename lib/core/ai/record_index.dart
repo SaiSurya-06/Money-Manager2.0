@@ -19,7 +19,7 @@ class RecordIndex {
   RecordIndex._();
 
   /// Part of every key, so a change to [vector] or [_concepts] rebuilds the rows at the next sync.
-  static const _version = 3;
+  static const _version = 4;
 
   static const _size = 256;
 
@@ -355,8 +355,10 @@ class RecordIndex {
     'emi,loan,Home Loan,Car Loan,Personal Loan,Gold Loan,Auto Loan',
     // investments
     'sip,mutual,Groww,Zerodha,Upstox,Kuvera,stock,share,PPF,NPS,investment,invest,invested,investing,Fixed Deposit,Recurring Deposit',
-    // gifts, functions and giving
-    'gift,Birthday,Wedding,donation,Temple,charity,Festival,Diwali,party,present,Anniversary',
+    // gifts and functions
+    'gift,Birthday,Wedding,Festival,Diwali,party,present,Anniversary',
+    // giving
+    'donation,Temple,charity,offering,zakat',
     // running a vehicle
     'mechanic,garage,Tyre,Puncture,Car Wash,car maintenance,bike maintenance,bike service,car service,servicing,Parking,toll,'
         'FASTag,vehicle repair,bike repair,car repair',

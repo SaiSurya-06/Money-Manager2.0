@@ -188,6 +188,11 @@ class RulePlanner implements Planner {
     };
   }
 
+  static final monthNames = _months.keys.join('|');
+
+  /// The number of the first month [query] names.
+  static int? monthTyped(String query) => _months[_monthMatches(query.toLowerCase()).firstOrNull?[1]];
+
   /// Whether the question names a month ("November"), as opposed to "last month".
   static bool namesMonth(String query) => _monthMatches(query.toLowerCase()).isNotEmpty;
 
@@ -201,7 +206,7 @@ class RulePlanner implements Planner {
   static final _daysOf = RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)? ?(to|till|until|-|–|and) ?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? $_monthName');
   static final _daysAfter = RegExp('\\b$_monthName (\\d{1,2})(?:st|nd|rd|th)? ?(to|till|until|-|–|and) ?(\\d{1,2})(?:st|nd|rd|th)?\\b'
       '(?! ?(?:of )?(?:${_months.keys.join('|')})\\b)(?!\\s*(?:$_moneyMark))');
-  static final _ago = RegExp('\\b(\\d{1,2}|a|${_counts.join('|')}) (day|month)s? ago\\b');
+  static final _ago = RegExp('\\b(\\d{1,2}|a|${_counts.join('|')}) (day|month)s? (?:ago|back|before)\\b');
   static final _bareYear = RegExp('(?<!(?:than|above|below|over|under|rs|rs\\.|₹|inr) ?)(?<![-/])\\b(20[12]\\d)\\b(?![-/]|\\.\\d|\\s*(?:$_moneyMark))');
   static final _sinceNear = RegExp('\\b(?:since|from) (?:the )?(last|this) (week|month|year)\\b'
       '(?!\'|,? (?:in )?(?:${_months.keys.join('|')})\\b| (?:to|till|until|through|and)\\b(?! (?:now|date|today|this month)\\b))');
@@ -378,16 +383,68 @@ class RulePlanner implements Planner {
       '(?:${_months.keys.join('|')}|(?:this|last) month))\\b');
   static final _dayToken = RegExp('\\b(?:today|yesterday|last night|(?:${_weekdays.join('|')})s?)\\b');
 
+  static const _nth = '(?:first|1st|second|2nd|third|3rd|fourth|4th)';
+
+  /// Every wording of a period that [span] or [plan] reads: the longest first, then a month's name, then the short ones.
+  static final _readable = [
+    _partOf, _partAfter, _daysOf, _daysAfter,
+    RegExp(r'\b(?:last to last (?:month|week)|(?:month|week) before last|day before yesterday|today and yesterday|yesterday and today)\b'),
+    _ago,
+    RegExp(r'\b(?:since|from) (?:the )?last month (?:to|till|until) this month\b'),
+    _sinceNear, _sinceDay, _lastCount,
+  ];
+  static final _readableNear = [
+    RegExp(r'\b(?:(?:this|last|previous|past) week|(?:this|last) (?:month|year)|last night)\b'),
+    _dayWord,
+    RegExp(r'\b(?:in |for |during )?20[12]\d\b'),
+  ];
+  static final _readableMonth = RegExp('(?:\\b(?:last |this )|\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?)?\\b(?:${_months.keys.join('|')})\\b'
+      '(?: \\d{1,2}(?:st|nd|rd|th)?\\b(?! (?:times|rs|rupees)))?(?:,? (?:(?:of|in) )?(?:20\\d{2}|(?:last|this) year)\\b)?');
+
+  /// A word of time that is left once those are taken out ("§" stands for each), so the period is not only what was read.
+  static final _timeLeft = RegExp('\\b(?:days?|weeks?|months?|years?|fortnight|tonight|(?:${_weekdays.join('|')})s?|'
+      '\\d{1,2}(?:st|nd|rd|th)|(?:this|same) time)\\b|'
+      '\\b(?:start|beginning|end|middle|mid|early|late|half|quarter|\\d{1,2}|$_nth (?:and|or|to|&))(?: of)?(?: the)? ?§|§ ?(?:end|start|beginning)\\b');
+  static final _shape = RegExp(r'\b(?:a|per|each|every|which|what|by) (?:day|week|month|year)\b|\b(?:month|week|day) ?wise\b');
+
   /// Whether [query] names a period that neither [plan] nor [span] reads ("before October", "since the 5th", "in
   /// October and December"), so no total can be said to be its answer.
   static bool unreadPeriod(String query) {
     final clean = plain(query);
-    if (span(clean, DateTime.now()) != null) return false;
-    final rest = clean.replaceAll(_tillNow, ' ');
-    return _periodWord.hasMatch(rest) ||
-        _monthMatches(clean).length > 1 ||
-        // "Today vs yesterday", "Monday to Friday": the plan holds only one of them.
-        {for (final m in _dayToken.allMatches(rest)) m[0]}.length > 1;
+    final read = span(clean, DateTime.now());
+    final typed = clean.replaceAll(_tillNow, ' ');
+    if (read == null && _periodWord.hasMatch(typed)) return true;
+    var rest = typed.replaceAll(_shape, ' ');
+    final near = <String>{};
+    void take(List<RegExp> wordings) {
+      for (final wording in wordings) {
+        rest = rest.replaceAllMapped(wording, (m) {
+          near.add(m[0]!);
+          return '§';
+        });
+      }
+    }
+
+    take(_readable);
+    var months = 0;
+    // The verb "may" is no month.
+    if (_monthMatches(clean).isNotEmpty) {
+      rest = rest.replaceAllMapped(_readableMonth, (m) {
+        months++;
+        return '§';
+      });
+    }
+    // A year beside a month belongs to it.
+    rest = rest
+        .replaceAll(RegExp(r'§,? (?:(?:of|in) )?(?:20\d{2}|(?:last|this) year)\b'), '§')
+        .replaceAll(RegExp(r'\b(?:last|this) year,? (?:in )?§'), '§');
+    take(_readableNear);
+    if (_timeLeft.hasMatch(rest)) return true;
+    if (near.length + months < 2) return false;
+    // Two periods are read together only as a range or list of months, two weeks, or this month against the last few.
+    return !(near.isEmpty && read != null ||
+        setsWeeks(clean) ||
+        months == 0 && near.length == 2 && near.contains('this month') && near.any(_lastCount.hasMatch));
   }
 
   static final _pairWord = RegExp(r'\b(?:compar\w*|vs|versus|than|against|differen\w*|more|less|higher|lower|'

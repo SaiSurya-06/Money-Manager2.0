@@ -52,7 +52,19 @@ void main() {
         'today vs yesterday': 'unread', 'saturday and sunday': 'unread', 'monday to friday': 'unread',
         'on 5/12': 'unread', 'on 05-12-2026': 'unread', '2026-11-05': 'unread', 'past year': 'unread',
         'past month': 'unread', 'this financial year': 'unread', 'petrol tonight': 'unread',
-        'petrol 2025': '2025-01-01 2026-01-01', 'petrol in 2025': 'null', 'and the previous month?': 'unread',
+        'petrol 2025': '2025-01-01 2026-01-01', '2 days back': '2026-12-22 2026-12-23',
+        '2 months back': '2026-10-01 2026-11-01', '2 days before': '2026-12-22 2026-12-23',
+        'first two weeks of november': 'unread', 'first few days of november': 'unread', 'end of november': 'unread',
+        'early november': 'unread', 'last month end': 'unread', 'last 2 weeks of november': 'unread',
+        'first and second week of november': 'unread', 'first week of october and november': 'unread',
+        'december 1st week and 2nd week': 'unread', 'same month last year': 'unread', 'this time last year': 'unread',
+        'from october to last month': 'unread', 'last week tuesday': 'unread', 'on mondays this month': 'unread',
+        'every monday': 'unread', 'on 5 this month': 'unread', 'this month vs last 3 months': '2026-09-01 2026-12-01',
+        'how much a month on tea': 'null', 'which month was the highest': 'null', 'monthly tea spending': 'null',
+        'this week': 'null', 'on monday': 'null', 'at 7 eleven this month': 'null', '5 star last month': 'null',
+        'half fry this month': 'null', 'may i spend this week': 'null', 'last petrol': 'null',
+        'last december': 'null', 'since last december': 'unread', 'today': 'null',
+        'last 7 days': '2026-12-18 2026-12-25', 'petrol in 2025': 'null', 'and the previous month?': 'unread',
         'and the month before?': 'unread', 'and before that?': 'unread', 'previous month': 'null',
         'current month': 'null', 'second week': 'unread', 'mid november': 'unread',
         'evening snacks this month': 'null', 'spent more than 2025 on petrol': 'null',
@@ -76,9 +88,11 @@ void main() {
     }.entries) {
       questions.forEach((question, days) {
         final s = RulePlanner.span(question, today);
-        final read = s == null
-            ? (RulePlanner.unreadPeriod(question) ? 'unread' : 'null')
-            : '${s.from.toIso8601String().substring(0, 10)} ${s.until.toIso8601String().substring(0, 10)}';
+        final read = RulePlanner.unreadPeriod(question)
+            ? 'unread'
+            : s == null
+                ? 'null'
+                : '${s.from.toIso8601String().substring(0, 10)} ${s.until.toIso8601String().substring(0, 10)}';
         expect(read, days, reason: '$question, asked on $today');
       });
     }

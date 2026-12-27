@@ -288,6 +288,13 @@ void main() {
         ]) {
           expect(await said([question]), (total, null), reason: question);
         }
+        // One category for two things: fuel is only the fuel in it.
+        final road = await addCategory('Transport & Fuel', 'expense');
+        await add(bank, 'Petrol', road, 120000, 'expense', '2026-12-08');
+        await add(bank, 'FASTag', road, 50000, 'expense', '2026-12-09');
+        await add(bank, 'Metro ticket', road, 6000, 'expense', '2026-12-09');
+        expect(await said(['how much on fuel this month']), ('1,200.00', null));
+        expect(await said(['transport & fuel this month']), ('1,760.00', null));
         for (final question in ['compare food this month with october', 'compare food with october']) {
           expect(await said([question]),
               (null, '5,200.00 this month so far, 2,600.00 more than the 2,600.00 in the same days of 2026-10'), reason: question);
@@ -295,6 +302,18 @@ void main() {
         for (final question in ['compare food in october with last month', 'did I spend more on food in november than october']) {
           expect(await said([question]), (null, '3,900.00 in 2026-11, 1,300.00 more than the 2,600.00 in 2026-10'), reason: question);
         }
+        // Two shops are set against each other by their own totals, not added up or compared by month.
+        await add(bank, 'Zomato', ids['Food & Dining']!, 90000, 'expense', '2026-12-05');
+        for (final question in [
+          'did I spend more on swiggy than zomato last month', 'compare swiggy and zomato', 'swiggy or zomato this month',
+          'food but not zomato this month', 'swiggy in the first two weeks of november', 'swiggy same month last year',
+          'swiggy from october to last month', 'swiggy last week tuesday',
+        ]) {
+          expect(await said([question]), (null, null), reason: question);
+        }
+        expect(await said(['zomato 19 days back']), ('900.00', null));
+        expect(await said(['swiggy last month', 'compare with october']),
+            (null, '3,000.00 in 2026-11, 1,000.00 more than the 2,000.00 in 2026-10'));
         // A follow-up that steps back, or asks for the whole, is not the same total again.
         for (final next in ['and the month before?', 'and before that?', 'and total?']) {
           expect(await said(['swiggy last month', next]), (null, null), reason: next);

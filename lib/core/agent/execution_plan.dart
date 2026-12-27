@@ -152,6 +152,10 @@ class ConversationMemory {
   static final _followUpCue = RegExp(
       r'^\s*(and|also|what about|how about|only|just|same|compare\s+(?:it\s+|this\s+|that\s+)?(?:with|to|against))\b|\b(of those|of them)\b');
 
+  static final _comparesWithMonth = RegExp(
+      '^\\s*(?:and\\s+)?compared?\\s+(?:it\\s+|this\\s+|that\\s+)?(?:with|to|against)\\s+(?:${RulePlanner.monthNames})\\b',
+      caseSensitive: false);
+
   /// Earlier filters apply only when [query] is worded as a follow-up.
   ExecutionPlan mergeNewPlan(ExecutionPlan newPlan, {required String query}) {
     final last = shortMemory.lastPlan;
@@ -165,9 +169,17 @@ class ConversationMemory {
     }
 
     final newEntity = newPlan.merchant != null || newPlan.category != null;
+    // "Compare it with October" sets the month just answered against October, not this month.
+    final against = _comparesWithMonth.hasMatch(query) && last.targetMonth != null && last.targetYear != null
+        ? RulePlanner.monthTyped(query) == newPlan.targetMonth
+            ? DateTime(newPlan.targetYear!, newPlan.targetMonth!)
+            : newPlan.comparisonMonth == null || newPlan.comparisonYear == null
+                ? null
+                : DateTime(newPlan.comparisonYear!, newPlan.comparisonMonth!)
+        : null;
     // "Compare with last month" asks about the month just answered, against the one before it.
     final comparesLast = newPlan.intent == 'compare' &&
-        !RulePlanner.namesMonth(query) &&
+        (against != null || !RulePlanner.namesMonth(query)) &&
         last.targetMonth != null &&
         last.targetYear != null;
     final responseType = newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType;
@@ -187,7 +199,9 @@ class ConversationMemory {
     final targetYear = keepPeriod ? last.targetYear : newPlan.targetYear;
     // A comparison follow-up with no second month ("and last month?") keeps the same pair when
     // the period is kept, and otherwise compares its month with the one before.
-    final before = comparesLast
+    final before = comparesLast && against != null && against != DateTime(last.targetYear!, last.targetMonth!)
+        ? against
+        : comparesLast
         // "Compare with this month" sets the month just answered against this one.
         ? RulePlanner.plain(query).contains('this month') &&
                 newPlan.targetMonth != null && newPlan.targetYear != null &&
