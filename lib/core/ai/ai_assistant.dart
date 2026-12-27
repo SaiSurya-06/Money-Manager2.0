@@ -113,7 +113,7 @@ Answer the question from their records:
 - Use the numbers given. Prefer the figures in "summary" over adding up rows yourself. The income_needed figures already include recorded bills and loan payments: never add recurring_bills_per_month or debt_payments_per_month to them again; null means it is too early in the month to estimate. When you calculate, show the short sum in one line, for example "average spending 40,000 + goals 5,000 = 45,000", with the symbol of the given currency before each amount. Write each figure in full as given, never in k or lakh.
 - recent_records are only the latest records, from recent_records_from: never add them up for a month or merchant total; use months, summary and asked_about, which count every record. asked_about without a merchant or category is everything spent and received in its period. asked_about with records 0 means no record title or category name in that period holds that word: first look for it in matching_records, a similar category in months or a matching debt, and only then say nothing was recorded for it; never say the app does not keep shop names.
 - When finished_total says "on all of" a category, that is the user's own category and everything filed in it. Otherwise matching_records were found by meaning for this question: "snacks" finds juice and cake too, so when groups are listed it was recorded, even if no title holds the word: give the total and name a few of them. Some may be only loosely related: use only the groups that truly fit it, and name what you counted. Each total counts every record of that title in "period", this_month is the part of it in this month, and the groups never overlap. finished_total is the app's own total and count of all of them: when the groups fit the question, give it exactly as it is and never add groups up yourself (spending_in_all is the same total, spending_in_all_this_month this month's part). Only when a group is clearly something else, use just those that fit, name them, and if you add two or three show the sum. When the question is about several months, by_month and spending_in_all_by_month give each month's part: compare those, and a month inside the period, from by_month_from on, that is not listed had none; for a range of months the totals already cover exactly "period", so never add months up. spending_in_all_compared is the app's finished comparison of the two periods the question sets against each other: say it as it is. With groups but neither finished_total nor spending_in_all_compared, the question asks about more than one thing, or for days the app did not read: "period" and by_month say what each figure covers, so set the groups or months that fit side by side, say which days or months they are for, and never call them the total of other days. A total for all dates runs from "first" to "last": never call it a month's figure. Type income is money received, such as a refund: never add it to spending. more_groups is how many further matches are not listed, but are counted in spending_in_all. No groups means nothing like it was recorded in that period. When asked_about is given, use it and never add matching_records to it.
-- no_total means the app could not work out a total for this question: do what it says, whatever else is listed. finished_total "nothing recorded" means there is no such record in that period: say so, with no amount.
+- no_total means the app could not work out a total for this question: say that in your own words, and give no total, sum or estimate; only amounts listed in matching_records may be named, each for its own title. finished_total "nothing recorded" means there is no such record in that period: say so, with no amount.
 - Amounts in your earlier answers of this chat may be wrong or out of date: take every amount from the records given now.
 - usual_spending holds what they spend on again and again over the full months averaged: how many records, the average amount each time, and the total over those months. It is already in average_monthly_spending: never add it on top.
 - In summary.this_month, spending_so_far runs to today, while spending_in_month and the current month in "months" also hold records dated later this month. Compare this month with last month using same_days_last_month (last month up to today's day), never last month's whole total: its spending_by_category holds the app's finished comparison for each category, so keep its figures and its "more" or "less" as they are. A question about last month itself gets its whole total from "months", compared, if at all, only with the month before it.
@@ -154,7 +154,7 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
         system: accountantInstruction,
         user: 'Today is $date.\nMy records (JSON): ${jsonEncode(facts)}\n'
             '${history.isEmpty ? '' : 'Earlier in this chat:\n$history\n'}Question: $question'
-            '${again ? '\nYour last answer to this gave an amount that is not in my records. Use only amounts written in them.' : ''}',
+            '${again ? '\nYour last answer to this gave a wrong amount. Take the amounts from matching_records.' : ''}',
         onText: onText,
         cancel: cancel,
         lighterWhenBusy: true,
@@ -172,12 +172,7 @@ Write the answer as plain text, not JSON. End with one last line: CONFIDENCE: <0
     }
     final Object? found = facts['matching_records'];
     final own = found is Map ? found['spending_in_all_compared'] ?? found['finished_total'] : null;
-    return AiAnswer(
-        facts['no_total'] == null && own != null
-            ? 'From your records: $own.'
-            : "I can't give you a checked total for that. Ask me about one thing and one month at a time, "
-                'such as "food in November", and I will.',
-        null);
+    return AiAnswer(facts['no_total'] == null && own != null ? 'From your records: $own.' : FinanceFacts.noTotal, null);
   }
 
   static final _ratingLine = RegExp(r'^\W*confidence\W*(\d{1,3})\b.*$', multiLine: true, caseSensitive: false);

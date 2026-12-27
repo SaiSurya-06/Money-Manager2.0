@@ -425,9 +425,7 @@ class FinanceFactsLoader {
     final noTotal = purchaseMinor == null && (mixed || unread || sides && found);
     return {
       'currency': currency,
-      if (noTotal)
-        'no_total': 'The app has no checked total for exactly what this question asks. Say so, and that asking about '
-            'one thing and one month at a time gets one. Give no total, sum or estimate of your own.',
+      if (noTotal) 'no_total': FinanceFacts.noTotal,
       if (asked != null) 'asked_about': asked,
       if (matching != null) 'matching_records': matching,
       'summary': summary

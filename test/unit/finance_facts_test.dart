@@ -818,6 +818,14 @@ void main() {
       expect(sent.last, allOf(contains('Q: petrol or snacks?'), isNot(contains('812.35'))));
       a = await ask(known, ['₹812.35.', '₹812.35.']);
       expect(a.text, 'From your records: $total.');
+      // An amount that is in the records, but of something else: a habit over many months is not last month.
+      const habit = {...known, 'usual_spending': [{'title': 'Juice', 'total': 2450.75}]};
+      a = await ask(habit, ['You spent ₹2,450.75 on snacks.', 'You spent ₹11,900.50, against ₹2,450.75 on juice.']);
+      expect((a.text, sent.length), ('You spent ₹11,900.50, against ₹2,450.75 on juice.', 2));
+      expect((await ask(habit, ['Usually ₹2,450.75.'], question: 'my usual snacks?')).text, 'Usually ₹2,450.75.');
+      // For a purchase, the records found beside it are not the answer.
+      a = await ask({...habit, 'summary': {'purchase': 5000.0, 'left_after_purchase': 1234.5}}, ['Yes, leaving ₹1,234.50.']);
+      expect((a.text, sent.length), ('Yes, leaving ₹1,234.50.', 1));
       // Right the first time: asked once. So is a rounded amount, and one the question holds.
       for (final right in ['You spent ₹11,900.50.', 'You spent about ₹11,900.', 'That is more than ₹5,000.75.']) {
         expect((await ask(known, [right], question: 'snacks above 5000.75?')).text, right);
@@ -826,8 +834,16 @@ void main() {
       a = await ask(const {'matching_records': {'finished_total': 'nothing recorded for this, 2026-12-26'}},
           ['You spent ₹500 on fuel.', 'You spent ₹500 on fuel.']);
       expect(a.text, 'From your records: nothing recorded for this, 2026-12-26.');
-      a = await ask(const {'no_total': 'The app has no checked total.'}, ['₹4,500 on food.', '₹4,500 on food.']);
-      expect(a.text, startsWith("I can't give you a checked total for that."));
+      const none = {
+        'no_total': FinanceFacts.noTotal,
+        'months': [{'spending': 4500.0}],
+        'matching_records': {'groups': [{'title': 'Petrol', 'total': 700.0}]},
+      };
+      a = await ask(none, ['₹4,500 on food.', '₹4,500 on food.']);
+      expect(a.text, FinanceFacts.noTotal);
+      expect((await ask(none, ['Petrol alone was ₹700.'])).text, 'Petrol alone was ₹700.');
+      expect(AnswerConfidence.rate(fullMonths: 6, answer: a.text, facts: none).line,
+          startsWith('Confidence: Low (50%) · no checked total for this question'));
       // Advice may hold a target of the AI's own; the confidence line says so.
       a = await ask(const {'summary': {'average_monthly_spending': 65000.0}}, ['Aim for ₹4,321.50.']);
       expect((a.text, sent.length), ('Aim for ₹4,321.50.', 1));

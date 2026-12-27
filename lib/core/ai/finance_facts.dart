@@ -15,6 +15,10 @@ class MonthTotals {
 /// The figures worked out on the phone for the user's own AI, so the AI
 /// reasons over checked totals instead of adding up rows itself.
 class FinanceFacts {
+  /// Said to the user as it is: a light model reads out any instruction put here.
+  static const noTotal = "I don't have a checked total for exactly that. Ask me about one thing and one month at a time, "
+      'such as "food in November", and I can give you one.';
+
   FinanceFacts._();
 
   static double rupees(int minor) => minor / 100;
@@ -199,12 +203,16 @@ class AnswerConfidence {
       reasons.insert(0, 'I could not match this question exactly, so this is your month overview');
     }
     if (answer != null && facts != null) {
-      final unchecked = _uncheckedFigures(answer, facts).length;
+      final unchecked = _figures(answer, facts).unchecked.length;
       if (unchecked > 0) {
         // A figure not in the records is never rated High.
         percent = (percent - 12 * unchecked).clamp(0, 79);
         reasons.add('$unchecked figure${unchecked == 1 ? ' is' : 's are'} the AI\'s own estimate');
       }
+    }
+    if (facts is Map && facts['no_total'] != null) {
+      percent = math.min(percent, 50);
+      reasons.insert(0, 'no checked total for this question');
     }
     if (aiRating != null && aiRating >= 0 && aiRating < percent) percent = aiRating;
     return AnswerConfidence(percent.clamp(15, 95), reasons.join('; '));
@@ -215,23 +223,34 @@ class AnswerConfidence {
     'finished_total', 'spending_in_all_compared', 'could_spend_less_on', 'purchase_sum', 'same_days_last_month',
   };
 
-  /// Whether [answer] to [question] gives an amount that is not in [facts], where the app has said what the total
-  /// is, or that there is none. An amount to the paisa is never a rounding, so it is always one the AI made up;
-  /// where there is no total, so is any other.
+  /// Whether [answer] to [question] gives a wrong amount, where the app has said what the total is, or that there is
+  /// none: one that is not in [facts], or one of something else there, such as a habit's total for a month's. An
+  /// amount to the paisa is never a rounding, so it is always one the AI made up; where there is no total, so is
+  /// any other.
   static bool madeUp(String answer, Map<String, Object?> facts, String question) {
     final Object? matching = facts['matching_records'];
     final Object? total = matching is Map ? matching['finished_total'] ?? matching['spending_in_all_compared'] : null;
     final none = facts['no_total'] != null || total is String && total.startsWith(nothingRecorded);
     if (!none && total == null) return false;
-    return _uncheckedFigures(answer, facts, question: question).any((x) => none || _toThePaisa(x));
+    if (_figures(answer, facts, question: question).unchecked.any((x) => none || _toThePaisa(x))) return true;
+    final Object? summary = facts['summary'];
+    if (summary is Map && summary['purchase'] != null) return false;
+    final (:all, unchecked: elsewhere) = _figures(answer, {
+      for (final k in const ['currency', 'matching_records', 'could_spend_less_on']) k: facts[k],
+    }, question: question);
+    if (facts['no_total'] != null) return elsewhere.isNotEmpty;
+    // Beside the total, a budget or a usual amount may be named; instead of it, only when asked for.
+    return all > 0 && elsewhere.length == all && !_asksUsual.hasMatch(question);
   }
+
+  static final _asksUsual = RegExp(r'\b(?:average|usual|usually|typical|typically|normally|budget|often|habits?)\b', caseSensitive: false);
 
   /// How a finished total of no records begins.
   static const nothingRecorded = 'nothing recorded';
 
   static bool _toThePaisa(double x) => (x - x.roundToDouble()).abs() > 0.001;
 
-  static List<double> _uncheckedFigures(String answer, Object facts, {String question = ''}) {
+  static ({int all, List<double> unchecked}) _figures(String answer, Object facts, {String question = ''}) {
     final known = <double>[];
     // Sums and differences of siblings: the numbers under one map, or under one key across a
     // list ("target − saved", "November − October", "bank + cash").
@@ -322,6 +341,6 @@ class AnswerConfidence {
         }
       }
     }
-    return [for (final (i, x) in figures.indexed) if (!checked[i]) x];
+    return (all: figures.length, unchecked: [for (final (i, x) in figures.indexed) if (!checked[i]) x]);
   }
 }
