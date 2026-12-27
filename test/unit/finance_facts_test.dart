@@ -274,7 +274,7 @@ void main() {
         }
 
         for (final question in [
-          'how much on food and shopping this month', 'is my shopping more than food this month',
+          'how much on food and shopping this month',
           'how much did I spend without rent this month', 'how much is left after rent this month',
           'food by upi this month', 'food payments above 2000 this month', 'food today vs yesterday', 'food on 5/12',
         ]) {
@@ -304,8 +304,19 @@ void main() {
         }
         // Two shops are set against each other by their own totals, not added up or compared by month.
         await add(bank, 'Zomato', ids['Food & Dining']!, 90000, 'expense', '2026-12-05');
+        for (final (question, answer) in [
+          ('did I spend more on swiggy than zomato last month',
+              '3,000.00 on swiggy, 3,000.00 more than the 0.00 on zomato, 2026-11'),
+          ('compare swiggy and zomato', '9,000.00 on swiggy, 8,100.00 more than the 900.00 on zomato, all dates'),
+          ('swiggy or zomato this month', '4,000.00 on swiggy, 3,100.00 more than the 900.00 on zomato, 2026-12'),
+          ('is my shopping more than food this month',
+              '2,000.00 on shopping, 4,100.00 less than the 6,100.00 on food & dining, 2026-12'),
+          ('swiggy or biryani this month', null),
+        ]) {
+          expect(await said([question]), (null, answer), reason: question);
+        }
         for (final question in [
-          'did I spend more on swiggy than zomato last month', 'compare swiggy and zomato', 'swiggy or zomato this month',
+          'swiggy or food this month', 'swiggy or zomato on 5/12',
           'food but not zomato this month', 'swiggy in the first two weeks of november', 'swiggy same month last year',
           'swiggy from october to last month', 'swiggy last week tuesday',
         ]) {
@@ -823,9 +834,11 @@ void main() {
       a = await ask(habit, ['You spent ₹2,450.75 on snacks.', 'You spent ₹11,900.50, against ₹2,450.75 on juice.']);
       expect((a.text, sent.length), ('You spent ₹11,900.50, against ₹2,450.75 on juice.', 2));
       expect((await ask(habit, ['Usually ₹2,450.75.'], question: 'my usual snacks?')).text, 'Usually ₹2,450.75.');
-      // For a purchase, the records found beside it are not the answer.
-      a = await ask({...habit, 'summary': {'purchase': 5000.0, 'left_after_purchase': 1234.5}}, ['Yes, leaving ₹1,234.50.']);
-      expect((a.text, sent.length), ('Yes, leaving ₹1,234.50.', 1));
+      // For a purchase, a budget or advice, the records found beside it are not the answer.
+      for (final other in ['Can I afford snacks for 5000?', 'how much of my snacks budget is left?', 'should I cut snacks?']) {
+        a = await ask({...habit, 'summary': {'left': 1234.5}}, ['Yes, leaving ₹1,234.50.'], question: other);
+        expect((a.text, sent.length), ('Yes, leaving ₹1,234.50.', 1), reason: other);
+      }
       // Right the first time: asked once. So is a rounded amount, and one the question holds.
       for (final right in ['You spent ₹11,900.50.', 'You spent about ₹11,900.', 'That is more than ₹5,000.75.']) {
         expect((await ask(known, [right], question: 'snacks above 5000.75?')).text, right);
@@ -841,7 +854,7 @@ void main() {
       };
       a = await ask(none, ['₹4,500 on food.', '₹4,500 on food.']);
       expect(a.text, FinanceFacts.noTotal);
-      expect((await ask(none, ['Petrol alone was ₹700.'])).text, 'Petrol alone was ₹700.');
+      expect(sent, isEmpty, reason: 'the app answers: a light model said that nothing was recorded');
       expect(AnswerConfidence.rate(fullMonths: 6, answer: a.text, facts: none).line,
           startsWith('Confidence: Low (50%) · no checked total for this question'));
       // Advice may hold a target of the AI's own; the confidence line says so.
@@ -855,7 +868,7 @@ void main() {
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
         'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
         'can_afford', 'purchase_sum', 'summary.purchase', 'matching_records', 'usual_spending', 'by_month_from',
-        'spending_in_all_by_month', 'no_total', AnswerConfidence.nothingRecorded,
+        'spending_in_all_by_month', AnswerConfidence.nothingRecorded,
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }

@@ -223,25 +223,32 @@ class AnswerConfidence {
     'finished_total', 'spending_in_all_compared', 'could_spend_less_on', 'purchase_sum', 'same_days_last_month',
   };
 
-  /// Whether [answer] to [question] gives a wrong amount, where the app has said what the total is, or that there is
-  /// none: one that is not in [facts], or one of something else there, such as a habit's total for a month's. An
-  /// amount to the paisa is never a rounding, so it is always one the AI made up; where there is no total, so is
-  /// any other.
+  /// Whether [answer] to [question] gives a wrong amount, where the app has said what the total is: one that is not
+  /// in [facts], or one of something else there, such as a habit's total for a month's. An amount to the paisa is
+  /// never a rounding, so it is always one the AI made up; where nothing was recorded, so is any other.
   static bool madeUp(String answer, Map<String, Object?> facts, String question) {
     final Object? matching = facts['matching_records'];
     final Object? total = matching is Map ? matching['finished_total'] ?? matching['spending_in_all_compared'] : null;
-    final none = facts['no_total'] != null || total is String && total.startsWith(nothingRecorded);
-    if (!none && total == null) return false;
+    if (total is! String || !asksSpending(question)) return false;
+    final none = total.startsWith(nothingRecorded);
     if (_figures(answer, facts, question: question).unchecked.any((x) => none || _toThePaisa(x))) return true;
-    final Object? summary = facts['summary'];
-    if (summary is Map && summary['purchase'] != null) return false;
     final (:all, unchecked: elsewhere) = _figures(answer, {
-      for (final k in const ['currency', 'matching_records', 'could_spend_less_on']) k: facts[k],
+      for (final k in const ['currency', 'matching_records']) k: facts[k],
     }, question: question);
-    if (facts['no_total'] != null) return elsewhere.isNotEmpty;
     // Beside the total, a budget or a usual amount may be named; instead of it, only when asked for.
     return all > 0 && elsewhere.length == all && !_asksUsual.hasMatch(question);
   }
+
+  /// Whether [question] asks what was spent, which only a total of those records answers. Not one for advice, an
+  /// opinion or a purchase, or about what is left, owed, planned or earned: other figures answer those.
+  static bool asksSpending(String question) => _spent.hasMatch(question) || !_otherThanSpending.hasMatch(question);
+
+  static final _spent = RegExp(r'\b(?:spent|did (?:i|we) (?:spend|pay)|(?:have|had) (?:i|we) paid)\b', caseSensitive: false);
+  static final _otherThanSpending = RegExp(
+      r'\b(?:save|saving|savings|cut|reduce|should|(?:can|could|do|may|must) i|afford|buy|advice|advi[sc]e|suggest|recommend|think|'
+      r'manage|improve|plan|better|worth|enough|ok|okay|fine|good|bad|left|remaining|remains|balance|owe[ds]?|loans?|debts?|lent|'
+      r'borrow(?:ed)?|goals?|budgets?|income|salary|earn(?:ed)?|received|refunds?)\b',
+      caseSensitive: false);
 
   static final _asksUsual = RegExp(r'\b(?:average|usual|usually|typical|typically|normally|budget|often|habits?)\b', caseSensitive: false);
 

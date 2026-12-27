@@ -366,12 +366,17 @@ void main() {
     var f = await facts('petrol this month');
     expect(((f['matching_records'] as Map)['finished_total'], f.containsKey('no_total')),
         ('nothing recorded for this, 2026-12', false));
-    for (final q in ['petrol without juice last month', 'did I spend more on petrol than juice last month',
+    for (final q in ['petrol without juice last month', 'petrol or juice in the first fortnight of november',
         'petrol in the first fortnight of november']) {
       f = await facts(q, month: 11);
       expect(f, contains('no_total'), reason: q);
       expect(f['matching_records'] ?? const {}, isNot(contains('finished_total')), reason: q);
     }
+    // Each side by its own total; advice is answered from the other figures.
+    f = await facts('did I spend more on petrol than juice last month', month: 11);
+    expect((f['matching_records'] as Map)['spending_in_all_compared'],
+        '₹500.00 on petrol, ₹410.00 more than the ₹90.00 on juice, 2026-11');
+    expect(await facts('how can I save without less petrol', month: 11), isNot(contains('no_total')));
     f = await facts('petrol last month', month: 11);
     expect(f, isNot(contains('no_total')));
     expect((f['matching_records'] as Map)['finished_total'], startsWith('₹500.00 spent'));

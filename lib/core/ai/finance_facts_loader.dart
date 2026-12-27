@@ -314,9 +314,9 @@ class FinanceFactsLoader {
     // A period that is named but not read gets no total, as any total would be of other days.
     final unread = missed && pair == null ||
         when != null && days == null && pair == null && (RulePlanner.unreadPeriod(when) || _namesYearsOnly(when));
-    final matching = question == null || mixed
-        ? null
-        : await _matching(db, about!, now, nextMonth,
+    Future<Map<String, Object?>?> matchingOf(String about, String? own,
+            {bool sides = false, void Function(int spent, Set<Object?> found)? onSpent}) =>
+        _matching(db, about, now, nextMonth,
             firstRecord: firstRecord,
             month: month,
             year: year,
@@ -328,7 +328,12 @@ class FinanceFactsLoader {
             own: own,
             against: against,
             money: money,
+            onSpent: onSpent,
             isSpan: span != null);
+    final eachSide = sides && !unread && !filtered && !_leavesOut.hasMatch(question!)
+        ? await _eachSide(db, about, matchingOf, against)
+        : null;
+    final matching = eachSide ?? (question == null || mixed ? null : await matchingOf(about!, own, sides: sides));
     final found = (matching?['groups'] as List?)?.isNotEmpty == true;
     // The total by the word alone gives way to the records found, so one question never gets two totals.
     final asked = found || unread || mixed
@@ -419,10 +424,12 @@ class FinanceFactsLoader {
     );
     if (!comparesThisMonth) (summary['this_month'] as Map).remove('same_days_last_month');
     // Said in words: sent nothing, or groups without a total, Flash-Lite made a total up.
-    if (matching != null && !found && !unread && (asked == null || asked['records'] == 0)) {
+    if (matching != null && !found && !unread && AnswerConfidence.asksSpending(question!) &&
+        (asked == null || asked['records'] == 0)) {
       matching['finished_total'] = '${AnswerConfidence.nothingRecorded} for this, ${matching['period']}';
     }
-    final noTotal = purchaseMinor == null && (mixed || unread || sides && found);
+    final noTotal = purchaseMinor == null && eachSide == null && (mixed || unread || sides && found) &&
+        AnswerConfidence.asksSpending(question!);
     return {
       'currency': currency,
       if (noTotal) 'no_total': FinanceFacts.noTotal,
@@ -645,11 +652,45 @@ class FinanceFactsLoader {
           1;
 
   /// Whether [text] sets two things to look for against each other: "more on Swiggy than Zomato", "compare petrol and cabs".
-  static bool _setsThings(String text) {
+  static bool _setsThings(String text) => _thingsSet(text).length > 1;
+
+  static List<String> _thingsSet(String text) {
     final split = RegExp(r'\bcompar|\bdifferen', caseSensitive: false).hasMatch(text)
         ? RegExp(r'\b(?:than|vs|versus|or|against|and|with|to)\b|&', caseSensitive: false)
         : RegExp(r'\b(?:than|vs|versus|or|against)\b', caseSensitive: false);
-    return text.split(split).where(RecordIndex.namesSomething).length > 1;
+    return text.split(split).where(RecordIndex.namesSomething).toList();
+  }
+
+  /// The records of each of the two things [about] sets against each other, and which had more. Null when they are
+  /// not two, or share a record, so neither has a total of its own.
+  static Future<Map<String, Object?>?> _eachSide(
+      DatabaseExecutor db,
+      String about,
+      Future<Map<String, Object?>?> Function(String about, String? own, {void Function(int spent, Set<Object?> found)? onSpent})
+          matchingOf,
+      String Function(int a, String inA, int b, String inB) against) async {
+    final things = _thingsSet(about);
+    if (things.length != 2) return null;
+    final sides = <({String name, int spent, Set<Object?> found, Map<String, Object?> matching})>[];
+    for (final thing in things) {
+      final owned = await _ownCategories(db, thing);
+      if (owned.length > 1) return null;
+      (int, Set<Object?>)? sum;
+      final matching = await matchingOf(thing, owned.firstOrNull, onSpent: (spent, found) => sum = (spent, found));
+      if (matching == null || sum == null) return null;
+      final name = owned.firstOrNull ??
+          [for (final m in RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true).allMatches(thing))
+            if (RecordIndex.namesSomething(m[0]!)) m[0]!].join(' ');
+      sides.add((name: name, spent: sum!.$1, found: sum!.$2, matching: matching));
+    }
+    final [a, b] = sides;
+    if (a.found.intersection(b.found).isNotEmpty || a.found.isEmpty && b.found.isEmpty) return null;
+    return {
+      'period': a.matching['period'],
+      'spending_in_all_compared':
+          '${against(a.spent, 'on ${a.name}', b.spent, 'on ${b.name}')}, ${a.matching['period']}',
+      'groups': [for (final s in sides) ...(s.matching['groups'] as List).take(_matchingCap ~/ 2)],
+    };
   }
 
   /// Whether [question] sets whole years against each other, or a month against a year, which no total here covers.
@@ -690,6 +731,7 @@ class FinanceFactsLoader {
       (DateTime, DateTime)? pair,
       ({DateTime from, DateTime until})? days,
       String? own,
+      void Function(int spent, Set<Object?> found)? onSpent,
       bool isSpan = false}) async {
     try {
       final scores = own == null ? await RecordIndex.search(db, about) : const <String, double>{};
@@ -778,6 +820,7 @@ class FinanceFactsLoader {
       }
       // A total of all dates is no answer to a question that names its period.
       final total = !unread && !sides && !weeks && pair == null && !(period == 'all dates' && RulePlanner.namesPeriod(when));
+      if (total) onSpent?.call(sum('total'), {for (final r in spent) r['text']});
 
       // Each month's part, from the earliest month asked about or the first month sent, whichever is earlier.
       final since = !several
