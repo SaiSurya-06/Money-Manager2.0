@@ -19,7 +19,7 @@ class RecordIndex {
   RecordIndex._();
 
   /// Part of every key, so a change to [vector] or [_concepts] rebuilds the rows at the next sync.
-  static const _version = 2;
+  static const _version = 3;
 
   static const _size = 256;
 
@@ -34,15 +34,18 @@ class RecordIndex {
 
   /// What is indexed, one row per ledger row, with its key as `text`. A split counts through its parts, each
   /// in its own category, so nothing counts twice; a part goes by its parent's title and privacy.
-  static String get rows => '''(SELECT
+  static String get rows => '(SELECT * FROM $allRows WHERE is_private = 0)';
+
+  /// [rows] with the Private ones, for the total of a whole category only: their titles are never sent or indexed.
+  static String get allRows => '''(SELECT
         '$_version' || char(10) || lower(trim(COALESCE(p.title, r.title))) || char(10) || lower(COALESCE(c.name, '')) AS text,
         COALESCE(p.title, r.title) AS title, COALESCE(c.name, 'Uncategorised') AS category, r.type AS type,
-        r.date AS date, r.amount_minor AS amount_minor, COALESCE(r.parent_id, r.id) AS record
+        r.date AS date, r.amount_minor AS amount_minor, COALESCE(r.parent_id, r.id) AS record,
+        r.parent_id IS NOT NULL AS is_part, max(r.is_private, COALESCE(p.is_private, 0)) AS is_private
       FROM ${LedgerRules.categoryRows} r
         LEFT JOIN transaction_log p ON p.id = r.parent_id
         LEFT JOIN category c ON c.id = r.category_id
-      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income')
-        AND r.is_private = 0 AND COALESCE(p.is_private, 0) = 0)''';
+      WHERE r.is_internal = 0 AND r.type IN ('expense', 'income'))''';
 
   /// Adds the texts the ledger gained and removes those it no longer holds.
   static Future<void> sync(DatabaseExecutor db) async {
@@ -178,7 +181,7 @@ class RecordIndex {
   }
 
   /// [words] as [_conceptWords] has them: a pair as one ("phone bill" is not a phone), a typo as the word meant.
-  static List<String> _terms(List<String> words) {
+  static List<String> _terms(List<String> words, {bool exact = false}) {
     final terms = <String>[];
     for (var i = 0; i < words.length; i++) {
       final word = words[i];
@@ -187,7 +190,7 @@ class RecordIndex {
         terms.add(pair);
         i++;
       } else {
-        terms.add(_conceptWords.containsKey(word) || _commonWords.contains(word)
+        terms.add(exact || _conceptWords.containsKey(word) || _commonWords.contains(word)
             ? word
             : _conceptWords.keys.where((k) => _nearly(word, k)).firstOrNull ?? word);
       }
@@ -195,7 +198,8 @@ class RecordIndex {
     return terms;
   }
 
-  static Set<int> _conceptsOf(List<String> words) => {for (final t in _terms(words)) ...?_conceptWords[t]};
+  static Set<int> _conceptsOf(List<String> words, {bool exact = false}) =>
+      {for (final t in _terms(words, exact: exact)) ...?_conceptWords[t]};
 
   /// What people choose to spend on, and can choose less of, each with a word of its group.
   static const _choices = {
@@ -204,10 +208,20 @@ class RecordIndex {
     'Beauty and grooming': 'haircut', 'Drinks and smoking': 'beer',
   };
 
-  /// The [_choices] name of what [title] was spent on; null for anything else, such as rent, a deposit or
-  /// money sent to a person.
-  static String? choice(String title) {
-    final groups = _conceptsOf(_wordsOf(title));
+  /// What must be paid, or is not spending less of: one of these in a title or its category and it is no choice
+  /// ("Flipkart EMI", "School auto fee", "DMart shopping" under Groceries).
+  static const _needs = [
+    'grocery', 'emi', 'school', 'rent', 'insurance', 'sip', 'electricity', 'water bill', 'lpg', 'medicine', 'doctor', 'maid',
+  ];
+  static final _needGroups = {for (final w in _needs) ...?_conceptWords[_conceptKey(w)]};
+  static final _toPerson = RegExp(r'\b(?:sent|send|transfer(?:red)?|given|gave|lent|loan|paid) to\b', caseSensitive: false);
+
+  /// The [_choices] name of what [title] under [category] was spent on; null for anything else, such as rent, a
+  /// deposit or money sent to a person. Exact words only: "Sweety" is a name, not a sweet.
+  static String? choice(String title, [String category = '']) {
+    if (_toPerson.hasMatch(title)) return null;
+    final groups = _conceptsOf(_wordsOf(title), exact: true);
+    if (groups.any(_needGroups.contains) || _conceptsOf(_wordsOf(category), exact: true).any(_needGroups.contains)) return null;
     for (final MapEntry(key: name, value: word) in _choices.entries) {
       if (_conceptWords[_conceptKey(word)]!.any(groups.contains)) return name;
     }
@@ -247,7 +261,12 @@ class RecordIndex {
             'weekend weekly weeks well went were what when where whether which while who why will with within without work worth '
             'would wrong year yearly years yes yesterday yet you your january february march april may june july august september '
             'october november december jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday '
-            'saturday sunday kitna kitne kitni kharcha kharch kahan kya hai mera mere meri ka ke ki ko mein se par ho hua'
+            'saturday sunday kitna kitne kitni kharcha kharch kahan kya hai mera mere meri ka ke ki ko mein se par ho hua '
+            'vs versus compared comparing comparison overspend overspending overspent costing bit extra normal normally till '
+            'onwards upto lately approx approximately roughly exactly bro sir pls plz breakdown split details detail amt '
+            'totally wise monthwise increased decreased increasing rise risen gone higher control dont using quarter couple '
+            'second two three four five six seven often frequently analysis analyse analyze idea kindly myself regarding '
+            'related towards toward'
         .split(' '))
       _stem(w),
   };
@@ -266,13 +285,15 @@ class RecordIndex {
     // eating out and food delivery
     'Swiggy,Zomato,EatSure,Dominos,Pizza,KFC,McDonald,Burger,restaurant,dinner,lunch,breakfast,brunch,Biryani,Cafe,dine,dining,'
         'eating,eat,ate,meal,Tiffin,Canteen,Mess,Dhaba,takeaway,takeout,food delivery,food order,Dosa,Idli,Thali,Barbeque,Momo,'
-        'Hot Dog,Zomato Gold',
+        'Hot Dog,Zomato Gold,Noodles,Fried Rice,Shawarma,Parotta',
     // coffee
     'coffee,Latte,Starbucks,CCD,Barista,cafe',
     // tea
     'tea,chai',
     // snacks and sweets
-    'snack,Juice,Bakery,Dessert,Ice Cream,Pani Puri,Samosa,Chaat,Sweet,Cake',
+    'snack,Juice,Bakery,Dessert,Ice Cream,Icecream,Pani Puri,Panipuri,Samosa,Chaat,Sweet,Cake,Pastry,Biscuit,Waffle,'
+        'Chocolate,Chips,Puff,Laddu,Pinni,Jalebi,Cookie,Bhel,Vada,Pakoda,Pakora,Bajji,Popcorn,Donut,Namkeen,Mixture,Lassi,'
+        'Milkshake,Kulfi,Cool Drink,Cooldrink,Coke,Soda,Sugarcane,Coconut Water,Maggi',
     // groceries
     'grocery,Blinkit,Zepto,BigBasket,Big Basket,Instamart,Swiggy Instamart,DMart,D Mart,JioMart,supermarket,hypermarket,kirana,'
         'Vegetable,Veggies,Sabzi,Fruit,Milk,grocery shopping,ration,provision,Egg,Atta,Big Bazaar,Reliance Fresh,Ratnadeep',

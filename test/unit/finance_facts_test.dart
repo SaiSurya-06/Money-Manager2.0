@@ -143,7 +143,7 @@ void main() {
         final dec = (facts['months'] as List).cast<Map>().last;
         expect(dec['spending'], 22500.0);
         expect(dec['spending_by_category'], {'UAT_Rent': 20000.0, 'UAT_Food': 2500.0});
-        expect((facts['summary'] as Map)['full_months_spending_was_above_income'], '0 of 2, so not often');
+        expect((facts['summary'] as Map)['full_months_spending_was_above_income'], 'never');
         // 20,000 so far + (30,000 in all of November − 20,000 by 5 November), not 20,000 × 31 / 5.
         expect(month['spending_projected_for_month'], 30000.0);
         expect(month['same_days_last_month'], {
@@ -242,7 +242,81 @@ void main() {
         await add(bank, 'Zepto', food, 7000, 'expense', '2026-11-04');
         final own = await factsOf('How much did I spend on groceries since November?');
         expect((own['matching_records'] as Map)['groups'], hasLength(1));
-        expect((own['asked_about'] as Map)['spending'], 400.0);
+        expect(own['asked_about'], isNull, reason: 'one question, one total');
+        expect(plain((own['matching_records'] as Map)['finished_total']),
+            '400.00 spent, 1 record, 2026-11-01 to 2026-12-31, on all of Groceries (UAT_Monthly basket)');
+      });
+
+      test('the total said in words is of what was asked, over the days asked, or is not given', () async {
+        final bank = await addAccount('UAT_Bank', 10000000);
+        final ids = <String, int>{
+          for (final c in ['Food', 'Fuel', 'Groceries', 'Bills', 'Other']) c: await addCategory(c, 'expense'),
+        };
+        for (final (title, category, rupees, date) in [
+          ('Starbucks', 'Food', 900, '2026-11-07'), ('Swiggy', 'Food', 4000, '2026-11-05'), ('Swiggy', 'Food', 2000, '2026-10-05'),
+          ('Starbucks', 'Food', 300, '2026-12-07'), ('Swiggy', 'Food', 2500, '2026-12-05'), ('Swiggy', 'Food', 3000, '2026-11-28'),
+          ('Tank full', 'Fuel', 1200, '2026-12-08'), ('Swiggy', 'Food', 700, '2025-10-05'), ('Umbrella', 'Other', 350, '2026-12-09'),
+          ('Blinkit', 'Groceries', 2000, '2026-11-05'), ('Blinkit', 'Groceries', 500, '2026-12-05'),
+          ('BESCOM', 'Bills', 900, '2026-12-04'), ('Airtel', 'Bills', 500, '2026-12-04'),
+        ]) {
+          await add(bank, title, ids[category]!, rupees * 100, 'expense', date);
+        }
+        await add(bank, 'UAT_Hidden', ids['Groceries']!, 600000, 'expense', '2026-12-06', private: 1);
+        final memory = ConversationMemory();
+        Future<(String?, String?)> said(String question, {List<String> after = const []}) async {
+          final plan = await RulePlanner(now: () => today).plan(question, memory);
+          final facts = await chatFacts(db, after.isEmpty ? plan : memory.mergeNewPlan(plan, query: question),
+              today: today, question: question, earlier: after);
+          if (after.isEmpty) memory.shortMemory.lastPlan = plan;
+          expect(jsonEncode(facts), isNot(contains('UAT_Hidden')));
+          final found = facts['matching_records'] as Map?;
+          expect(found == null || (found['groups'] as List).isEmpty || facts['asked_about'] == null, isTrue, reason: question);
+          String? plain(Object? s) => (s as String?)?.replaceAll(RegExp(r'[₹$]'), '');
+          return (plain(found?['finished_total']), plain(found?['spending_in_all_compared']));
+        }
+
+        for (final (question, total, compared) in [
+          // Coffee is not all of Food, and Fuel is the user's own category, not the planner's Transport.
+          ('how much on coffee this month', '300.00 spent, 1 record, 2026-12, on Starbucks', null),
+          ('how much on fuel this month', '1,200.00 spent, 1 record, 2026-12, on all of Fuel (Tank full)', null),
+          ('food this month', '2,800.00 spent, 2 records, 2026-12, on all of Food (Swiggy, Starbucks)', null),
+          ('electricity bills this month', '900.00 spent, 1 record, 2026-12, on BESCOM', null),
+          ('any other spending this month', null, null),
+          ('how much did I save this month', null, null),
+          // A Private record counts in its category's total, unnamed, as in the month figures.
+          ('groceries this month vs last month', null,
+            '6,500.00 this month so far, 4,500.00 more than the 2,000.00 in the same days of last month'),
+          // Last month is set against the one before it, unless it is what this month is set against.
+          ('why did my swiggy spending increase last month', null, '7,000.00 in 2026-11, 5,000.00 more than the 2,000.00 in 2026-10'),
+          ('did I spend more on swiggy than last month', null,
+            '2,500.00 this month so far, 1,500.00 less than the 4,000.00 in the same days of last month'),
+          ('did I spend more than 2000 on swiggy last month', '7,000.00 spent, 2 records, 2026-11, on Swiggy', null),
+          ('compare swiggy in november and december', null,
+            '2,500.00 this month so far, 1,500.00 less than the 4,000.00 in the same days of last month'),
+          ('is swiggy this month more than the last 2 months', '9,000.00 spent, 3 records, 2026-10-01 to 2026-11-30, on Swiggy',
+            '2,500.00 this month so far, 2,000.00 less than the 4,500.00 a month on average over 2026-10-01 to 2026-11-30'),
+          // The days asked, and no total at all for days that were not read.
+          ('swiggy this month till now', '2,500.00 spent, 1 record, 2026-12-01 to 2026-12-31, on Swiggy', null),
+          ('swiggy in october last year', '700.00 spent, 1 record, 2025-10, on Swiggy', null),
+          ('swiggy before october', null, null),
+          ('swiggy in october and december', null, null),
+        ]) {
+          expect(await said(question), (total, compared), reason: question);
+        }
+        // A follow-up takes the period it names, not the one before it.
+        await said('swiggy this month');
+        expect(await said('and last week?', after: ['swiggy this month']), (null, null));
+        expect((await said('and last 2 months?', after: ['swiggy this month', 'and last week?'])).$1,
+            '9,000.00 spent, 3 records, 2026-10-01 to 2026-11-30, on Swiggy');
+        // One old record is not six months of habits: twelve orders in one month are more than one a week.
+        await db.delete('transaction_log');
+        await add(bank, 'UAT_Rent', ids['Other']!, 1900000, 'expense', '2026-01-02');
+        for (var d = 10; d < 22; d++) {
+          await add(bank, 'Swiggy', ids['Food']!, 50000, 'expense', '2026-11-$d');
+        }
+        final cuts = (await FinanceFactsLoader.load(db, today: today))['could_spend_less_on'] as List;
+        expect((cuts.single as String).replaceAll(RegExp(r'[₹$]'), ''),
+            startsWith('You spend about 6,000.00 a month on eating out, around 500.00 each time; one less a week'));
       });
 
       test('an offline answer rests on the full months that hold income or spending, not on the oldest row',
@@ -503,6 +577,16 @@ void main() {
       expect((c.percent, c.label, c.reason.contains("AI's own estimate")), (79, 'Medium', true));
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 50).label, 'Low');
       expect(AnswerConfidence.rate(fullMonths: 6, answer: 'ok', facts: facts, aiRating: 99).percent, 92);
+      // An amount in a title the user typed is not a figure from the records; one in the app's own sentence is.
+      const chit = {
+        'currency': 'INR',
+        'matching_records': {
+          'finished_total': '₹30,000.00 spent, 6 records, 2026, on Chit fund Rs 1,00,000',
+          'groups': [{'title': 'Chit fund Rs 1,00,000', 'total': 30000.0}],
+        },
+      };
+      int rated(String answer) => AnswerConfidence.rate(fullMonths: 6, answer: answer, facts: chit).percent;
+      expect((rated('You put ₹30,000 in it.'), rated('You put ₹1,00,000 in it.')), (92, 79));
     });
 
     test('lakh, k and rupees are read; a sum counts when the answer shows it or its parts sit together; '

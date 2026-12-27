@@ -251,7 +251,7 @@ void main() {
     await add('Swiggy order', 'UAT_Food', 45000, '2026-12-01');
     await db.insert('record_vector', {'text': '0\nswiggy order\nuat_eating out', 'vector': utf8.encode('older')});
     await synced();
-    expect((await db.query('record_vector')).single['text'], '2\nswiggy order\nuat_eating out');
+    expect((await db.query('record_vector')).single['text'], '3\nswiggy order\nuat_eating out');
   });
 
   test('totals are exact for the period asked: a split counts by its parts, a refund apart, Private never', () async {
@@ -320,7 +320,9 @@ void main() {
       ('why did my groceries increase this month', 12, 11),
     ]) {
       final found = (await matching(q, month: month, year: 2026, other: other))!;
-      expect((found['period'], found['by_month_from'], found['spending_in_all']), ('all dates', '2026-06', 4100.0), reason: q);
+      expect((found['period'], found['by_month_from']), ('all dates', '2026-06'), reason: q);
+      expect(found, isNot(anyOf(contains('finished_total'), contains('spending_in_all'))),
+          reason: 'a total of all dates is no answer to $q');
       expect(found['spending_in_all_by_month'], {'2026-10': 1000.0, '2026-11': 1600.0, '2026-12': 1200.0}, reason: q);
       expect({for (final g in groups(found)) g['title']: g['by_month']}, {
         'Blinkit': {'2026-10': 1000.0, '2026-11': 1100.0, '2026-12': 1200.0},
@@ -346,7 +348,9 @@ void main() {
     Future<Object?> asked(String q, int month) async => (await FinanceFactsLoader.load(db,
         today: today, question: q, merchant: 'blinkit', month: month, year: 2026))['asked_about'];
     expect(await asked('blinkit since october', 10), isNull);
-    expect(await asked('blinkit in october', 10), {'merchant': 'blinkit', 'period': '2026-10', 'spending': 1000.0, 'records': 1});
+    expect(await asked('blinkit in october', 10), isNull, reason: 'the records found hold it: one question, one total');
+    expect((await matching('blinkit in october', month: 10, year: 2026))!['finished_total'],
+        '₹1,000.00 spent, 1 record, 2026-10, on Blinkit');
 
     final cabs = await matching('and cabs?', month: 12, year: 2026, earlier: ['how much on groceries this month?']);
     expect((cabs!['period'], groups(cabs).single['total']), ('2026-12', 120.0));
@@ -406,6 +410,10 @@ void main() {
     expect(facts['could_spend_less_on'],
         ['You spend about ₹50.01 a month on tea, around ₹25.00 each time; one less a month would save you about ₹25.00 a month.']);
     expect(['Rent', 'RD', 'Sent to Ravi', 'SIP', 'Home loan emi', 'Petrol', 'School fee'].map(RecordIndex.choice).toSet(), {null});
+    // Not a loan, a school fee, a grocery run, a bill or money sent to a person, whatever else the title says.
+    expect(['Flipkart EMI', 'School auto fee', 'Sent to Sweety', 'Sweety', 'Paid to Swiggy Raju'].map(RecordIndex.choice).toSet(), {null});
+    expect((RecordIndex.choice('DMart shopping', 'Groceries'), RecordIndex.choice('Uber', 'Transport')), (null, 'Cabs and autos'));
+    expect(['Biscuits', 'pastries', 'Icecream', 'Waffle', 'Chocolates', 'Vada'].map(RecordIndex.choice).toSet(), {'Snacks and sweets'});
     expect(['Swiggy order', 'Lunch', 'Uber ride', 'Netflix'].map(RecordIndex.choice),
         ['Eating out', 'Eating out', 'Cabs and autos', 'Subscriptions']);
     expect(await db.rawQuery("SELECT 1 FROM sqlite_master WHERE name = 'record_vector'"), isEmpty,

@@ -102,7 +102,8 @@ class FinanceFacts {
       'average_monthly_spending': avgSpent == null ? null : rupees(avgSpent),
       'average_monthly_surplus': avgIncome == null || avgSpent == null ? null : rupees(avgIncome - avgSpent),
       // Counted here: from one or two such months Flash-Lite wrote "frequently".
-      if (past.isNotEmpty) 'full_months_spending_was_above_income': '$above of ${past.length}${above * 2 < past.length ? ', so not often' : ''}',
+      if (past.isNotEmpty) 'full_months_spending_was_above_income': 
+            above == 0 ? 'never' : '$above of ${past.length}${above * 2 < past.length ? ', so not often' : ''}',
       // The surplus is before the loan payments made by transfer, which still leave the accounts.
       if (avgIncome != null && avgSpent != null && debtPaymentsOutsideSpendingMinor > 0)
         'average_left_after_loan_payments': rupees(avgIncome - avgSpent - debtPaymentsOutsideSpendingMinor),
@@ -209,6 +210,11 @@ class AnswerConfidence {
     return AnswerConfidence(percent.clamp(15, 95), reasons.join('; '));
   }
 
+  /// The facts written as sentences by the app. Every other text in them (titles, names) is the user's own.
+  static const _ourSentences = {
+    'finished_total', 'spending_in_all_compared', 'could_spend_less_on', 'purchase_sum', 'same_days_last_month',
+  };
+
   static int _uncheckedFigures(String answer, Object facts) {
     final known = <double>[];
     // Sums and differences of siblings: the numbers under one map, or under one key across a
@@ -224,10 +230,10 @@ class AnswerConfidence {
 
     final Object? code = facts is Map ? facts['currency'] : null;
     final money = _moneyFigure(code is String ? Money.getSymbol(code).trim() : '');
-    void walk(Object? v, {bool siblings = true}) {
-      if (v is String) {
-        // The app's own finished sentences hold figures too.
-        for (final m in money.allMatches(v)) {
+    void walk(Object? v, {bool siblings = true, bool ours = false}) {
+      if (v is String && ours) {
+        // The app's own finished sentences hold figures too, but not a title at the end of one, which the user typed.
+        for (final m in money.allMatches(v.split(', on ').first)) {
           if (_figureValue(m) case final x?) known.add(x);
         }
       } else if (v is num) {
@@ -237,15 +243,16 @@ class AnswerConfidence {
         if (siblings) pair([for (final x in v.values) if (x is num) x.toDouble()]);
         // Two of the latest records, habits or matching groups added together are no figure the user asked for,
         // and so many pairs would pass an invented amount as found in the records.
-        v.forEach((k, x) =>
-            walk(x, siblings: siblings && !const {'recent_records', 'usual_spending', 'groups'}.contains(k)));
+        v.forEach((k, x) => walk(x,
+            siblings: siblings && !const {'recent_records', 'usual_spending', 'groups'}.contains(k),
+            ours: ours || _ourSentences.contains(k)));
       } else if (v is List) {
         final maps = v.whereType<Map>();
         for (final k in siblings ? {for (final m in maps) ...m.keys} : const <Object?>{}) {
           pair([for (final m in maps) if (m[k] case final num x) x.toDouble()]);
         }
         for (final x in v) {
-          walk(x, siblings: siblings);
+          walk(x, siblings: siblings, ours: ours);
         }
       }
     }

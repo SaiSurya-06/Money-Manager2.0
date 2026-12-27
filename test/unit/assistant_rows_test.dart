@@ -1226,12 +1226,20 @@ void main() {
       // Nothing but the period was read, or the plan holds another year, day or date than the question names.
       for (final q in [
         'tell me something', 'grocery spending this month', 'how much tax did I pay this year',
-        'How much did I spend in November in 2025?', 'How much did I spend in March last year?',
         'How much have I spent since 2025?', 'How much did I spend on 5 December?', 'How much will I spend next month?',
         // The total of the matching rows is not their average.
         'average spending on upi', 'average cash spending', 'average spending above 500', 'What is my average weekend spending?',
       ]) {
         expect(RulePlanner.unmatched(q, await plan(q)), isTrue, reason: q);
+      }
+      // The year beside a month is read with it.
+      for (final (q, month) in [
+        ('How much did I spend in November in 2025?', 11), ('How much did I spend in March last year?', 3),
+        ('How much in May I spent last year?', null), ('How much in may i spent?', 5),
+      ]) {
+        final p = await plan(q);
+        if (month != null) expect((p.targetMonth, p.targetYear), (month, month == 5 ? 2026 : 2025), reason: q);
+        if (month != 5 && month != null) expect(RulePlanner.unmatched(q, p), isFalse, reason: q);
       }
       expect(RulePlanner.unmatched('What is my average monthly spending?', await plan('What is my average monthly spending?')),
           isFalse);

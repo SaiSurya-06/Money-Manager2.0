@@ -56,20 +56,26 @@ class FinanceFactsLoader {
       ({DateTime from, DateTime until})? days}) async {
     final now = today ?? DateTime.now();
     final when = question == null ? null : _periodWords(question, earlier);
-    // A range of months is totalled here, so the AI has no months to add up.
-    final span = days != null || when == null ? null : RulePlanner.monthSpan(when, now);
-    days ??= span;
-    if (days == null && when != null && _lastWeek.hasMatch(when)) {
-      final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
-      days = (from: DateTime(monday.year, monday.month, monday.day - 7), until: monday);
-    }
-    // A word that is one of the user's own categories means that category, as they file it.
-    final word = (category ?? merchant)?.trim().toLowerCase();
-    final own = word == null
+    // A range is totalled here, so the AI has no months to add up. One in the question's own words goes before the
+    // days a follow-up kept from the question before it.
+    final span = question == null
         ? null
-        : (await db.rawQuery('SELECT name FROM category WHERE lower(trim(name)) = ? LIMIT 1', [word])).firstOrNull?['name']
-            as String?;
-    if (own != null) (merchant, category) = (null, category ?? merchant);
+        : RulePlanner.span(question, now) ?? (days == null ? RulePlanner.span(when!, now) : null);
+    days = span ?? days;
+    // A follow-up that names nothing is about what the question before it named.
+    var about = question;
+    for (var i = earlier.length - 1; i >= 0 && _followUp.hasMatch(about!) && !RecordIndex.namesSomething(about); i--) {
+      about = earlier[i];
+    }
+    final own = about == null ? null : await _ownCategory(db, about);
+    if (about != null) {
+      // The planner files a word under a broad category ("coffee" under Food): that total is not the answer, and
+      // the records are found by meaning instead. A name kept from an earlier question is not asked about now.
+      final words = about.toLowerCase();
+      if (own != null) (merchant, category) = (null, own);
+      if (merchant != null && !words.contains(merchant.toLowerCase())) merchant = null;
+      if (category != null && !words.contains(category.toLowerCase())) category = null;
+    }
     final from = FinanceFacts.monthKey(DateTime(now.year, now.month - monthsBack));
     final rupees = FinanceFacts.rupees;
     // This month counts whole, as the Dashboard and budgets do; a later month is not sent, and the
@@ -283,41 +289,47 @@ class FinanceFactsLoader {
     String money(int minor) =>
         CurrencyFormatter.formatMinorUnits(minor, currency, locale: currency == 'INR' ? 'en_IN' : null);
     // More or less is decided here: Flash-Lite read two right figures the wrong way round.
-    String compared(int soFar, int lastSameDays) => switch (soFar - lastSameDays) {
-          0 => '${money(soFar)} this month so far, the same as in the same days of last month',
-          final d => '${money(soFar)} this month so far, ${money(d.abs())} ${d > 0 ? 'more' : 'less'} than the '
-              '${money(lastSameDays)} in the same days of last month',
+    String against(int a, String inA, int b, String inB) => switch (a - b) {
+          0 => '${money(a)} $inA, the same as $inB',
+          final d => '${money(a)} $inA, ${money(d.abs())} ${d > 0 ? 'more' : 'less'} than the ${money(b)} $inB',
         };
 
+    final other = otherMonth == null ? null : DateTime(otherYear ?? now.year, otherMonth);
+    final pair = when == null || days != null
+        ? null
+        : _monthPair(when, now, year == null || month == null ? null : DateTime(year, month), other);
+    // A period that is named but not read gets no total, as any total would be of other days.
+    final unread = when != null && days == null && pair == null && (RulePlanner.unreadPeriod(when) || _namesYearsOnly(when));
     final matching = question == null
         ? null
-        : await _matching(db, question, now, nextMonth,
-            earlier: earlier,
+        : await _matching(db, about!, now, nextMonth,
+            firstRecord: firstRecord,
             month: month,
             year: year,
-            other: otherMonth == null ? null : DateTime(otherYear ?? now.year, otherMonth),
+            pair: pair,
+            unread: unread,
             days: days,
             when: when!,
             own: own,
-            compared: compared,
+            against: against,
             money: money,
             isSpan: span != null);
-    // Without a range it covers one month, so it is left out where the matching records answer for several.
-    final severalMatched = matching?['by_month_from'] != null && (matching!['groups'] as List).isNotEmpty;
-    var asked = severalMatched && span == null
+    final found = (matching?['groups'] as List?)?.isNotEmpty == true;
+    // The total by the word alone gives way to the records found, so one question never gets two totals.
+    final asked = found || unread
         ? null
         : await _askedAbout(db, '$from-01', nextMonth,
             merchant: merchant, category: category, month: month, year: year, days: days);
-    // Over days, a total by the word alone ("petrol") gives way to the records found by meaning, and a total of
-    // everything is no answer about them.
-    if (days != null && asked?['category'] == null && (severalMatched || matching != null && asked?['merchant'] == null)) {
-      asked = null;
-    }
-    // Found by meaning is not "nothing recorded".
-    if (asked?['records'] == 0 && (matching?['groups'] as List?)?.isNotEmpty == true) asked = null;
 
     // The full months the averages can cover. A split is one visit, under its own title.
-    final habitMonths = math.min(monthsBack, FinanceFacts.fullMonths(firstRecord, now));
+    final since = DateTime(now.year, now.month - math.min(monthsBack, FinanceFacts.fullMonths(firstRecord, now)));
+    // Only those that hold records count, as months_averaged does.
+    final habitMonths = months
+        .where((m) =>
+            m.month.compareTo(FinanceFacts.monthKey(since)) >= 0 &&
+            m.month.compareTo(thisMonthKey) < 0 &&
+            (m.incomeMinor != 0 || m.spentMinor != 0))
+        .length;
     final usual = await db.rawQuery('''
       SELECT MAX(r.title) AS title, COUNT(*) AS records, SUM(r.amount_minor) AS total
       FROM ${LedgerRules.totalRows} r
@@ -326,27 +338,33 @@ class FinanceFactsLoader {
       HAVING COUNT(*) > 1 AND COUNT(DISTINCT substr(r.date, 1, 7)) >= ?
       ORDER BY total DESC LIMIT $_usualCap
     ''', [
-      _day(DateTime(now.year, now.month - habitMonths)),
+      _day(since),
       _day(DateTime(now.year, now.month)),
       math.min(2, habitMonths), // seen in more than one month, once there is more than one
     ]);
 
     // What to cut is picked and worked out here: told not to, Flash-Lite still said to cut deposits and money
     // sent to family.
-    final choices = <String, (int, int)>{};
+    final choices = <String, (int, int, Set<String>)>{};
     if (habitMonths > 0) {
       for (final r in await db.rawQuery('''
-        SELECT MAX(r.title) AS title, COUNT(*) AS records, SUM(r.amount_minor) AS total
-        FROM ${LedgerRules.totalRows} r
+        SELECT MAX(r.title) AS title, COALESCE(c.name, '') AS category, substr(r.date, 1, 7) AS m,
+          COUNT(*) AS records, SUM(r.amount_minor) AS total
+        FROM ${LedgerRules.totalRows} r LEFT JOIN category c ON c.id = r.category_id
         WHERE ${LedgerRules.spending('r')} AND r.is_private = 0 AND r.date >= ? AND r.date < ?
-        GROUP BY lower(trim(r.title))
-      ''', [_day(DateTime(now.year, now.month - habitMonths)), _day(DateTime(now.year, now.month))])) {
-        if (RecordIndex.choice(r['title'] as String) case final name?) {
-          final (records, total) = choices[name] ?? (0, 0);
-          choices[name] = (records + (r['records'] as int), total + (r['total'] as int));
+        GROUP BY lower(trim(r.title)), r.category_id, m
+      ''', [_day(since), _day(DateTime(now.year, now.month))])) {
+        if (RecordIndex.choice(r['title'] as String, r['category'] as String) case final name?) {
+          final (records, total, seen) = choices[name] ?? (0, 0, <String>{});
+          choices[name] = (records + (r['records'] as int), total + (r['total'] as int), seen..add(r['m'] as String));
         }
       }
     }
+    // A habit, not one event: in half the months at least, two when there are two, and seen of late.
+    final lately = FinanceFacts.monthKey(DateTime(now.year, now.month - 3));
+    bool habit(Set<String> seen) =>
+        seen.length >= math.max(math.min(2, habitMonths), (habitMonths / 2).ceil()) &&
+        seen.any((m) => m.compareTo(lately) >= 0);
     String cut(String name, int records, int total) {
       final weekly = records > 5 * habitMonths; // more than once a week
       final each = total ~/ records;
@@ -355,7 +373,7 @@ class FinanceFactsLoader {
           '${money(weekly ? each * 52 ~/ 12 : each)} a month.';
     }
 
-    final cuts = (choices.entries.where((e) => e.value.$1 >= habitMonths).toList()
+    final cuts = (choices.entries.where((e) => habit(e.value.$3)).toList()
           ..sort((a, b) => b.value.$2.compareTo(a.value.$2)))
         .take(5);
 
@@ -364,8 +382,8 @@ class FinanceFactsLoader {
     final comparesThisMonth = when == null ||
         year == null ||
         (year == now.year && month == now.month) ||
-        _monthNear.allMatches(when).any((m) => m[0]!.toLowerCase().startsWith('this')) ||
-        _setsAgainstLastMonth(when);
+        _thisMonth.hasMatch(when) ||
+        pair?.$1 == DateTime(now.year, now.month);
     final summary = FinanceFacts.summary(
       today: now,
       firstRecord: firstRecord,
@@ -380,7 +398,8 @@ class FinanceFactsLoader {
       lastMonthSameDays:
           MonthTotals(FinanceFacts.monthKey(lastStart), sameTotals['income'] as int, sameTotals['spent'] as int),
       lastMonthSameDaysByCategory: {
-        for (final r in sameCategories) r['category'] as String: compared(r['so_far'] as int, r['total'] as int),
+        for (final r in sameCategories) r['category'] as String: 
+              against(r['so_far'] as int, _soFar, r['total'] as int, _sameDaysOfLast),
       },
     );
     if (!comparesThisMonth) (summary['this_month'] as Map).remove('same_days_last_month');
@@ -435,7 +454,7 @@ class FinanceFactsLoader {
             }
         ],
       if (cuts.isNotEmpty)
-        'could_spend_less_on': [for (final MapEntry(key: name, value: (records, total)) in cuts) cut(name, records, total)],
+        'could_spend_less_on': [for (final MapEntry(key: name, value: (records, total, _)) in cuts) cut(name, records, total)],
       // Only the latest records, back to this day: never a month's total.
       'recent_records_from': [for (final r in recent) if (r['is_private'] != 1) r['day']].lastOrNull,
       'recent_records': [
@@ -522,7 +541,31 @@ class FinanceFactsLoader {
     return when;
   }
 
-  static final _lastWeek = RegExp(r'\blast week\b', caseSensitive: false);
+  /// The one category of the user's own that [text] asks about, in small letters: its full name stands in [text]
+  /// and nothing else to look for does. "electricity bills" is not all of Bills, nor "food on swiggy" all of Food.
+  static Future<String?> _ownCategory(DatabaseExecutor db, String text) async {
+    final words = text.toLowerCase();
+    String? own;
+    for (final r in await db.rawQuery(
+        "SELECT DISTINCT lower(trim(name)) AS name FROM category WHERE name != 'Total Budget' ORDER BY length(name)")) {
+      final name = r['name'] as String;
+      if (name.isEmpty) continue;
+      final spelt = '(?<![\\p{L}\\p{N}])${RegExp.escape(name)}(?![\\p{L}\\p{N}])';
+      // A name that is also an everyday word ("Other", "Health") counts only where a category would stand.
+      final stands = RecordIndex.namesSomething(name)
+          ? RegExp(spelt, unicode: true)
+          : RegExp('\\b(?:on|under|for) $spelt(?=\\s*(?:\$|[?.!,]|(?:this|last|in|since|from|till|and|category|compared|vs|during)\\b))',
+              unicode: true);
+      // The longest wins, as it is last: "Food & Dining" over "Food".
+      if (stands.hasMatch(words) && !RecordIndex.namesSomething(words.replaceAll(RegExp(spelt, unicode: true), ' '))) {
+        own = name;
+      }
+    }
+    return own;
+  }
+
+  static const _soFar = 'this month so far';
+  static const _sameDaysOfLast = 'in the same days of last month';
 
   static final _comparing = RegExp(
       r'\b(?:than|compar\w*|vs|versus|against|more|less|higher|lower|increas\w*|decreas\w*|chang\w*)\b',
@@ -534,7 +577,11 @@ class FinanceFactsLoader {
       r'\b(?:since|between|until|till|onwards?|to (?:now|date|today)|months|monthly|(?:each|every|per|by|which|what) month)\b',
       caseSensitive: false);
   static final _monthNear = RegExp(r'\b(?:this|last|previous) month\b', caseSensitive: false);
-  static final _yearNamed = RegExp(r'\b(?:(this|last) year|(20\d{2}))\b', caseSensitive: false);
+  static final _thisMonth = RegExp(r'\bthis month\b', caseSensitive: false);
+  static final _thanLastMonth = RegExp(
+      r'\b(?:than|with|to|vs|versus|against)(?: in| during)?(?: the)? (?:last|previous) month\b', caseSensitive: false);
+  // Not 2000 or 2050, which are amounts more often than years.
+  static final _yearNamed = RegExp(r'\b(?:(this|last) year|(20[12]\d))\b', caseSensitive: false);
   static final _wordOrSo = RegExp('[a-z]+', caseSensitive: false);
 
   /// Whether [question] is about more than one month: "this month than last month", "since October",
@@ -544,61 +591,72 @@ class FinanceFactsLoader {
       _yearNamed.allMatches(question).length > 1 ||
       _monthNear.allMatches(question).length +
               _wordOrSo.allMatches(question).where((w) => RulePlanner.namesMonth(w[0]!)).length >
-          1 ||
-      _setsAgainstLastMonth(question);
+          1;
 
-  /// Whether [question] sets this month against the last: "more on groceries than last month".
-  static bool _setsAgainstLastMonth(String question) =>
-      _monthNear.hasMatch(question) && _comparing.hasMatch(question) && !RulePlanner.namesMonth(question);
+  /// Whether [question] sets whole years against each other, or a month against a year, which no total here covers.
+  static bool _namesYearsOnly(String question) =>
+      !RulePlanner.namesMonth(question) &&
+      _yearNamed.hasMatch(question) &&
+      (_yearNamed.allMatches(question).length > 1 || _monthNear.hasMatch(question));
 
-  /// The user's records that mean something like [question], by title and category, each with its exact
-  /// total over the period asked: [days], or [month] and [year], or all dates when the question names no
-  /// period and the plan only fell back to this month. A question about several months, or set against
-  /// [other], gets all dates and each month's part. No groups means nothing like it was recorded in
-  /// that period; null, that it matches nothing at all. A failure here only leaves them out.
-  static Future<Map<String, Object?>?> _matching(DatabaseExecutor db, String question, DateTime now, String until,
+  /// The two months [question] sets against each other, the later first: those the planner read, [asked] and
+  /// [other], or this month and the last ("more on groceries than last month"), or last month and the one before
+  /// it ("did I spend more last month"). Null when it compares no months: "more than 2000 last month" is a bound.
+  static (DateTime, DateTime)? _monthPair(String question, DateTime now, DateTime? asked, DateTime? other) {
+    if (RulePlanner.hasAmountBound(question) || _namesYearsOnly(question)) return null;
+    if (asked == null || other == null) {
+      if (!_monthNear.hasMatch(question) || !_comparing.hasMatch(question) || RulePlanner.namesMonth(question)) {
+        return null;
+      }
+      final ago = _thisMonth.hasMatch(question) || _thanLastMonth.hasMatch(question) ? 0 : 1;
+      asked = DateTime(now.year, now.month - ago);
+      other = DateTime(now.year, now.month - ago - 1);
+    }
+    return asked == other ? null : asked.isAfter(other) ? (asked, other) : (other, asked);
+  }
+
+  /// The user's records that mean something like [about], or all of their category [own], by title and category,
+  /// each with its exact total over the period asked: [days], or [month] and [year], or all dates when the
+  /// question names no period and the plan only fell back to this month. A question about several months, or
+  /// about the [pair] it sets against each other, gets all dates and each month's part. Totals in words are
+  /// sent only for a period that was read. No groups means nothing like it was recorded in that period; null,
+  /// that it matches nothing at all. A failure here only leaves them out.
+  static Future<Map<String, Object?>?> _matching(DatabaseExecutor db, String about, DateTime now, String until,
       {required String when,
-      required String Function(int soFar, int lastSameDays) compared,
+      required String Function(int a, String inA, int b, String inB) against,
       required String Function(int minor) money,
-      List<String> earlier = const [],
+      required DateTime? firstRecord,
+      required bool unread,
       int? month,
       int? year,
-      DateTime? other,
+      (DateTime, DateTime)? pair,
       ({DateTime from, DateTime until})? days,
       String? own,
       bool isSpan = false}) async {
     try {
-      var about = question;
-      for (var i = earlier.length - 1; i >= 0 && _followUp.hasMatch(about) && !RecordIndex.namesSomething(about); i--) {
-        about = earlier[i];
-      }
-      final scores = await RecordIndex.search(db, about);
-      if (scores.isEmpty) return null;
-      final filed = own?.toLowerCase();
+      final scores = own == null ? await RecordIndex.search(db, about) : const <String, double>{};
+      if (scores.isEmpty && own == null) return null;
+      // A category's own total counts its Private records, as the months and budgets do; their titles stay out.
+      final rows = own == null ? RecordIndex.rows : RecordIndex.allRows;
       bool fits(Map<String, Object?> r) =>
-          filed == null ? scores.containsKey(r['text']) : (r['text'] as String).endsWith('\n$filed');
-      final thisMonth = _day(DateTime(now.year, now.month));
+          own == null ? scores.containsKey(r['text']) : (r['text'] as String).endsWith('\n$own');
+      final thisMonth = DateTime(now.year, now.month);
       final fellBack = year == now.year && month == now.month && !RulePlanner.namesPeriod(when);
-      final several = isSpan || days == null && (other != null || _severalMonths(when));
+      final several = days != null
+          ? isSpan && DateTime(days.until.year, days.until.month, days.until.day - 1).month != days.from.month
+          : pair != null || unread || _severalMonths(when);
       final (:lower, :upper, :period) =
           days == null ? _period(fellBack || several ? null : year, month, until) : _daysPeriod(days);
       final groups = [
         // Every group is totalled in SQL and picked here, so no total is a sample and no list is too long to bind.
         for (final r in await db.rawQuery('''
-          SELECT r.text AS text, r.type AS type, MAX(r.title) AS title, MAX(r.category) AS category,
-            COUNT(DISTINCT r.record) AS records, SUM(r.amount_minor) AS total,
+          SELECT r.text AS text, r.type AS type, r.is_private AS is_private, MAX(r.title) AS title,
+            MAX(r.category) AS category, COUNT(DISTINCT r.record) AS records, SUM(r.amount_minor) AS total,
             COALESCE(SUM(CASE WHEN r.date >= ? THEN r.amount_minor END), 0) AS this_month,
-            COALESCE(SUM(CASE WHEN r.date >= ? AND r.date < ? THEN r.amount_minor END), 0) AS so_far,
-            COALESCE(SUM(CASE WHEN r.date >= ? AND r.date < ? THEN r.amount_minor END), 0) AS same_days,
             MIN(substr(r.date, 1, 10)) AS first, MAX(substr(r.date, 1, 10)) AS last
-          FROM ${RecordIndex.rows} r WHERE r.date >= ? AND r.date < ?
-          GROUP BY r.text, r.type
-        ''', [
-          thisMonth, thisMonth, _day(DateTime(now.year, now.month, now.day + 1)), //
-          _day(DateTime(now.year, now.month - 1)),
-          _day(DateTime(now.year, now.month - 1, math.min(now.day, DateTime(now.year, now.month, 0).day) + 1)),
-          lower, upper,
-        ]))
+          FROM $rows r WHERE r.date >= ? AND r.date < ?
+          GROUP BY r.text, r.type, r.is_private
+        ''', [_day(thisMonth), lower, upper]))
           if (fits(r)) r
       ]
         // The closest first; among those about as close, where the most money went.
@@ -610,13 +668,63 @@ class FinanceFactsLoader {
       final spent = [for (final r in groups) if (r['type'] == 'expense') r];
       int sum(String column) => spent.fold(0, (s, r) => s + (r[column] as int));
       double inAll(String column) => FinanceFacts.rupees(sum(column));
+      final open = [for (final r in groups) if (r['is_private'] != 1) r];
+      final titles = {for (final r in spent) if (r['is_private'] != 1) r['title'] as String};
+      final names = '${titles.take(5).join(', ')}${titles.length > 5 || spent.any((r) => r['is_private'] == 1) ? ' and more' : ''}';
+      // A bill split over two of the groups is one record.
+      var records = sum('records');
+      if (spent.length > 1) {
+        final parts = [
+          for (final r in await db.rawQuery('''
+            SELECT DISTINCT r.text AS text, r.is_private AS is_private, r.record AS record FROM $rows r
+            WHERE r.is_part = 1 AND r.type = 'expense' AND r.date >= ? AND r.date < ?
+          ''', [lower, upper]))
+            if (fits(r)) r['record']
+        ];
+        records -= parts.length - parts.toSet().length;
+      }
+
+      Future<int> spentIn(DateTime from, DateTime until) async => [
+            for (final r in await db.rawQuery('''
+              SELECT r.text AS text, SUM(r.amount_minor) AS total FROM $rows r
+              WHERE r.type = 'expense' AND r.date >= ? AND r.date < ? GROUP BY r.text
+            ''', [_day(from), _day(until)]))
+              if (fits(r)) r['total'] as int
+          ].fold<int>(0, (a, b) => a + b);
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+      final lastMonday = DateTime(monday.year, monday.month, monday.day - 7);
+      // Nothing recorded yet is not nothing spent.
+      bool recordedFrom(DateTime d) => firstRecord != null && !firstRecord.isAfter(d);
+      final weeks = isSpan && RulePlanner.setsWeeks(when);
+      String? compared;
+      if (weeks) {
+        if (recordedFrom(lastMonday)) {
+          compared = against(await spentIn(monday, tomorrow), 'this week so far (from Monday)',
+              await spentIn(lastMonday, DateTime(lastMonday.year, lastMonday.month, lastMonday.day + now.weekday)),
+              'in the same days of last week');
+        }
+      } else if (isSpan && _thisMonth.hasMatch(when) && days!.until == thisMonth && recordedFrom(days.from)) {
+        final n = (thisMonth.year - days.from.year) * 12 + thisMonth.month - days.from.month;
+        compared = against(await spentIn(thisMonth, tomorrow), _soFar, await spentIn(days.from, days.until) ~/ n,
+            'a month on average over $period');
+      } else if (pair case (final a, final b) when recordedFrom(b)) {
+        compared = a == thisMonth
+            ? against(await spentIn(a, tomorrow), _soFar,
+                await spentIn(b, DateTime(b.year, b.month, math.min(now.day, DateTime(b.year, b.month + 1, 0).day) + 1)),
+                b == DateTime(now.year, now.month - 1) ? _sameDaysOfLast : 'in the same days of ${FinanceFacts.monthKey(b)}')
+            : against(await spentIn(a, DateTime(a.year, a.month + 1)), 'in ${FinanceFacts.monthKey(a)}',
+                await spentIn(b, DateTime(b.year, b.month + 1)), 'in ${FinanceFacts.monthKey(b)}');
+      }
+      // A total of all dates is no answer to a question that names its period.
+      final total = !unread && !weeks && pair == null && !(period == 'all dates' && RulePlanner.namesPeriod(when));
 
       // Each month's part, from the earliest month asked about or the first month sent, whichever is earlier.
       final since = !several
           ? null
           : FinanceFacts.monthKey(isSpan ? days!.from : [
               DateTime(now.year, now.month - monthsBack),
-              if (other != null) other,
+              if (pair != null) pair.$2,
               if (year != null) DateTime(year, month ?? 1),
               for (final m in _yearNamed.allMatches(when))
                 DateTime(m[2] != null ? int.parse(m[2]!) : now.year - (m[1]!.toLowerCase() == 'last' ? 1 : 0)),
@@ -626,8 +734,8 @@ class FinanceFactsLoader {
       if (since != null) {
         for (final r in await db.rawQuery('''
           SELECT r.text AS text, r.type AS type, substr(r.date, 1, 7) AS m, SUM(r.amount_minor) AS total
-          FROM ${RecordIndex.rows} r WHERE r.date >= ? AND r.date < ? GROUP BY r.text, r.type, m ORDER BY m
-        ''', ['$since-01', isSpan ? upper : until])) {
+          FROM $rows r WHERE r.date >= ? AND r.date < ? GROUP BY r.text, r.type, m ORDER BY m
+        ''', [isSpan ? lower : '$since-01', isSpan ? upper : until])) {
           if (!fits(r)) continue;
           final (m, total) = (r['m'] as String, r['total'] as int);
           (parts[(r['text'], r['type'])] ??= {})[m] = FinanceFacts.rupees(total);
@@ -638,24 +746,22 @@ class FinanceFactsLoader {
         'period': period,
         if (since != null) 'by_month_from': since,
         // In words, to be said as it is: Flash-Lite added some of the groups itself and got it wrong.
-        if (spent.isNotEmpty)
-          'finished_total': '${money(sum('total'))} spent, ${sum('records')} record${sum('records') == 1 ? '' : 's'}, '
+        if (spent.isNotEmpty && total)
+          'finished_total': '${money(sum('total'))} spent, $records record${records == 1 ? '' : 's'}, '
               '${period == 'all dates' ? 'all dates (${money(sum('this_month'))} of it this month)' : period}, on '
-              '${{for (final r in spent) r['title'] as String}.take(5).join(', ')}'
-              '${spent.length > 5 ? ' and more' : ''}',
-        if (days == null && _setsAgainstLastMonth(when))
-          'spending_in_all_compared': compared(sum('so_far'), sum('same_days')),
+              '${own == null ? names : 'all of ${spent.first['category']}${titles.isEmpty ? '' : ' ($names)'}'}',
+        if (compared != null) 'spending_in_all_compared': compared,
         // Added up here, listed or not, so the AI has no long sum to get wrong.
         if (spent.length > 1) ...{
-          'spending_in_all': inAll('total'),
-          if (period == 'all dates') 'spending_in_all_this_month': inAll('this_month'),
+          if (total) 'spending_in_all': inAll('total'),
+          if (total && period == 'all dates') 'spending_in_all_this_month': inAll('this_month'),
           if (since != null)
             'spending_in_all_by_month': {
               for (final MapEntry(key: m, value: total) in spentByMonth.entries) m: FinanceFacts.rupees(total),
             },
         },
         'groups': [
-          for (final r in groups.take(_matchingCap))
+          for (final r in open.take(_matchingCap))
             {
               'title': r['title'],
               'category': r['category'],
@@ -669,7 +775,7 @@ class FinanceFactsLoader {
             }
         ],
         // Said, so the groups shown are never taken for all of it.
-        if (groups.length > _matchingCap) 'more_groups': groups.length - _matchingCap,
+        if (open.length > _matchingCap) 'more_groups': open.length - _matchingCap,
       };
     } catch (e) {
       // The error type only: its SQL holds the user's titles.
