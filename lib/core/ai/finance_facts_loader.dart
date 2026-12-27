@@ -418,8 +418,16 @@ class FinanceFactsLoader {
       },
     );
     if (!comparesThisMonth) (summary['this_month'] as Map).remove('same_days_last_month');
+    // Said in words: sent nothing, or groups without a total, Flash-Lite made a total up.
+    if (matching != null && !found && !unread && (asked == null || asked['records'] == 0)) {
+      matching['finished_total'] = '${AnswerConfidence.nothingRecorded} for this, ${matching['period']}';
+    }
+    final noTotal = purchaseMinor == null && (mixed || unread || sides && found);
     return {
       'currency': currency,
+      if (noTotal)
+        'no_total': 'The app has no checked total for exactly what this question asks. Say so, and that asking about '
+            'one thing and one month at a time gets one. Give no total, sum or estimate of your own.',
       if (asked != null) 'asked_about': asked,
       if (matching != null) 'matching_records': matching,
       'summary': summary

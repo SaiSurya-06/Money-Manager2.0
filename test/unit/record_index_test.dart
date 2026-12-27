@@ -282,7 +282,7 @@ void main() {
     expect((november!['period'], groups(november).single['total']), ('2026-11', 300.25));
     final year = await matching('swiggy in 2025', year: 2025);
     expect((year!['period'], groups(year).single['total']), ('2025', 450.5));
-    expect(await matching('swiggy in october', month: 10, year: 2026), {'period': '2026-10', 'groups': <Object?>[]},
+    expect(await matching('swiggy in october', month: 10, year: 2026), {'period': '2026-10', 'groups': <Object?>[], 'finished_total': 'nothing recorded for this, 2026-10'},
         reason: 'known, but nothing in that month');
     final week = await matching('swiggy this week', days: (from: DateTime(2026, 12, 2), until: DateTime(2026, 12, 4)));
     expect((week!['period'], groups(week).single['total']), ('2026-12-02 to 2026-12-03', 200.0));
@@ -356,6 +356,25 @@ void main() {
     expect((cabs!['period'], groups(cabs).single['total']), ('2026-12', 120.0));
     final any = await matching('and cabs?', month: 12, year: 2026, earlier: ['how much on groceries?']);
     expect((any!['period'], groups(any).single['total']), ('all dates', 360.0), reason: 'no period was named at all');
+  });
+
+  test('no records, and a question that gets no total, are said in words', () async {
+    await add('Petrol', 'UAT_Car', 50000, '2026-11-05');
+    await add('Juice', 'UAT_Food', 9000, '2026-11-06');
+    Future<Map<String, Object?>> facts(String q, {int? month}) => FinanceFactsLoader.load(db,
+        today: today, question: q, month: month ?? today.month, year: 2026);
+    var f = await facts('petrol this month');
+    expect(((f['matching_records'] as Map)['finished_total'], f.containsKey('no_total')),
+        ('nothing recorded for this, 2026-12', false));
+    for (final q in ['petrol without juice last month', 'did I spend more on petrol than juice last month',
+        'petrol in the first fortnight of november']) {
+      f = await facts(q, month: 11);
+      expect(f, contains('no_total'), reason: q);
+      expect(f['matching_records'] ?? const {}, isNot(contains('finished_total')), reason: q);
+    }
+    f = await facts('petrol last month', month: 11);
+    expect(f, isNot(contains('no_total')));
+    expect((f['matching_records'] as Map)['finished_total'], startsWith('₹500.00 spent'));
   });
 
   test('earlier answers that name a record marked Private since are not sent again', () async {

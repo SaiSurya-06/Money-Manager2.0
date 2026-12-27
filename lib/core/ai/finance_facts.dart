@@ -159,8 +159,8 @@ class AnswerConfidence {
       r'(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)\b)?(?:\s*(rupees?\b|rs\b\.?|inr\b))?',
       caseSensitive: false);
 
-  static double? _figureValue(RegExpMatch m) {
-    if (m[1] == null && m[4] == null) return null; // a bare number is a count or a date, not money
+  static double? _figureValue(RegExpMatch m, {bool bare = false}) {
+    if (!bare && m[1] == null && m[4] == null) return null; // a bare number is a count or a date, not money
     final unit = (m[3] ?? '').toLowerCase();
     final times = unit.isEmpty ? 1 : unit == 'k' || unit == 'thousand' ? 1e3 : unit.startsWith('c') ? 1e7 : 1e5;
     final n = double.tryParse(m[2]!.replaceAll(',', ''));
@@ -199,7 +199,7 @@ class AnswerConfidence {
       reasons.insert(0, 'I could not match this question exactly, so this is your month overview');
     }
     if (answer != null && facts != null) {
-      final unchecked = _uncheckedFigures(answer, facts);
+      final unchecked = _uncheckedFigures(answer, facts).length;
       if (unchecked > 0) {
         // A figure not in the records is never rated High.
         percent = (percent - 12 * unchecked).clamp(0, 79);
@@ -215,7 +215,23 @@ class AnswerConfidence {
     'finished_total', 'spending_in_all_compared', 'could_spend_less_on', 'purchase_sum', 'same_days_last_month',
   };
 
-  static int _uncheckedFigures(String answer, Object facts) {
+  /// Whether [answer] to [question] gives an amount that is not in [facts], where the app has said what the total
+  /// is, or that there is none. An amount to the paisa is never a rounding, so it is always one the AI made up;
+  /// where there is no total, so is any other.
+  static bool madeUp(String answer, Map<String, Object?> facts, String question) {
+    final Object? matching = facts['matching_records'];
+    final Object? total = matching is Map ? matching['finished_total'] ?? matching['spending_in_all_compared'] : null;
+    final none = facts['no_total'] != null || total is String && total.startsWith(nothingRecorded);
+    if (!none && total == null) return false;
+    return _uncheckedFigures(answer, facts, question: question).any((x) => none || _toThePaisa(x));
+  }
+
+  /// How a finished total of no records begins.
+  static const nothingRecorded = 'nothing recorded';
+
+  static bool _toThePaisa(double x) => (x - x.roundToDouble()).abs() > 0.001;
+
+  static List<double> _uncheckedFigures(String answer, Object facts, {String question = ''}) {
     final known = <double>[];
     // Sums and differences of siblings: the numbers under one map, or under one key across a
     // list ("target − saved", "November − October", "bank + cash").
@@ -258,6 +274,9 @@ class AnswerConfidence {
     }
 
     walk(facts);
+    for (final m in money.allMatches(question)) {
+      if (_figureValue(m, bare: true) case final x?) known.add(x);
+    }
     final figures = <double>[];
     final before = <String>[]; // the text between each figure and the one before it
     var end = 0;
@@ -268,7 +287,9 @@ class AnswerConfidence {
         end = m.end;
       }
     }
-    bool near(double a, double b, double share) => (a - b).abs() <= math.max(1, b.abs() * share);
+    // An amount to the paisa must be the same one: near one of hundreds of others proves nothing.
+    bool near(double a, double b, double share) =>
+        (a - b).abs() <= (_toThePaisa(a) ? 0.011 : math.max(1, b.abs() * share));
     final checked = [
       for (final x in figures) known.any((k) => near(x, k, 0.01)) || pairs.any((p) => near(x, p, 0.001))
     ];
@@ -301,6 +322,6 @@ class AnswerConfidence {
         }
       }
     }
-    return checked.where((c) => !c).length;
+    return [for (final (i, x) in figures.indexed) if (!checked[i]) x];
   }
 }

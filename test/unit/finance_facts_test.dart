@@ -381,7 +381,7 @@ void main() {
         }
         // A follow-up takes the period it names, not the one before it.
         await said('swiggy this month');
-        expect(await said('and last week?', after: ['swiggy this month']), (null, null));
+        expect((await said('and last week?', after: ['swiggy this month'])).$1, 'nothing recorded for this, 2026-12-14 to 2026-12-20');
         expect((await said('and last 2 months?', after: ['swiggy this month', 'and last week?'])).$1,
             '9,000.00 spent, 3 records, 2026-10-01 to 2026-11-30, on Swiggy');
         // One old record is not six months of habits: twelve orders in one month are more than one a week.
@@ -787,13 +787,59 @@ void main() {
       expect(sent, allOf(contains('uat answer 10.'), isNot(contains('uat tip'))));
     });
 
+    test('an amount that is not in the records is asked for again without the old answers, then never shown', () async {
+      final sent = <String>[];
+      Future<({String text, List<String> shown})> ask(Map<String, Object?> facts, List<String> replies,
+          {String question = 'snacks last month?'}) async {
+        sent.clear();
+        final shown = <String>[];
+        final client = AiClient(
+          const AiConnection(providerId: 'gemini', apiKey: 'test-key-not-real', model: 'gemini-2.5-flash',
+              baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai'),
+          httpClient: MockClient((r) async {
+            sent.add((jsonDecode(r.body)['messages'] as List).last['content'] as String);
+            return http.Response.bytes(utf8.encode(jsonEncode({
+              'choices': [{'message': {'content': '${replies[sent.length - 1]}\nCONFIDENCE: 90'}}],
+            })), 200);
+          }),
+        );
+        final a = await AiAssistant(client, now: () => today).answer(question, facts,
+            recent: [(question: 'petrol or snacks?', answer: 'Snacks were ₹812.35.')], onText: shown.add);
+        return (text: a.text, shown: shown);
+      }
+
+      const total = '₹11,900.50 spent, 8 records, 2026-11, on Juice';
+      const known = {'currency': 'INR', 'matching_records': {'finished_total': total}, 'months': [{'spending': 812.0}]};
+      // Copied from the earlier answer, and within 1% of another figure, so once taken as found in the records.
+      var a = await ask(known, ['You spent ₹812.35 on snacks.', 'You spent ₹11,900.50 on snacks.']);
+      expect((a.text, sent.length), ('You spent ₹11,900.50 on snacks.', 2));
+      expect(a.shown, contains(''), reason: 'the made-up amount leaves the screen');
+      expect(sent.first, contains('812.35'));
+      expect(sent.last, allOf(contains('Q: petrol or snacks?'), isNot(contains('812.35'))));
+      a = await ask(known, ['₹812.35.', '₹812.35.']);
+      expect(a.text, 'From your records: $total.');
+      // Right the first time: asked once. So is a rounded amount, and one the question holds.
+      for (final right in ['You spent ₹11,900.50.', 'You spent about ₹11,900.', 'That is more than ₹5,000.75.']) {
+        expect((await ask(known, [right], question: 'snacks above 5000.75?')).text, right);
+      }
+      // Nothing recorded, or no total: no amount at all may be made up.
+      a = await ask(const {'matching_records': {'finished_total': 'nothing recorded for this, 2026-12-26'}},
+          ['You spent ₹500 on fuel.', 'You spent ₹500 on fuel.']);
+      expect(a.text, 'From your records: nothing recorded for this, 2026-12-26.');
+      a = await ask(const {'no_total': 'The app has no checked total.'}, ['₹4,500 on food.', '₹4,500 on food.']);
+      expect(a.text, startsWith("I can't give you a checked total for that."));
+      // Advice may hold a target of the AI's own; the confidence line says so.
+      a = await ask(const {'summary': {'average_monthly_spending': 65000.0}}, ['Aim for ₹4,321.50.']);
+      expect((a.text, sent.length), ('Aim for ₹4,321.50.', 1));
+    });
+
     test('the instruction says what each easily misread figure means', () {
       for (final key in [
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
         'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
         'can_afford', 'purchase_sum', 'summary.purchase', 'matching_records', 'usual_spending', 'by_month_from',
-        'spending_in_all_by_month',
+        'spending_in_all_by_month', 'no_total', AnswerConfidence.nothingRecorded,
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }
