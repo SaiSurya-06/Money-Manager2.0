@@ -274,7 +274,6 @@ void main() {
         }
 
         for (final question in [
-          'how much on food and shopping this month',
           'how much did I spend without rent this month', 'how much is left after rent this month',
           'food by upi this month', 'food payments above 2000 this month', 'food today vs yesterday', 'food on 5/12',
         ]) {
@@ -304,6 +303,15 @@ void main() {
         }
         // Two shops are set against each other by their own totals, not added up or compared by month.
         await add(bank, 'Zomato', ids['Food & Dining']!, 90000, 'expense', '2026-12-05');
+        for (final (question, total) in [
+          // 4,000 + 1,200 + 900 on food, 2,000 at Myntra, 400 at Apollo.
+          ('how much on food and shopping this month', '8,100.00'), ('food and apollo this month', '6,500.00'),
+          // All of December up to today: 15,000 + 6,100 + 2,000 + 400 + 40, and 1,760 on the road.
+          ('how much did i spend this month', '25,300.00'), ('total expenses this month', '25,300.00'),
+          ('how much did i spend yesterday', 'nothing recorded for this, 2026-12-23 to 2026-12-23'),
+        ]) {
+          expect(await said([question]), (total, null), reason: question);
+        }
         for (final (question, answer) in [
           ('did I spend more on swiggy than zomato last month',
               '3,000.00 on swiggy, 3,000.00 more than the 0.00 on zomato, 2026-11'),
@@ -357,7 +365,7 @@ void main() {
           if (after.isEmpty) memory.shortMemory.lastPlan = plan;
           expect(jsonEncode(facts), isNot(contains('UAT_Hidden')));
           final found = facts['matching_records'] as Map?;
-          expect(found == null || (found['groups'] as List).isEmpty || facts['asked_about'] == null, isTrue, reason: question);
+          expect(found?['groups'] == null || (found!['groups'] as List).isEmpty || facts['asked_about'] == null, isTrue, reason: question);
           String? plain(Object? s) => (s as String?)?.replaceAll(RegExp(r'[₹$]'), '');
           return (plain(found?['finished_total']), plain(found?['spending_in_all_compared']));
         }
@@ -891,6 +899,18 @@ void main() {
         ('am i overspending on food this month', 'You have ₹1,500.00 left of ₹10,000.00.', false),
       ]) {
         expect(AnswerConfidence.madeUp(answer, facts, question), wrong, reason: '$question: $answer');
+      }
+      for (final (question, asks) in [
+        ('how much did i spend this month', true), ('my swiggy spend this month', true), ('what did i pay for rent last month', true),
+        ('how much i paid for car loan emi', true), ('can i know my food total for november', true), ('food last month', true),
+        ('rent amount', false), ('netflix price', false), ('next rent date', false), ('goa trip progress', false),
+        ('how much cash do i have', false), ('how much more can i spend', false), ('bills next month', false),
+        ('highest swiggy order this month', false),
+      ]) {
+        expect(AnswerConfidence.asksSpending(question), asks, reason: question);
+      }
+      for (final next in ['and when is rent due?', 'and my budget?', 'and how much did i earn?', 'how about my car loan']) {
+        expect(AnswerConfidence.asksSpending(next, before: 'food last month'), isFalse, reason: next);
       }
       expect(AnswerConfidence.madeUp('₹1,500.00 left of ₹10,000.00.', facts, 'and food?', before: 'how is my shopping budget'), isFalse);
       expect(AnswerConfidence.madeUp('₹15,000.00.', facts, 'and food?', before: 'shopping last month'), isTrue);

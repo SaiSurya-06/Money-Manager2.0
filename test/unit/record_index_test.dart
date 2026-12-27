@@ -173,7 +173,7 @@ void main() {
         {
           'how much on groceries': ['Groceries', 'Blinkit', 'DMart', 'Zepto', 'BigBasket', 'Swiggy Instamart'],
           'how much on dinner': ['Dinner', 'Swiggy order', 'Zomato', 'Dinner at Rajdhani', 'Biryani', 'Hot dog'],
-          'dinner at rajdhani': ['Dinner at Rajdhani', 'Dinner'],
+          'dinner at rajdhani': ['Dinner at Rajdhani'],
           'how much on biryani': ['Biryani'],
           'how much on coffee': ['Coffee', 'Starbucks'],
           'how much on zomato': ['Zomato'],
@@ -382,6 +382,24 @@ void main() {
     expect((f['matching_records'] as Map)['finished_total'], startsWith('₹500.00 spent'));
   });
 
+  test('a name asked for in full is not another that shares a word of it', () async {
+    for (final (title, rupees, date) in [
+      ('Office lunch', 220, '2026-12-02'), ('Office chair', 6500, '2026-12-03'), ('Apollo pharmacy', 640, '2026-12-04'),
+      ('Apollo tyres', 5200, '2026-12-05'), ('Ravi', 2000, '2026-12-06'), ('Ravi salon', 250, '2026-12-07'),
+      ('HP petrol', 1500, '2026-12-08'), ('Shell petrol', 700, '2026-12-09'), ('HP laptop', 40000, '2026-12-10'),
+      ('HP printer ink', 900, '2026-11-10'), ('Dinner with Priya', 700, '2026-12-11'), ('Priya', 3000, '2026-11-11'),
+    ]) {
+      await add(title, 'UAT_Misc', rupees * 100, date);
+    }
+    for (final (q, month, total) in [
+      ('office lunch this month', 12, '₹220.00'), ('apollo pharmacy this month', 12, '₹640.00'),
+      ('ravi salon this month', 12, '₹250.00'), ('hp petrol this month', 12, '₹1,500.00'), ('petrol this month', 12, '₹2,200.00'),
+      ('hp laptop last month', 11, 'nothing'), ('dinner with priya last month', 11, 'nothing'),
+    ]) {
+      expect((await matching(q, month: month, year: 2026))!['finished_total'], startsWith(total), reason: q);
+    }
+  });
+
   test('everyday questions keep their answer; only a spending total can be refused', () async {
     await add('House rent', 'Rent', 1500000, '2026-12-02');
     await add('Salary', 'Pay', 8000000, '2026-12-01', type: 'income');
@@ -410,7 +428,10 @@ void main() {
     expect(await total('how much did i pay suresh this month'), '₹700.00 spent, 1 record, 2026-12, on Suresh plumber');
     expect(await total('how much on petrol or zebra this month'), '₹1,500.00 spent, 1 record, 2026-12, on Petrol');
     // Two things and two months at once have no one comparison.
-    expect(await facts('compare petrol and medicine with last month'), contains('no_total'));
+    for (final q in ['compare petrol and medicine with last month', 'expenses not rent this month', 'petrol not from suresh this month',
+        'everything but rent this month']) {
+      expect(await facts(q), contains('no_total'), reason: q);
+    }
     // What was only found by meaning is named, as no record says biryani.
     expect(((await facts('did i spend more on biryani than petrol this month'))['matching_records'] as Map)['spending_in_all_compared'],
         allOf(contains('on biryani ('), contains('Zomato'), contains('than the ₹1,500.00 on petrol, 2026-12')));

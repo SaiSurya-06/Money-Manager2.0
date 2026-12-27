@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../agent/planner.dart';
 import '../utils/money.dart';
 
 /// Income and spending of one calendar month, in paise, counted with the
@@ -259,25 +260,27 @@ class AnswerConfidence {
   /// reason or a list, nor about what is due, left, owed, planned or earned, as other figures answer those. A
   /// follow-up ("and shopping?") is about what [before] asked.
   static bool asksSpending(String question, {String? before}) {
-    if (before != null && _followsOn.hasMatch(question) && !_spent.hasMatch(question)) return asksSpending(before);
     if (_neverSpending.hasMatch(question)) return false;
     if (_spent.hasMatch(question)) return true;
     if (_otherThanSpending.hasMatch(question)) return false;
-    return _total.hasMatch(question) || !_sentence.hasMatch(question);
+    if (before != null && _followsOn.hasMatch(question)) return asksSpending(before);
+    // "Rent amount" and "netflix price" name no period, and ask for no total.
+    return _total.hasMatch(question) || !_sentence.hasMatch(question) && RulePlanner.namesPeriod(question);
   }
 
-  static final _followsOn = RegExp(r'^\s*(?:and|also|what about|how about|same)\b', caseSensitive: false);
+  static final _followsOn = RegExp(r'^\s*(?:and|also|then|what about|how about|same)\b', caseSensitive: false);
   static final _neverSpending = RegExp(
-      r'\b(?:why|how to|overspen\w*|due|outstanding|pending|upcoming|earn(?:ed)?|emis?|loans?)\b', caseSensitive: false);
+      r'\b(?:why|how to|overspen\w*|due|outstanding|pending|upcoming|next|earn(?:ed)?)\b', caseSensitive: false);
   static final _spent = RegExp(
-      r'\b(?:spent|(?:did|do) (?:i|we) spend|how much (?:did|do|have|had) (?:i|we) (?:pay|paid))\b', caseSensitive: false);
+      r'\b(?:spent|(?:did|do) (?:i|we) spend|how much (?:(?:did|do|have|had) )?(?:i|we) (?:pay|paid)|'
+      r'what (?:did|have) (?:i|we) (?:pay|paid))\b', caseSensitive: false);
   static final _otherThanSpending = RegExp(
-      r'\b(?:saved?|savings?|cut|reduce|should|(?:can|could|must) i|afford|buy|advice|advi[sc]e|suggest|recommend|think|manage|'
+      r'\b(?:saved?|savings?|cut|reduce|spend less|should|(?:can|could|must) i(?! (?:know|see|get)\b)|afford|buy|advice|advi[sc]e|suggest|recommend|think|manage|'
       r'improve|control|plan|better|worth|enough|ok|okay|fine|good|bad|left|remaining|remains|balance|owe[ds]?|debts?|lent|'
-      r'borrow(?:ed)?|goals?|funds?|budgets?|income|salary|received|refunds?)\b',
+      r'borrow(?:ed)?|emis?|loans?|highest|biggest|largest|lowest|goals?|funds?|budgets?|income|salary|received|refunds?)\b',
       caseSensitive: false);
   static final _total = RegExp(
-      r'\b(?:how much(?! (?:is|are|am|was|were|do|does|should|can|could|will|would|money|of)\b)|total|spendings?|expenses?)\b',
+      r'\b(?:how much(?! (?:is|are|am|was|were|do|does|should|can|could|will|would|money|of|more|cash|(?:i|we) (?:have|need|got))\b)|total|spend(?:ings?)?|expenses?)\b',
       caseSensitive: false);
 
   static final _asksUsual = RegExp(r'\b(?:average|usual|usually|typical|typically|normally|often|habits?)\b', caseSensitive: false);

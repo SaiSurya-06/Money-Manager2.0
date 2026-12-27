@@ -68,7 +68,10 @@ class RecordIndex {
 
   /// The keys of [rows] that mean something like [question], with how alike they are (0 to about 1). Empty when
   /// the question names nothing to look for ("what is my net worth").
-  static Future<Map<String, double>> search(DatabaseExecutor db, String question) async {
+  ///
+  /// [longer] gets the longer titles that hold the name asked for ("Paid Ramesh for painting" for "Ramesh"): often
+  /// another shop or person, so only for when none of the others has a record in the period.
+  static Future<Map<String, double>> search(DatabaseExecutor db, String question, {Map<String, double>? longer}) async {
     if (!namesSomething(question)) return const {};
     final asked = vector(question);
     await sync(db);
@@ -90,13 +93,25 @@ class RecordIndex {
     // about a whole group is: "cabs" means Uber too, though one title says "Cab". Not when it also names the
     // shop or person of the closest title ("dinner at Rajdhani").
     final titleTerms = closest.isEmpty ? const <String>[] : _terms(_wordsOf(_words(closest).split('\n').first));
-    final names = {for (final t in terms) if (!_wholeGroups.containsKey(t) && !_commonWords.contains(t) && titleTerms.contains(t)) t};
-    // "Ramesh" also means the longer "Paid Ramesh for painting".
-    bool named(String text) => names.isNotEmpty && _terms(_wordsOf(_words(text).split('\n').first)).any(names.contains);
-    return {
-      for (final MapEntry(key: text, value: score) in scores.entries)
-        if (score >= _floor && (score >= best * 0.65 || (names.isEmpty ? inGroup.contains(text) : named(text)))) text: score,
-    };
+    final namesOne = terms.any((t) => !_wholeGroups.containsKey(t) && !_commonWords.contains(t) && titleTerms.contains(t));
+    // Every word of the name asked for: "office lunch" is not the "Office chair".
+    final name = {for (final t in terms) if (namesOne && titleTerms.contains(t)) t};
+    bool holdsName(String text) {
+      final words = _terms(_wordsOf(_words(text).split('\n').first));
+      return name.every((t) => words.any((w) => w == t || _nearly(w, t)));
+    }
+
+    final found = <String, double>{};
+    for (final MapEntry(key: text, value: score) in scores.entries) {
+      if (score < _floor) continue;
+      final close = score >= best * 0.65;
+      if (!namesOne) {
+        if (close || inGroup.contains(text)) found[text] = score;
+      } else if (close ? name.length < 2 || holdsName(text) : holdsName(text)) {
+        (close ? found : longer)?[text] = score;
+      }
+    }
+    return found;
   }
 
   /// Whether [question] holds a word to look for, beyond the words of any question about money.

@@ -330,13 +330,15 @@ class FinanceFactsLoader {
             money: money,
             onSpent: onSpent,
             isSpan: span != null);
-    final eachSide = sides && !unread && !filtered && !_leavesOut.hasMatch(question!)
-        ? await _eachSide(db, about, matchingOf, against)
+    // "Food and petrol", one of them a category, is a sum of two totals.
+    final joined = own == null && !sides && about != null && await _joins(db, about);
+    final eachSide = (sides || joined) && !unread && !filtered && !_leavesOut.hasMatch(question!)
+        ? await _eachSide(db, about, matchingOf, against, joined ? money : null)
         : null;
-    final matching = eachSide ?? (question == null || mixed ? null : await matchingOf(about!, own, sides: sides));
+    final matching = eachSide ?? (question == null || mixed || joined ? null : await matchingOf(about!, own, sides: sides));
     final found = (matching?['groups'] as List?)?.isNotEmpty == true;
     // The total by the word alone gives way to the records found, so one question never gets two totals.
-    final asked = found || unread || mixed
+    final asked = found || unread || mixed || joined
         ? null
         : await _askedAbout(db, '$from-01', nextMonth,
             merchant: merchant, category: category, month: month, year: year, days: days);
@@ -429,12 +431,18 @@ class FinanceFactsLoader {
         (asked == null || asked['records'] == 0)) {
       matching['finished_total'] = '${AnswerConfidence.nothingRecorded} for this, ${matching['period']}';
     }
-    final noTotal = purchaseMinor == null && eachSide == null && (mixed || unread || sides && found) && spending;
+    final noTotal = purchaseMinor == null && eachSide == null && (mixed || unread || joined || sides && found) && spending;
+    // "How much did I spend this month?" gets its total in words too, as a light model takes one of another month.
+    final plain = matching == null && !noTotal && spending && !mixed && !unread && pair == null && merchant == null &&
+            category == null && !RecordIndex.namesSomething(about!) && RulePlanner.namesPeriod(when!) && !_severalMonths(when) &&
+            !_notWhole.hasMatch(question) && !(_followUp.hasMatch(question) && _whole.hasMatch(question)) && (days != null || month != null && year != null)
+        ? await _spentInAll(db, tomorrow, money, days: days, month: month, year: year)
+        : null;
     return {
       'currency': currency,
       if (noTotal) 'no_total': FinanceFacts.noTotal,
       if (asked != null) 'asked_about': asked,
-      if (matching != null) 'matching_records': matching,
+      if (matching ?? plain case final records?) 'matching_records': records,
       'summary': summary
         ..['spendable_balance'] = rupees(spendable)
         ..['bills_still_due_this_month'] = rupees(billsLeftThisMonth)
@@ -626,7 +634,10 @@ class FinanceFactsLoader {
       caseSensitive: false);
   static final _whole = RegExp(r'\b(?:total|overall|everything|altogether)\b', caseSensitive: false);
   static final _leavesOut = RegExp(
-      r'\b(?:without|except|excluding|exclude|(?:but|and) not|not (?:including|counting|on|for)|other than|apart from|aside from|besides|leaving|minus|(?:left|remaining|remains) after)\b|, ?not\b',
+      r'\b(?:without|except|excluding|exclude|(?:but|and) not|not (?:including|counting|on|for)|other than|apart from|aside from|besides|leaving|minus|(?:left|remaining|remains) after)\b|, ?not\b|\w that is not\b|\b(?:everything|all\b[^,?.]*) but\b|\bbut no\b|'
+      // "Food not swiggy", but not "or not", "is not", "not going down" or "not paid yet".
+      r'''(?<!\b(?:or|is|am|are|was|were|did|do|does|has|have|had|can|could|will|would|should|that|it|i|you|we|why|\w+'s) )'''
+      r'(?<=\w )not (?!(?:going|correct|right|that|too|so|paid|able|sure|working|counted|showing|yet|in|spen\w+|pay\w*)\b)',
       caseSensitive: false);
 
   static final _range = RegExp(
@@ -663,18 +674,52 @@ class FinanceFactsLoader {
     return text.split(split);
   }
 
+  /// Whether [about] adds one of the user's categories to something else: "food and petrol", never "Food & Dining".
+  static Future<bool> _joins(DatabaseExecutor db, String about) async {
+    final things = about.split(_and).where(RecordIndex.namesSomething).toList();
+    if (things.length < 2) return false;
+    for (final thing in things) {
+      if ((await _ownCategories(db, thing)).isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  static final _and = RegExp(r'\band\b|&', caseSensitive: false);
+
+  static final _notWhole = RegExp(
+      r'\b(?:than|vs|versus|compar\w*|differen\w*|more|less|most|least|average|usual\w*|per|each|every|by|category|categories|where|times|many|other|others|rest|else|only|just)\b',
+      caseSensitive: false);
+
+  /// Everything spent in one month or [days], up to today, in words.
+  static Future<Map<String, Object?>> _spentInAll(DatabaseExecutor db, String tomorrow, String Function(int minor) money,
+      {({DateTime from, DateTime until})? days, int? month, int? year}) async {
+    final (:lower, :upper, :period) = days == null ? _period(year, month, tomorrow) : _daysPeriod(days);
+    final t = (await db.rawQuery('''
+      SELECT COALESCE(SUM(r.amount_minor), 0) AS spent, COUNT(*) AS records FROM ${LedgerRules.totalRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.date >= ? AND r.date < ?
+    ''', [lower, upper.compareTo(tomorrow) < 0 ? upper : tomorrow])).first;
+    final records = t['records'] as int;
+    return {
+      'period': period,
+      'finished_total': records == 0
+          ? '${AnswerConfidence.nothingRecorded} for this, $period'
+          : '${money(t['spent'] as int)} spent, $records record${records == 1 ? '' : 's'}, $period, on all of your spending',
+    };
+  }
+
   /// The records of each of the two things [about] sets against each other, and which had more. Null when they are
   /// not two, or share a record, so neither has a total of its own. When only one is known at all ("petrol or
-  /// diesel"), its records alone.
+  /// diesel"), or both are the same records, those alone. With [sum], the two are added up instead.
   static Future<Map<String, Object?>?> _eachSide(
       DatabaseExecutor db,
       String about,
       Future<Map<String, Object?>?> Function(String about, String? own, {void Function(int spent, Set<Object?> found)? onSpent})
           matchingOf,
-      String Function(int a, String inA, int b, String inB) against) async {
-    final things = _thingsSet(about);
+      String Function(int a, String inA, int b, String inB) against,
+      String Function(int minor)? sum) async {
+    final things = sum == null ? _thingsSet(about) : about.split(_and).where(RecordIndex.namesSomething).toList();
     // "Compare food and petrol with last month" sets months against each other, not only the two things.
-    if (things.length != 2 || _partsSet(about).any((p) => !RecordIndex.namesSomething(p) && RulePlanner.namesPeriod(p))) {
+    if (things.length != 2 || sum == null && _partsSet(about).any((p) => !RecordIndex.namesSomething(p) && RulePlanner.namesPeriod(p))) {
       return null;
     }
     Map<String, Object?>? alone;
@@ -682,14 +727,14 @@ class FinanceFactsLoader {
     for (final thing in things) {
       final owned = await _ownCategories(db, thing);
       if (owned.length > 1) return null;
-      (int, Set<Object?>)? sum;
-      final matching = await matchingOf(thing, owned.firstOrNull, onSpent: (spent, found) => sum = (spent, found));
+      (int, Set<Object?>)? spent;
+      final matching = await matchingOf(thing, owned.firstOrNull, onSpent: (total, found) => spent = (total, found));
       if (matching == null) continue;
-      if (sum == null) return null;
+      if (spent == null) return null;
       alone = matching;
       final groups = (matching['groups'] as List).cast<Map<String, Object?>>();
       // Money received is no spending of 0.
-      if (sum!.$2.isEmpty && groups.isNotEmpty) return null;
+      if (spent!.$2.isEmpty && groups.isNotEmpty) return null;
       final words = [for (final m in RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true).allMatches(thing))
         if (RecordIndex.namesSomething(m[0]!)) m[0]!];
       // Found by meaning only: what was counted is said, as no record names it.
@@ -698,15 +743,23 @@ class FinanceFactsLoader {
       final counted = named ? const <Object?>[] : [for (final g in groups) if (!'${g['title']}'.contains(RegExp(r'\d'))) g['title']];
       final name = owned.firstOrNull ??
           '${words.join(' ')}${counted.isEmpty ? '' : ' (${counted.take(3).join(', ')}${groups.length > 3 ? ' and more' : ''})'}';
-      sides.add((name: name, spent: sum!.$1, found: sum!.$2, matching: matching));
+      sides.add((name: name, spent: spent!.$1, found: spent!.$2, matching: matching));
     }
-    if (sides.length < 2) return alone?['finished_total'] == null ? null : alone;
+    if (sum != null && sides.length < 2) return null;
+    if (sides.length < 2 || sum == null && sides[0].found.isNotEmpty && sides[0].found.length == sides[1].found.length &&
+        sides[0].found.containsAll(sides[1].found)) {
+      return alone?['finished_total'] == null ? null : alone;
+    }
     final [a, b] = sides;
     if (a.found.intersection(b.found).isNotEmpty || a.found.isEmpty && b.found.isEmpty) return null;
     return {
       'period': a.matching['period'],
-      'spending_in_all_compared':
-          '${against(a.spent, 'on ${a.name}', b.spent, 'on ${b.name}')}, ${a.matching['period']}',
+      if (sum != null)
+        'finished_total': '${sum(a.spent + b.spent)} spent: ${sum(a.spent)} on ${a.name} + ${sum(b.spent)} on ${b.name}, '
+            '${a.matching['period']}'
+      else
+        'spending_in_all_compared':
+            '${against(a.spent, 'on ${a.name}', b.spent, 'on ${b.name}')}, ${a.matching['period']}',
       'groups': [for (final s in sides) ...(s.matching['groups'] as List).take(_matchingCap ~/ 2)],
     };
   }
@@ -752,7 +805,8 @@ class FinanceFactsLoader {
       void Function(int spent, Set<Object?> found)? onSpent,
       bool isSpan = false}) async {
     try {
-      final scores = own == null ? await RecordIndex.search(db, about) : const <String, double>{};
+      final longer = <String, double>{};
+      var scores = own == null ? await RecordIndex.search(db, about, longer: longer) : const <String, double>{};
       if (scores.isEmpty && own == null) return null;
       // A category's own total counts its Private records, as the months and budgets do; their titles stay out.
       final rows = own == null ? RecordIndex.rows : RecordIndex.allRows;
@@ -765,7 +819,7 @@ class FinanceFactsLoader {
           : pair != null || unread || _severalMonths(when);
       final (:lower, :upper, :period) =
           days == null ? _period(fellBack || several ? null : year, month, until) : _daysPeriod(days);
-      final groups = [
+      Future<List<Map<String, Object?>>> grouped() async => [
         // Every group is totalled in SQL and picked here, so no total is a sample and no list is too long to bind.
         for (final r in await db.rawQuery('''
           SELECT r.text AS text, r.type AS type, r.is_private AS is_private, MAX(r.title) AS title,
@@ -776,13 +830,18 @@ class FinanceFactsLoader {
           GROUP BY r.text, r.type, r.is_private
         ''', [_day(thisMonth), lower, upper]))
           if (fits(r)) r
-      ]
-        // The closest first; among those about as close, where the most money went.
-        ..sort((a, b) {
-          int close(Map<String, Object?> r) => ((scores[r['text']] ?? 0) * 10).round();
-          final byMeaning = close(b).compareTo(close(a));
-          return own == null && byMeaning != 0 ? byMeaning : (b['total'] as int).compareTo(a['total'] as int);
-        });
+      ];
+      var groups = await grouped();
+      if (groups.isEmpty && longer.isNotEmpty) {
+        scores = longer;
+        groups = await grouped();
+      }
+      // The closest first; among those about as close, where the most money went.
+      groups.sort((a, b) {
+        int close(Map<String, Object?> r) => ((scores[r['text']] ?? 0) * 10).round();
+        final byMeaning = close(b).compareTo(close(a));
+        return own == null && byMeaning != 0 ? byMeaning : (b['total'] as int).compareTo(a['total'] as int);
+      });
       final spent = [for (final r in groups) if (r['type'] == 'expense') r];
       int sum(String column) => spent.fold(0, (s, r) => s + (r[column] as int));
       double inAll(String column) => FinanceFacts.rupees(sum(column));
