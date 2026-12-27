@@ -101,8 +101,8 @@ class AiClient {
   /// streams, and [onText] gets the text so far each time more arrives. [allowEmpty] takes an
   /// empty reply as an answer: the connection check needs only a reply. When [cancel] completes, the
   /// request is aborted, so the service stops working (and billing) on it, and it is not tried again.
-  /// With [lighterWhenBusy], a busy or rate-limited Gemini model that has shown no words is asked
-  /// once more on [geminiLighter]; [answeredBy] then names it. The connection check leaves it off, as
+  /// With [lighterWhenBusy], a busy or rate-limited Gemini model, or one that has not started within
+  /// [handOverAfter], is asked once more on [geminiLighter] if it has shown no words; [answeredBy] then names it. The connection check leaves it off, as
   /// it checks the chosen model.
   Future<String> complete(
       {required String system,
@@ -128,16 +128,24 @@ class AiClient {
     // With a lighter model to hand to, a busy chosen model is not asked again first: that wait is ~1.5 s plus
     // a second busy reply, often 6-8 s in all.
     _retryBusy = lighter == null;
+    final id = '$_base ${connection.model}';
     try {
-      return await _completeOnModel(system, user, show, allowEmpty, cancel);
+      // Failed or slow a moment ago: go straight to the lighter model, without that wait again.
+      if (_resting[id] case (final failure, final until) when lighter != null && DateTime.now().isBefore(until)) {
+        throw failure;
+      }
+      final text = await _completeOnModel(system, user, show, allowEmpty, cancel);
+      _resting.remove(id);
+      return text;
     } on AiException catch (e) {
-      if (lighter == null || shown || cancelled || !_overloaded.contains(e.status)) rethrow;
+      if (lighter == null || shown || cancelled || !(_overloaded.contains(e.status) || e.status == 408)) rethrow;
       final other = AiClient(connection.withModel(lighter), httpClient: _http, timeout: timeout);
       try {
         final text = await other.complete(
             system: system, user: user, onText: onText, allowEmpty: allowEmpty, cancel: cancel);
         answeredBy = lighter;
         atLimit = e.status == 429;
+        if (!identical(_resting[id]?.$1, e)) _resting[id] = (e, DateTime.now().add(restFor));
         return text;
       } on AiException {
         // The chosen model's own failure is the one worth telling.
@@ -160,6 +168,16 @@ class AiClient {
   /// With [answeredBy]: whether the chosen model was over its rate limit (the user's to wait out or raise),
   /// not busy on the service's side.
   bool atLimit = false;
+
+  /// How long the chosen model may take to start while a lighter one can answer instead. A healthy
+  /// gemini-4-helium started in 3-8 s on a phone.
+  static Duration handOverAfter = const Duration(seconds: 8);
+
+  /// How long a chosen model that was busy or slow is not asked again while a lighter one answers.
+  static Duration restFor = const Duration(minutes: 5);
+  static final _resting = <String, (AiException, DateTime)>{};
+
+  Duration get _startWait => _retryBusy || timeout < handOverAfter ? timeout : handOverAfter;
 
   /// Whether a busy reply is asked once more on the same model (see [complete]).
   bool _retryBusy = true;
@@ -267,7 +285,7 @@ class AiClient {
         final request = http.AbortableRequest('POST', url, abortTrigger: abort.future)
           ..headers.addAll(_headers)
           ..body = body;
-        final response = await _http.send(request).timeout(timeout);
+        final response = await _http.send(request).timeout(_startWait);
         headersAfter = _sent?.elapsed;
         if (response.statusCode != 200) {
           throw _failure(response.statusCode, await response.stream.toBytes().timeout(timeout));
@@ -467,7 +485,7 @@ class AiClient {
       final abort = _abortOn(stop);
       final request = http.AbortableRequest(method, url, abortTrigger: abort.future)..headers.addAll(_headers);
       if (body != null) request.body = body;
-      return _guard(() => _http.send(request).then(http.Response.fromStream).timeout(timeout), abort);
+      return _guard(() => _http.send(request).then(http.Response.fromStream).timeout(_startWait), abort);
     }
 
     var response = await once();

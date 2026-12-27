@@ -325,9 +325,11 @@ class _PrivacyNote extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'When you ask a question, the app sends your question and your figures (balances, monthly '
-            'totals, budgets, goals, bills, debts and recent records) to the AI service you connect, and '
-            'nowhere else. Nothing is sent until you ask. Notes are never sent, and records marked Private '
-            'are sent as amounts only. Quick add sends only the words you type. You can turn sharing off '
+            'totals, budgets, goals, bills, debts, recent records, what you usually spend on, and older records '
+            'that match your question), and the last few questions and answers of the same chat as they were '
+            'written, to the AI service you connect, and nowhere else. Nothing is sent until '
+            'you ask. The matching is done on this phone. Notes are never sent, and records marked Private '
+            'are sent as amounts only, and earlier answers that name them are left out. Quick add sends only the words you type. You can turn sharing off '
             'after connecting.',
             style: style,
           ),

@@ -163,6 +163,43 @@ void main() {
     });
   });
 
+  test("a save, edit or delete also updates the assistant's search index; a closed database only skips it", () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final ledger = container.read(transactionsProvider.notifier);
+    await eventually(() => !container.read(transactionsProvider).isLoading, 'first load');
+    final db = await AppDatabase.instance.database;
+    Future<void> holds(List<String> titles, String what) async {
+      var found = <String>[];
+      for (var i = 0; i < 150; i++) {
+        final made = await db.rawQuery("SELECT 1 FROM sqlite_master WHERE name = 'record_vector'");
+        found = made.isEmpty
+            ? ['no index yet']
+            : [for (final r in await db.query('record_vector')) (r['text'] as String).split('\n')[1]];
+        if (found.join(',') == titles.join(',')) return;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      expect(found, titles, reason: what);
+    }
+
+    final id = await ledger.addTransactionAndReturnId(
+        accountId: bank, categoryId: food, title: 'UAT_Idli', amount: 60, type: 'expense', date: today,
+        recurrence: 'none', isPrivate: false);
+    await holds(['uat_idli'], 'after a save');
+    final saved = container.read(transactionsProvider).transactions.singleWhere((t) => t.id == id);
+    final edited = saved.copyWith(title: 'UAT_Dosa');
+    expect(await ledger.updateTransaction(edited, saved), isTrue);
+    await holds(['uat_dosa'], 'after an edit');
+    expect(await ledger.deleteTransaction(edited), isTrue);
+    await holds([], 'after a delete');
+
+    await dao.insertTransaction(entry(50, title: 'UAT_Vada'));
+    await ledger.loadTransactions();
+    await AppDatabase.instance.close();
+    // An error the index did not catch would fail the test here.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  });
+
   group('#91 #92 #93 reload, recurrence and resume', () {
     test('a reload keeps the rows on screen and never raises the loading flag again', () async {
       await dao.insertTransaction(entry(250));

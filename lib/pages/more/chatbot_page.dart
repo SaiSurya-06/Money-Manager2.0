@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'widgets/chat_history_drawer.dart';
+import 'widgets/chat_text.dart';
+import 'widgets/chat_widgets.dart';
 import 'widgets/health_score_component.dart';
 import '../../providers/analytics_provider.dart';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../core/database/database.dart';
@@ -25,14 +30,15 @@ import '../../core/agent/analytics_engine.dart';
 import '../../core/agent/assistant_history.dart';
 import '../../core/agent/scenario_engine.dart';
 import '../../widgets/common/glassmorphism_card.dart';
-import '../../widgets/common/premium_background.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/utils/app_logger.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection_store.dart';
+import '../../core/ai/chat_sessions.dart';
 import '../../core/ai/entry_parser.dart';
 import '../../core/ai/ai_connection.dart';
 import '../../core/ai/finance_facts.dart';
@@ -98,18 +104,27 @@ String chatAskingLine(String service, Duration waited, {bool figures = true}) {
 
 /// The figures the AI is given for a question read as [plan], with asked_about for the merchant, category or
 /// older month it names. A day or week has no month, so a merchant or category is not totalled over all dates.
-/// A purchase [question] with a price also gets the app's yes or no.
-Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan, {DateTime? today, String? question}) {
+/// A purchase [question] with a price also gets the app's yes or no. The records that mean something like
+/// [question] are added too; [earlier] is the questions before it, oldest first, for a follow-up that names nothing.
+Future<Map<String, Object?>> chatFacts(DatabaseExecutor db, ExecutionPlan plan,
+    {DateTime? today, String? question, List<String> earlier = const []}) {
   final named = plan.timeFilter == null;
+  final days = named ? null : RulePlanner.days(plan.timeFilter, today ?? DateTime.now());
   final price = plan.responseType == 'affordability' && question != null ? AssistantAmounts.price(question) : null;
   return FinanceFactsLoader.load(db,
+      // Not for a filter that is no span of days (weekends): the matching totals would cover other days too.
+      question: named || days != null ? question : null,
+      earlier: earlier,
+      days: days,
       purchaseMinor: price == null || price <= 0 ? null : (price * 100).round(),
       today: today,
       currency: CurrencyFormatter.displayCurrency,
-      merchant: named ? plan.merchant : null,
-      category: named ? plan.category : null,
+      merchant: named || days != null ? plan.merchant : null,
+      category: named || days != null ? plan.category : null,
       month: plan.targetMonth,
-      year: plan.targetYear);
+      year: plan.targetYear,
+      otherMonth: plan.comparisonMonth,
+      otherYear: plan.comparisonYear);
 }
 
 /// The full months before [today]'s month that hold income or spending, from the first full month of records:
@@ -191,6 +206,10 @@ class ChatMessage {
       );
 }
 
+/// Null for the app's own connection to the AI; a test puts a stand-in service here.
+@visibleForTesting
+final chatHttpClientProvider = Provider<http.Client?>((_) => null);
+
 class ChatbotPage extends ConsumerStatefulWidget {
   const ChatbotPage({super.key});
 
@@ -204,6 +223,24 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   final ScrollController _scrollController = ScrollController();
   final ConversationMemory _conversationMemory = ConversationMemory();
   bool _isTyping = false;
+
+  /// The saved chat on the screen; null for a new one, which is saved with its first question. The messages,
+  /// the memory and an answer being written all belong to it, so it never changes while [_isTyping].
+  int? _sessionId;
+
+  /// Answers still being worked out, by chat, each done once it is saved. Shared by every opening of the
+  /// screen: a chat closed and opened again meanwhile waits for its answer instead of taking another question.
+  static final Map<int, Future<void>> _writing = {};
+
+  /// Goes up with each chat shown, so rows or figures read for an earlier one are dropped.
+  int _visit = 0;
+
+  /// While a saved chat is being read; a question sent then would be lost when its messages arrive.
+  bool _loading = true;
+
+  /// This month's figures for an empty chat, and whether they were read or could not be.
+  ({String period, List<({String label, String value})> lines})? _figures;
+  bool _greetingReady = false;
 
   /// The AI's answer while it is being written; null when none is.
   String? _streaming;
@@ -256,19 +293,22 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   @override
   void initState() {
     super.initState();
-    _loadWelcomeDashboard();
+    _start();
   }
 
   @override
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
+    _moreBelow.dispose();
+    _copiedTimer?.cancel();
     super.dispose();
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) return _jumpToBottom();
         final end = _scrollController.position.maxScrollExtent;
         _scrollController
             .animateTo(end, duration: const Duration(milliseconds: 300), curve: Curves.easeOut)
@@ -284,7 +324,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   }
 
   /// Whether the newest message is in view, so a growing answer may keep it there.
-  bool get _atBottom => !_scrollController.hasClients || _scrollController.position.extentAfter < 120;
+  bool get _atBottom =>
+      !_scrollController.hasClients ||
+      !_scrollController.position.hasContentDimensions ||
+      _scrollController.position.extentAfter < 120;
+
+  /// Whether newer messages are out of view, for the button that goes to them.
+  final ValueNotifier<bool> _moreBelow = ValueNotifier(false);
 
   /// Jumps to the end, and again on the next frames while laying out the newest messages moves it.
   void _jumpToBottom([int tries = 3]) => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -299,12 +345,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       final db = await AppDatabase.instance.database;
       final savedText = structuredData != null ? jsonEncode(structuredData) : text;
-      await db.insert('chatbot_message', {
-        'text': savedText,
-        'is_me': isMe ? 1 : 0,
-        'timestamp': DateTime.now().toIso8601String(),
-        'chart_type': chartType,
-      });
+      final session = _sessionId ??= await ChatSessions.create(db, ChatSessions.titleFrom(text));
+      await ChatSessions.addMessage(db, session, text: savedText, isMe: isMe, chartType: chartType);
     } catch (e) {
       // The error type only: the message and its SQL hold the user's figures.
       AppLogger.w('Chat message could not be saved: ${e.runtimeType}', tag: 'ChatbotPage');
@@ -313,22 +355,29 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   static const int _historyPage = 60;
   bool _hasEarlier = false;
+
+  /// How many of [_messages] were added by Show earlier messages. They grow upwards from the first one shown,
+  /// so the message the reader is at stays where it is.
+  int _above = 0;
+  final _shownFirst = UniqueKey();
   int? _oldestShownId;
 
   Future<void> _loadEarlier() async {
     final oldest = _oldestShownId;
-    if (oldest == null) return;
+    final session = _sessionId;
+    final visit = _visit;
+    if (oldest == null || session == null) return;
     final db = await AppDatabase.instance.database;
-    final recent = await db.query('chatbot_message',
-        where: 'id < ?', whereArgs: [oldest], orderBy: 'id DESC', limit: _historyPage + 1);
-    if (recent.isEmpty || !mounted) return;
+    final recent = await ChatSessions.messages(db, session, beforeId: oldest, limit: _historyPage + 1);
+    // Another chat was opened, or a second tap already added these.
+    if (recent.isEmpty || !mounted || visit != _visit || oldest != _oldestShownId) return;
     final rows = recent.reversed.toList();
     final hasEarlier = rows.length > _historyPage;
     final start = hasEarlier ? 1 : 0;
     final built = _messagesFromRows(rows, start);
-    if (!mounted) return;
     setState(() {
       _messages.insertAll(0, built.messages);
+      _above += built.messages.length;
       _hasEarlier = hasEarlier;
       _oldestShownId = rows[start]['id'] as int;
     });
@@ -453,100 +502,126 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return chartWidget;
   }
 
-  Future<void> _loadWelcomeDashboard() async {
-    final db = await AppDatabase.instance.database;
-    if (!mounted) return;
-
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS chatbot_message (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        text TEXT NOT NULL,
-        is_me INTEGER NOT NULL,
-        timestamp TEXT NOT NULL,
-        chart_type TEXT
-      )
-    ''');
-    if (!mounted) return;
-
-    final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
-    final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
-
-    // Newest messages first, so the history appears at once however long it is (#73).
-    final recent = await db.query('chatbot_message', orderBy: 'id DESC', limit: _historyPage + 1);
-    if (!mounted) return;
-    final rows = recent.reversed.toList();
-
-    if (rows.isNotEmpty) {
-      final hasEarlier = rows.length > _historyPage;
-      final start = hasEarlier ? 1 : 0; // the extra row only gives the next question its context
-      final built = _messagesFromRows(rows, start);
-      if (!mounted) return;
-      setState(() {
-        _messages.clear();
-        _messages.addAll(built.messages);
-        _hasEarlier = hasEarlier;
-        _oldestShownId = rows[start]['id'] as int;
-      });
-      _scrollToBottom();
-      unawaited(_fillOlderCharts(built.pending, currencySymbol));
-      // The month's figures as they are now, after the history and not saved: a saved welcome shows them
-      // as they were then. Not after an unanswered question: the AI would read it as that question's answer.
-      final last = built.messages.isEmpty ? null : built.messages.last;
-      if (last == null || last.isMe) return;
-      try {
-        final fresh = await _dashboardText();
-        // Only while nothing was asked meanwhile, so it never lands under a newer question. By its time,
-        // since a chart filled in meanwhile replaces the message object.
-        if (fresh == null || !mounted || _isTyping || _messages.isEmpty ||
-            !identical(_messages.last.timestamp, last.timestamp)) {
-          return;
-        }
-        setState(() => _messages.add(ChatMessage(text: fresh, isMe: false, timestamp: DateTime.now())));
-        _scrollToBottom();
-      } catch (e) {
-        // The error type only: the message holds the user's figures.
-        AppLogger.w('Fresh welcome figures could not be shown: ${e.runtimeType}', tag: 'ChatbotPage');
-      }
-      return;
-    }
-
+  /// Goes on with the latest chat when it was used lately, and otherwise starts a new one.
+  Future<void> _start() async {
     try {
-      final dashboard = await _dashboardText();
-      if (dashboard == null) return;
-      final welcomeText = 'Hi! I am your Financial Assistant. $dashboard';
-      await _saveMessageToDb(welcomeText, false, null);
-
-      if (!mounted) return;
-      setState(() {
-        _messages.clear();
-        _messages.add(
-          ChatMessage(
-            text: welcomeText,
-            isMe: false,
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
+      final db = await AppDatabase.instance.database;
+      await ChatSessions.ensure(db);
+      final latest = (await ChatSessions.list(db)).firstOrNull;
+      if (latest != null && resumesChat(latest.updatedAt, DateTime.now())) return await _openSession(latest.id);
     } catch (e) {
-      const welcomeText = "Hi! I am your AI Financial Assistant. Ask me anything about your spending, accounts, budgets, and savings.";
-      await _saveMessageToDb(welcomeText, false, null);
-      if (!mounted) return;
-      setState(() {
-        _messages.clear();
-        _messages.add(
-          ChatMessage(
-            text: welcomeText,
-            isMe: false,
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
+      // The error type only: a message can hold the user's figures.
+      AppLogger.w('Saved chats could not be opened: ${e.runtimeType}', tag: 'ChatbotPage');
+    }
+    _newChat();
+  }
+
+  /// Leaves the chat on the screen for [session], or for a new one. False while an answer is being worked out:
+  /// it is saved and shown in the chat it was asked in.
+  bool _leaveChatFor(int? session) {
+    if (_isTyping || !mounted) return false;
+    setState(() {
+      _visit++;
+      _sessionId = session;
+      _loading = session != null;
+      _messages.clear();
+      _conversationMemory.clear();
+      _hasEarlier = false;
+      _above = 0;
+      _oldestShownId = null;
+      _figures = null;
+      _greetingReady = false;
+    });
+    return true;
+  }
+
+  void _newChat() {
+    if (_leaveChatFor(null)) unawaited(_loadFigures());
+  }
+
+  Future<void> _openSession(int id) async {
+    if (!_leaveChatFor(id)) return;
+    final visit = _visit;
+    // Taken before the messages are read, so an answer saved meanwhile is not missed.
+    final writing = _writing[id];
+    try {
+      if (!await _showSaved(id, visit)) return;
+      if (writing != null) {
+        setState(() => _isTyping = true);
+        _jumpToBottom(10);
+        await writing;
+        if (!mounted || !await _showSaved(id, visit)) return;
+      }
+      // What the chat is about, so a follow-up goes on from it. Records and general advice were never planned.
+      for (final m in _messages.toList()) {
+        if (!m.isMe || AiAssistant.looksLikeGeneralAdvice(m.text) || _bareRecord(m.text) == true) continue;
+        final plan = await RulePlanner().plan(m.text, _conversationMemory);
+        if (!mounted || visit != _visit) return;
+        _conversationMemory.mergeNewPlan(plan, query: m.text);
+      }
+    } catch (e) {
+      AppLogger.w('A saved chat could not be opened: ${e.runtimeType}', tag: 'ChatbotPage');
+      if (mounted && visit == _visit) {
+        setState(() => _messages.add(ChatMessage(
+            text: _openFailed, isMe: false, timestamp: DateTime.now(), isSystemError: true)));
+      }
+    } finally {
+      if (mounted && visit == _visit) {
+        setState(() {
+          _loading = false;
+          if (writing != null) _isTyping = false;
+        });
+      }
     }
   }
 
-  /// "Here is **December 2026** so far:" and the month's figures, worked out now. Null when the screen
-  /// closed meanwhile.
-  Future<String?> _dashboardText() async {
+  /// Shows the newest messages of the chat [id] as saved now. False when it holds none, or was left meanwhile.
+  Future<bool> _showSaved(int id, int visit) async {
+    final db = await AppDatabase.instance.database;
+    // Newest messages first, so the history appears at once however long it is (#73).
+    final recent = await ChatSessions.messages(db, id, limit: _historyPage + 1);
+    if (!mounted || visit != _visit) return false;
+    if (recent.isEmpty) {
+      unawaited(_loadFigures());
+      return false;
+    }
+    final rows = recent.reversed.toList();
+    final hasEarlier = rows.length > _historyPage;
+    final start = hasEarlier ? 1 : 0; // the extra row only gives the next question its context
+    final built = _messagesFromRows(rows, start);
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(built.messages);
+      _above = 0;
+      _hasEarlier = hasEarlier;
+      _oldestShownId = rows[start]['id'] as int;
+    });
+    _jumpToBottom(10);
+    final currencyCode = ref.read(authProvider).profile?.preferredCurrency ?? 'USD';
+    unawaited(_fillOlderCharts(built.pending, CurrencyFormatter.getSymbol(currencyCode)));
+    return true;
+  }
+
+  /// Reads this month's figures, then shows the greeting: with them, or without when they could not be read.
+  Future<void> _loadFigures() async {
+    final visit = _visit;
+    ({String period, List<({String label, String value})> lines})? figures;
+    try {
+      figures = await _monthFigures();
+    } catch (e) {
+      // The error type only: the message holds the user's figures.
+      AppLogger.w('The figures of this month could not be shown: ${e.runtimeType}', tag: 'ChatbotPage');
+    }
+    if (!mounted || visit != _visit) return;
+    setState(() {
+      _figures = figures;
+      _greetingReady = true;
+    });
+  }
+
+  /// This month's figures, worked out now and never saved, so they are always as the records are.
+  Future<({String period, List<({String label, String value})> lines})> _monthFigures() async {
     final now = DateTime.now();
     final currentMonthPlan = ExecutionPlan(
       intent: 'search',
@@ -560,35 +635,21 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       needsCoaching: true,
       confidence: 1.0,
     );
-
     final fetched = await DatabaseRetriever.retrieve(currentMonthPlan);
-    if (!mounted) return null;
-
-    final orchestrator = AgentOrchestrator(
-      engines: [
-        MetricsEngine(),
-        InsightEngine(),
-        ScoreEngine(healthScore: await ref.read(analyticsProvider.notifier).loadHealthScore()),
-      ],
+    final worked = await AgentOrchestrator(engines: [MetricsEngine(), InsightEngine()])
+        .orchestrate(FinancialContext.initial('dashboard', currentMonthPlan, fetched));
+    return (
+      period: fetched.period,
+      lines: figureLines('${welcomeFigures(fetched.netWorth, worked.metrics)}\n${welcomeHighlights(worked.metrics)}'),
     );
-    final initialContext = FinancialContext.initial("dashboard", currentMonthPlan, fetched);
-    final finalContext = await orchestrator.orchestrate(initialContext);
-
-    final buffer = StringBuffer();
-    buffer.writeln("Here is **${fetched.period}** so far:\n");
-    buffer.writeln("📊 **Financial Health Summary**:");
-    buffer.writeln(welcomeFigures(fetched.netWorth, finalContext.metrics));
-
-    buffer.write(welcomeHighlights(finalContext.metrics));
-    buffer.writeln("\nAsk me anything! You can ask: *'why did expenses increase?'*, *'UPI payments above 500'*, *'compare June vs May'*.");
-    return buffer.toString();
   }
 
   Future<void> _handleSubmitted(String text) async {
     // One question gives one answer: while an answer is being worked out, a
     // second send is ignored.
-    if (_isTyping || text.trim().isEmpty || !mounted) return;
+    if (_isTyping || _loading || text.trim().isEmpty || !mounted) return;
     if (text == _textController.text) _textController.clear(); // a tapped suggestion keeps the typed draft
+    FocusManager.instance.primaryFocus?.unfocus(); // the keyboard makes room for the answer
 
     final userMessage = ChatMessage(
       text: text,
@@ -602,10 +663,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     });
     _scrollToBottom();
 
+    final saved = Completer<void>();
     try {
       await _saveMessageToDb(text, true, null);
+      if (_sessionId case final session?) _writing[session] = saved.future;
+      if (!mounted) return;
 
-      final bare = chatBareRecord(text, EntryParser.parse(text, ref.read(accountsProvider).orderedActiveAccounts)?.title);
+      final bare = _bareRecord(text);
       final parsedPlan = await _understand(text, bare);
       if (parsedPlan == null || !mounted) return;
       final mergedPlan = _planMerged ? parsedPlan : _conversationMemory.mergeNewPlan(parsedPlan, query: text);
@@ -665,7 +729,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (mounted) {
         setState(() {
           _messages.add(ChatMessage(
-            text: "I couldn't answer that just now. Please try again.",
+            text: _failed,
             isMe: false,
             timestamp: DateTime.now(),
             isSystemError: true,
@@ -673,12 +737,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         });
       }
     } finally {
+      _writing.remove(_sessionId);
+      saved.complete();
       if (mounted) {
         setState(() => _isTyping = false);
         _scrollToBottom();
       }
     }
   }
+
+  /// [chatBareRecord] of [text] as the phone reads it.
+  bool? _bareRecord(String text) =>
+      chatBareRecord(text, EntryParser.parse(text, ref.read(accountsProvider).orderedActiveAccounts)?.title);
 
   /// The phone's own answer to [text] read as [plan]: the records, then every engine. Null when the
   /// screen closed meanwhile.
@@ -776,7 +846,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     if (connection != null) {
       try {
         final intent = await _askAi(
-            connection, (_, cancel) => AiAssistant(AiClient(connection)).understand(text, cancel: cancel),
+            connection,
+            (_, cancel) => AiAssistant(AiClient(connection, httpClient: ref.read(chatHttpClientProvider)))
+                .understand(text, cancel: cancel),
             figures: false);
         switch (intent) {
           case QuestionIntent():
@@ -800,12 +872,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         }
       } on AiException catch (e) {
         _pauseAi(connection, e);
-        await _addBotText('${e.message} I answered on this phone instead.');
+        await _addBotText('${e.message} $_onPhone');
       } on ChatStopped {
         await _addBotText(_stoppedNote);
       } catch (e) {
         AppLogger.w('AI assistant reply could not be used', error: e, tag: 'ChatbotPage');
-        await _addBotText('The AI could not read this message, so I answered on this phone instead.');
+        await _addBotText("The AI couldn't make sense of this message. $_onPhone");
       }
     }
     return RulePlanner().plan(text, _conversationMemory);
@@ -828,7 +900,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     // sending, and the size of the figures sent.
     Duration? factsTook;
     Duration? firstWords;
-    final client = AiClient(connection);
+    final client = AiClient(connection, httpClient: ref.read(chatHttpClientProvider));
     String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
     String timing() => kDebugMode
         ? '\n${client.answeredBy ?? connection.model}${factsTook == null ? '' : ' · facts ${secs(factsTook!)} s'}'
@@ -841,11 +913,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     try {
       final reply = await _askAi(connection, (stopped, cancel) async {
         final db = await AppDatabase.instance.database;
-        facts = await chatFacts(db, plan, question: text);
+        final recent = await FinanceFactsLoader.withoutPrivate(db, _recentExchanges());
+        // Every question before this one, also those the phone answered, so a follow-up keeps its topic. They
+        // are only searched with, on this phone.
+        final asked = [for (final m in _messages) if (m.isMe) m.text];
+        facts = await chatFacts(db, plan, question: text, earlier: asked.sublist(0, asked.length - 1));
         factsTook = DateTime.now().difference(started);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
-        return AiAssistant(client).answer(text, facts, recent: _recentExchanges(), cancel: cancel,
+        return AiAssistant(client).answer(text, facts, recent: recent, cancel: cancel,
             onText: (soFar) {
           final visible = AiAssistant.visibleText(soFar);
           if (stopped() || visible == shown || !mounted) return;
@@ -863,7 +939,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final lighter = client.answeredBy == null
           ? ''
           : '\n${client.answeredBy} answered, as ${connection.model} '
-              '${client.atLimit ? 'has reached its usage limit for now' : 'was busy'}.';
+              '${client.atLimit ? 'has reached its usage limit for now' : 'was busy or slow'}.';
       await _addBotText('${reply.text}\n\n${confidence(reply.text, reply.rating)}$lighter${timing()}',
           chart: extras?.chart, chartType: extras?.type, followUps: extras?.followUps);
       return true;
@@ -881,11 +957,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         return true;
       }
       _pauseAi(connection, e);
-      await _addBotText('${e.message} I answered on this phone instead.${timing()}');
+      await _addBotText('${e.message} $_onPhone${timing()}');
     } catch (e) {
       // The error only, never the request or the reply: they hold the user's figures.
       AppLogger.w('AI answer could not be used: ${e.runtimeType}', tag: 'ChatbotPage');
-      await _addBotText('The AI could not answer this, so I answered on this phone instead.');
+      await _addBotText("The AI couldn't answer this one. $_onPhone");
     } finally {
       if (mounted) {
         setState(() {
@@ -897,17 +973,18 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return false;
   }
 
-  /// The last few plain questions and answers, without their confidence lines.
+  /// The plain questions and answers of this chat, oldest first, without their confidence lines.
   /// Answers worked out on the phone are left out: they can name records marked
   /// Private, which the AI is never given.
   List<({String question, String answer})> _recentExchanges() {
     final out = <({String question, String answer})>[];
     // The newest message is the question being asked now.
-    for (var i = _messages.length - 2; i > 0 && out.length < 3; i--) {
+    for (var i = _messages.length - 2; i > 0; i--) {
       final a = _messages[i];
       final q = _messages[i - 1];
       if (a.isMe || !q.isMe || a.uiComponents != null || a.text.trim().isEmpty) continue;
-      out.insert(0, (question: q.text, answer: a.text.split('\n\nConfidence:').first));
+      if (_messages[i + 1].uiComponents != null) continue; // a note before the phone's own answer
+      out.insert(0, (question: q.text, answer: splitAnswer(a.text).body));
       i--;
     }
     return out;
@@ -922,18 +999,24 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     ).line;
   }
 
-  static const _ownDataOnly = "I'm your personal accountant for your own records, so I answer only from your data: "
-      'spending, income, budgets, bills, goals and savings. I cannot advise on general tax, investment or legal questions.';
+  static const _ownDataOnly = "I'm your finance advisor for your own money, so I can only speak from your records: your "
+      'spending, income, budgets, bills, goals and savings. General tax, investment or legal questions are outside '
+      'what I can advise on.';
 
-  static const _stoppedNote = 'You stopped the AI, so I answered on this phone instead.';
+  static const _failed = "Sorry, I couldn't answer that just now. Please try asking me again.";
+  static const _openFailed = "Sorry, I couldn't open this chat just now. Please try again from Chat history.";
 
-  static const _aiPausedNote =
-      'Answered on this phone, as the AI failed just now. Tap AI connection at the top to check it.';
+  static const _onPhone = "Here's the answer worked out on this phone instead.";
+  static const _stoppedNote = 'No problem, you stopped the AI. $_onPhone';
 
-  static const _recordReply = 'To add a record, use the Quick add button on the Dashboard. I opened it here with your '
-      'words: check them and tap send. Here I answer questions about your money.';
-  static const _notRecorded =
-      'Nothing from this message was recorded. To add it as a record, use the Quick add button on the Dashboard.';
+  static const _aiPausedNote = "The AI failed just now, so I've worked this answer out on this phone. "
+      'To check the AI, tap AI connection at the top.';
+
+  static const _recordReply = "That looks like a record to add, so I've opened Quick add with your words. Please check "
+      'them and tap send. You can also use the Quick add button on the Dashboard for this. Here in the chat, I answer '
+      'questions about your money.';
+  static const _notRecorded = "Just so you know, I haven't recorded anything from this message. To add it as a "
+      'record, use the Quick add button on the Dashboard.';
 
   /// Replies to a typed record and opens Quick add with its words in the box. Nothing is saved until the
   /// user taps send there, so a remark read as a record is never saved by itself.
@@ -965,26 +1048,31 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return '';
   }
 
+  /// Money that came in or is fine, and money that needs a look, readable on both backgrounds.
+  Color get _good => Theme.of(context).brightness == Brightness.dark ? Colors.tealAccent : const Color(0xFF00796B);
+  Color get _caution => Theme.of(context).brightness == Brightness.dark ? Colors.orangeAccent : const Color(0xFFB45309);
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : const Color(0xFF1F2833);
+    final colors = Theme.of(context).colorScheme;
     final ai = ref.watch(aiConnectionProvider);
+    final waiting = _isTyping && _streaming == null;
 
     return Scaffold(
+      // Opened only from its button: a swipe from the edge is the phone's own way back.
+      drawerEnableOpenDragGesture: false,
+      drawer: ChatHistoryDrawer(current: _sessionId, onOpen: _openSession, onNew: _newChat),
       appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF0B0C10) : Colors.white,
-        elevation: 0,
+        leading: const BackButton(), // the drawer would put its own button here
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Financial Assistant",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-                color: textColor,
-              ),
+              'Finance Advisor',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: colors.onSurface),
             ),
             const SizedBox(height: 2),
             Row(
@@ -992,17 +1080,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                 Container(
                   width: 6,
                   height: 6,
-                  decoration: BoxDecoration(
-                    color: ai == null ? Colors.orangeAccent : Colors.greenAccent,
-                    shape: BoxShape.circle,
-                  ),
+                  decoration: BoxDecoration(color: ai == null ? _caution : _good, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  ai == null ? 'Offline assistant' : 'AI: ${ai.provider.label}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: Colors.grey,
+                Flexible(
+                  child: Text(
+                    ai == null ? 'On this phone' : 'AI: ${ai.provider.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: chatMuted(context)),
                   ),
                 ),
               ],
@@ -1010,166 +1096,214 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ],
         ),
         actions: [
+          Builder(
+            builder: (context) => IconButton(
+              icon: const Icon(Icons.history),
+              tooltip: 'Chat history',
+              onPressed: _isTyping || _loading ? null : () => Scaffold.of(context).openDrawer(),
+            ),
+          ),
           IconButton(
-            icon: Icon(ai == null ? Icons.key : Icons.auto_awesome, color: Colors.grey),
+            icon: const Icon(Icons.edit_square),
+            tooltip: 'New chat',
+            onPressed: _isTyping || _loading ? null : _newChat,
+          ),
+          IconButton(
+            icon: Icon(ai == null ? Icons.key : Icons.auto_awesome),
             tooltip: ai == null ? 'Connect your AI' : 'AI connection',
             onPressed: () => context.push('/ai-connection'),
           ),
-          IconButton(
-            icon: const Icon(Icons.delete_sweep, color: Colors.grey),
-            tooltip: "Clear Conversation History",
-            onPressed: _isTyping ? null : () async {
-              final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (dialogContext) => AlertDialog(
-                  title: const Text('Clear conversation history?'),
-                  content: const Text('Every saved question and answer will be deleted. This cannot be undone.'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, true),
-                      child: const Text('Clear'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed != true || !mounted) return;
-              final db = await AppDatabase.instance.database;
-              await db.delete('chatbot_message');
-              _conversationMemory.clear();
-              await _loadWelcomeDashboard();
-            },
-          ),
         ],
       ),
-      body: PremiumBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _messages.length + (_hasEarlier ? 1 : 0) + (_streaming == null ? 0 : 1),
-                  itemBuilder: (context, index) {
-                    if (_hasEarlier && index == 0) {
-                      return Center(
-                        child: TextButton(
-                          onPressed: _loadEarlier,
-                          child: const Text('Show earlier messages'),
-                        ),
-                      );
-                    }
-                    final i = _hasEarlier ? index - 1 : index;
-                    if (i == _messages.length) {
-                      return _buildMessageBubble(ChatMessage(text: _streaming!, isMe: false, timestamp: DateTime.now()));
-                    }
-                    return _buildMessageBubble(_messages[i]);
-                  },
-                ),
-              ),
-              // Under an answer being written too, so it can be stopped.
-              if (_isTyping && (_streaming == null || _stop != null)) _buildTypingIndicator(),
-              _buildSuggestionsRow(),
-              _buildInputArea(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMessageBubble(ChatMessage msg) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    if (msg.isMe) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6.0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: GlassmorphismCard(
-                  borderRadius: 12,
-                  blur: 15,
-                  color: isDark ? Colors.tealAccent.withValues(alpha: 0.1) : Colors.teal.withValues(alpha: 0.05),
-                  borderColor: isDark ? Colors.tealAccent.withValues(alpha: 0.2) : Colors.teal.withValues(alpha: 0.2),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Text(
-                    msg.text,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white : Colors.black87,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              CircleAvatar(
-                radius: 14,
-                backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.grey[200],
-                child: Icon(Icons.person, size: 14, color: isDark ? Colors.tealAccent : Colors.teal),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final comps = msg.uiComponents;
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: Column(
           children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.grey[200],
-              child: Icon(Icons.psychology, size: 14, color: isDark ? Colors.tealAccent : Colors.teal),
-            ),
-            const SizedBox(width: 8),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: comps != null
-                    ? comps.map((c) => _renderUiComponent(c, msg.chartWidget)).toList()
-                    : [
-                        GlassmorphismCard(
-                          borderRadius: 12,
-                          blur: 15,
-                          color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-                          padding: const EdgeInsets.all(12),
-                          child: assistantText(
-                            msg.text,
-                            TextStyle(
-                              fontSize: 13,
-                              color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
-                              height: 1.4,
-                            ),
+              child: _messages.isEmpty
+                  ? (_greetingReady
+                      ? ChatGreeting(figures: _figures, questions: _starters, onAsk: _handleSubmitted)
+                      : const SizedBox.expand())
+                  : Stack(
+                      children: [
+                        // Every scroll, and every change of the messages' height without one.
+                        NotificationListener<Notification>(
+                          onNotification: (n) {
+                            if (n is ScrollNotification || n is ScrollMetricsNotification) _moreBelow.value = !_atBottom;
+                            return false;
+                          },
+                          child: CustomScrollView(
+                            controller: _scrollController,
+                            center: _shownFirst,
+                            slivers: [
+                              SliverPadding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                sliver: SliverList.builder(
+                                  itemCount: _above + (_hasEarlier ? 1 : 0),
+                                  itemBuilder: (context, index) => index < _above
+                                      ? _buildMessage(_above - 1 - index)
+                                      : Center(
+                                          child: TextButton(
+                                            onPressed: _loadEarlier,
+                                            child: const Text('Show earlier messages'),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              SliverPadding(
+                                key: _shownFirst,
+                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                                sliver: SliverList.builder(
+                                  itemCount: _messages.length - _above + (waiting || _streaming != null ? 1 : 0),
+                                  itemBuilder: (context, index) {
+                                    final i = _above + index;
+                                    if (i < _messages.length) return _buildMessage(i);
+                                    return waiting ? _buildWaiting() : _answer([ChatAnswerText(_streaming!)], first: true);
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        if (msg.chartWidget != null) ...[
-                          const SizedBox(height: 8),
-                          _renderUiComponent(UiComponent(type: UiComponentType.chart, data: {}), msg.chartWidget),
-                        ],
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 4,
+                          child: ValueListenableBuilder(
+                            valueListenable: _moreBelow,
+                            builder: (context, moreBelow, _) => !moreBelow
+                                ? const SizedBox.shrink()
+                                : Center(
+                                    child: IconButton.outlined(
+                                      tooltip: 'Scroll to latest',
+                                      style: IconButton.styleFrom(
+                                        backgroundColor: colors.surface,
+                                        foregroundColor: colors.onSurface,
+                                        side: BorderSide(color: colors.outline),
+                                      ),
+                                      icon: const Icon(Icons.arrow_downward_rounded, size: 20),
+                                      onPressed: _scrollToBottom,
+                                    ),
+                                  ),
+                          ),
+                        ),
                       ],
-              ),
+                    ),
+            ),
+            // Not beside the keyboard: on a small phone with large text there is no room for both.
+            if (_messages.isNotEmpty && MediaQuery.viewInsetsOf(context).bottom == 0) _buildSuggestionsRow(),
+            ChatComposer(
+              controller: _textController,
+              onSend: _handleSubmitted,
+              enabled: !_isTyping && !_loading,
+              onStop: _stop == null ? null : _stopAi,
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildMessage(int i) {
+    final msg = _messages[i];
+    if (msg.isMe) {
+      final colors = Theme.of(context).colorScheme;
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          margin: const EdgeInsets.only(top: 12, bottom: 12, left: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(msg.text, style: TextStyle(fontSize: 15, height: 1.4, color: colors.onSurface)),
+        ),
+      );
+    }
+
+    // The words come first, then the cards, and what the answer rests on last.
+    const order = {
+      UiComponentType.summary: 0,
+      UiComponentType.evidenceCard: 2,
+      UiComponentType.scopeCard: 3,
+    };
+    final comps = msg.uiComponents;
+    final newest = i == _messages.length - 1;
+    final question = _messages.where((m) => m.isMe).lastOrNull?.text;
+    return _answer(
+      first: i == 0 || _messages[i - 1].isMe,
+      [
+        if (comps != null)
+          for (var place = 0; place <= 3; place++)
+            for (final c in comps)
+              if ((order[c.type] ?? 1) == place) _renderUiComponent(c, msg.chartWidget),
+        if (comps == null) ChatAnswerText(msg.text),
+        if (comps == null && msg.chartWidget != null) ...[
+          const SizedBox(height: 12),
+          _renderUiComponent(UiComponent(type: UiComponentType.chart, data: {}), msg.chartWidget),
+        ],
+        // Under the last message of an exchange, once it is finished.
+        if (newest ? !_isTyping : _messages[i + 1].isMe)
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Copy answer',
+                icon: Icon(identical(_copied, msg) ? Icons.check_rounded : Icons.copy_rounded,
+                    size: 18, color: chatMuted(context)),
+                onPressed: () => _copyAnswer(i),
+              ),
+              if (newest && question != null)
+                IconButton(
+                  tooltip: 'Ask again',
+                  icon: Icon(Icons.refresh_rounded, size: 20, color: chatMuted(context)),
+                  onPressed: () => _handleSubmitted(question),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// [children] as the advisor speaking, over the full width, with its mark above the [first] of an exchange.
+  Widget _answer(List<Widget> children, {required bool first}) => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (first) const Padding(padding: EdgeInsets.only(bottom: 8), child: AdvisorMark()),
+            ...children,
+          ],
+        ),
+      );
+
+  /// Copies the answer of the exchange that ends at message [end], not a note shown before or after it.
+  Future<void> _copyAnswer(int end) async {
+    var answer = _messages[end];
+    for (var i = end; i >= 0 && !_messages[i].isMe; i--) {
+      final m = _messages[i];
+      if (m.uiComponents == null && splitAnswer(m.text).notes.isEmpty) continue;
+      answer = m;
+      break;
+    }
+    final lists = [
+      for (final c in answer.uiComponents ?? const <UiComponent>[])
+        if (c.type != UiComponentType.followUps && c.data['list'] is List)
+          for (final line in c.data['list'] as List) '- $line',
+    ];
+    final text = [splitAnswer(answer.text).body, if (lists.isNotEmpty) lists.join('\n')].join('\n\n');
+    await Clipboard.setData(ClipboardData(text: text.replaceAll('**', '')));
+    if (!mounted) return;
+    // On the button itself: a message at the bottom would cover the question box.
+    final copied = _messages[end];
+    setState(() => _copied = copied);
+    unawaited(SemanticsService.announce('Answer copied.', Directionality.of(context)));
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(seconds: 2), () => setState(() => _copied = null));
+  }
+
+  /// The message whose answer was copied just now.
+  ChatMessage? _copied;
+  Timer? _copiedTimer;
 
   Widget _renderUiComponent(UiComponent comp, Widget? chartWidget) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1219,26 +1353,23 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   final balance = (item['balance'] as num? ?? 0.0).toDouble();
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white70 : Colors.black87,
-                          ),
+                    child: chatEnds(
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white70 : Colors.black87,
                         ),
-                        Text(
-                          CoachingEngine.money(balance),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white : Colors.black87,
-                          ),
+                      ),
+                      Text(
+                        CoachingEngine.money(balance),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
                         ),
-                      ],
+                      ),
                     ),
                   );
                 }),
@@ -1293,6 +1424,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
+                            flex: 3,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1314,12 +1446,17 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                               ],
                             ),
                           ),
-                          Text(
-                            "${type == 'income' ? '+' : '-'}${CoachingEngine.money(amount)}",
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: type == 'income' ? Colors.tealAccent : Colors.orangeAccent,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              "${type == 'income' ? '+' : '-'}${CoachingEngine.money(amount)}",
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: type == 'income' ? _good : _caution,
+                              ),
                             ),
                           ),
                         ],
@@ -1364,7 +1501,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Money In", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text(CoachingEngine.money(income), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.tealAccent)),
+                          Text(CoachingEngine.money(income), style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _good)),
                         ],
                       ),
                     ),
@@ -1374,7 +1511,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                         children: [
                           const Text("Outflow", style: TextStyle(fontSize: 10, color: Colors.grey)),
                           const SizedBox(height: 4),
-                          Text(CoachingEngine.money(expense), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.orangeAccent)),
+                          Text(CoachingEngine.money(expense), style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _caution)),
                         ],
                       ),
                     ),
@@ -1408,13 +1545,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                     final percent = (item['percent'] as num? ?? 0.0).toDouble();
 
                     String statusText = "Safe";
-                    Color statusColor = Colors.tealAccent;
+                    Color statusColor = _good;
                     if (percent >= 1.0) {
                       statusText = "Over Budget";
                       statusColor = Colors.redAccent;
                     } else if (percent >= 0.8) {
                       statusText = "Almost Full";
-                      statusColor = Colors.orangeAccent;
+                      statusColor = _caution;
                     }
 
                     return Padding(
@@ -1422,40 +1559,30 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: statusColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  statusText,
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
-                                ),
+                          chatEnds(
+                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: statusColor.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(4),
                               ),
-                            ],
+                              child: Text(
+                                statusText,
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 4),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: LinearProgressIndicator(
-                                  value: percent.clamp(0.0, 1.0),
-                                  backgroundColor: Colors.white10,
-                                  valueColor: AlwaysStoppedAnimation<Color>(statusColor),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                "${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}",
-                                style: const TextStyle(fontSize: 10, color: Colors.grey),
-                              ),
-                            ],
+                          LinearProgressIndicator(
+                            value: percent.clamp(0.0, 1.0),
+                            backgroundColor: Colors.white10,
+                            valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            "${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}",
+                            style: const TextStyle(fontSize: 10, color: Colors.grey),
                           ),
                         ],
                       ),
@@ -1474,7 +1601,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         Color accentColor = Colors.blueAccent;
         if (cardType == 'habit') accentColor = Colors.purpleAccent;
         if (cardType == 'risk') accentColor = Colors.redAccent;
-        if (cardType == 'win') accentColor = Colors.tealAccent;
+        if (cardType == 'win') accentColor = _good;
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 12.0),
@@ -1531,26 +1658,20 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               children: [
                 const Text("🏆 Largest Transaction", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
-                    ),
-                    Text(
-                      CoachingEngine.money(amount),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.tealAccent),
-                    ),
-                  ],
+                chatEnds(
+                  Text(
+                    title,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                  ),
+                  Text(
+                    CoachingEngine.money(amount),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _good),
+                  ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text("Date: $date", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    Text("Category: $category", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                  ],
+                chatEnds(
+                  Text("Date: $date", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  Text("Category: $category", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 ),
                 if (pct > 0) ...[
                   const SizedBox(height: 8),
@@ -1631,12 +1752,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                            ],
+                          chatEnds(
+                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                            Text("${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                           ),
                           const SizedBox(height: 4),
                           LinearProgressIndicator(
@@ -1680,12 +1798,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                              Text("${CoachingEngine.money(current)} / ${CoachingEngine.money(target)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                            ],
+                          chatEnds(
+                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                            Text("${CoachingEngine.money(current)} / ${CoachingEngine.money(target)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                           ),
                           const SizedBox(height: 4),
                           LinearProgressIndicator(
@@ -1721,13 +1836,15 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                   children: [
                     Icon(
                       isAffordable ? Icons.check_circle : Icons.warning_rounded,
-                      color: isAffordable ? Colors.tealAccent : Colors.orangeAccent,
+                      color: isAffordable ? _good : _caution,
                       size: 24,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      isAffordable ? "Comfortably Affordable (${CoachingEngine.money(price)})" : "Budget Risk Detected (${CoachingEngine.money(price)})",
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                    Expanded(
+                      child: Text(
+                        isAffordable ? "Comfortably Affordable (${CoachingEngine.money(price)})" : "Budget Risk Detected (${CoachingEngine.money(price)})",
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                      ),
                     ),
                   ],
                 ),
@@ -1755,20 +1872,13 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final accs = comp.data['accounts'] ?? 0;
         final dates = comp.data['dateRange'] ?? '';
         return Padding(
-          padding: const EdgeInsets.only(bottom: 6.0, top: 2.0),
-          child: Center(
-            child: Column(children: [
-              Text(
-                "Based on: $txs Transactions | $accs Accounts | $dates",
-                style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600),
-              ),
-              if (comp.data['confidenceLine'] is String)
-                Text(
-                  comp.data['confidenceLine'] as String,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 10, color: Colors.grey),
-                ),
-            ]),
+          padding: const EdgeInsets.only(top: 2.0),
+          child: Text(
+            [
+              if (comp.data['confidenceLine'] is String) comp.data['confidenceLine'] as String,
+              'Based on: $txs Transactions | $accs Accounts | $dates',
+            ].join('\n'),
+            style: TextStyle(fontSize: 12, height: 1.4, color: chatMuted(context)),
           ),
         );
 
@@ -1817,23 +1927,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ),
         );
       case UiComponentType.summary:
-        final text = comp.data['text']?.toString() ?? "";
         return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(12),
-            child: assistantText(
-              text,
-              TextStyle(
-                fontSize: 13,
-                color: isDark ? Colors.white : Colors.black87,
-                height: 1.4,
-              ),
-            ),
-          ),
+          padding: const EdgeInsets.only(bottom: 12.0),
+          child: ChatAnswerText(comp.data['text']?.toString() ?? ''),
         );
       case UiComponentType.insights:
         final list = List<String>.from(comp.data['list'] as List? ?? []);
@@ -1934,70 +2030,53 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     );
   }
 
-  Widget _buildTypingIndicator() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.grey[200],
-              child: Icon(Icons.psychology, size: 14, color: isDark ? Colors.tealAccent : Colors.teal),
-            ),
-            const SizedBox(width: 8),
-            // Flexible: the longest waiting line wraps beside the Stop button on narrow phones.
-            Flexible(child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: _asking == null
-                  ? const Text('Investigating...', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic))
-                  // Ticks each second only while the AI is asked; each new step fades in.
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      _ThinkingDots(color: isDark ? Colors.tealAccent : Colors.teal),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: StreamBuilder<void>(
-                          stream: Stream<void>.periodic(const Duration(seconds: 1)),
-                          builder: (context, _) {
-                            final line = chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt),
-                                figures: _askingFigures);
-                            return AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 300),
-                              child: Text(line,
-                                  // Keyed by the words before the seconds, so only a new step fades in.
-                                  key: ValueKey(line.split('…').first),
-                                  style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
-                            );
-                          },
-                        ),
-                      ),
-                    ]),
-            )),
-            if (_stop != null)
-              TextButton.icon(
-                onPressed: _stopAi,
-                icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                label: const Text('Stop', style: TextStyle(fontSize: 11)),
-              ),
-          ],
-        ),
+  /// The advisor at work: what it does now, while the answer has no words yet.
+  Widget _buildWaiting() {
+    final style = TextStyle(fontSize: 14, height: 1.4, color: chatMuted(context));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          const AdvisorMark(),
+          const SizedBox(width: 10),
+          _ThinkingDots(color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 10),
+          // Flexible: the longest waiting line wraps on narrow phones.
+          Flexible(
+            child: _asking == null
+                ? Text(_lookingLine, style: style)
+                // Ticks each second only while the AI is asked; each new step fades in.
+                : StreamBuilder<void>(
+                    stream: Stream<void>.periodic(const Duration(seconds: 1)),
+                    builder: (context, _) {
+                      final line = chatAskingLine(_asking ?? '', DateTime.now().difference(_askedAt),
+                          figures: _askingFigures);
+                      return AnimatedSwitcher(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 300),
+                        // Keyed by the words before the seconds, so only a new step fades in.
+                        child: Text(line, key: ValueKey(line.split('…').first), style: style),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
 
+  static const _lookingLine = 'Looking through your records…';
+
+  static const _starters = [
+    'Why did expenses increase?',
+    'Account balances',
+    'How to save more?',
+    'Recent transactions',
+  ];
+
   Widget _buildSuggestionsRow() {
-    List<String> chips = [
-      "Why did expenses increase?",
-      "Account balances",
-      "How to save more?",
-      "Recent transactions",
-    ];
+    var chips = _starters;
 
     // The newest answer's follow-ups, also when a note came after it.
     final lastMsg = _messages.reversed
@@ -2017,66 +2096,22 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
         children: chips.map((c) {
           return Padding(
             padding: const EdgeInsets.only(right: 8.0),
             child: ActionChip(
-              label: Text(c, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+              label: Text(c, style: const TextStyle(fontSize: 13)),
               onPressed: _isTyping ? null : () => _handleSubmitted(c),
               backgroundColor: Colors.transparent,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: Theme.of(context).colorScheme.outline),
               ),
             ),
           );
         }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildInputArea() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Padding(
-      padding: const EdgeInsets.all(12.0),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _textController,
-              onSubmitted: _handleSubmitted,
-              // A long question wraps over up to four lines; the keyboard keeps its send key.
-              minLines: 1,
-              maxLines: 4,
-              keyboardType: TextInputType.text,
-              textInputAction: TextInputAction.send,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: "Ask about your finances...",
-                hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                filled: true,
-                fillColor: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: isDark ? const Color(0xFF1F2833) : Colors.teal,
-            child: IconButton(tooltip: 'Send', 
-              icon: Icon(Icons.send, color: isDark ? Colors.tealAccent : Colors.white, size: 16),
-              onPressed: _isTyping ? null : () => _handleSubmitted(_textController.text),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2264,19 +2299,4 @@ class ChatBarChart extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Assistant text with **marked** parts in bold, the way answers mark key figures.
-Widget assistantText(String text, TextStyle style) {
-  final parts = text.split('**');
-  if (parts.length.isEven) parts[parts.length - 2] += '**${parts.removeLast()}'; // a stray marker stays as typed
-  if (parts.length == 1) return Text(text, style: style);
-  return Text.rich(
-    TextSpan(style: style, children: [
-      for (var i = 0; i < parts.length; i++)
-        TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.bold) : null),
-    ]),
-    // One plain label, so a screen reader reads the whole answer, not nothing or its pieces.
-    semanticsLabel: parts.join(),
-  );
 }

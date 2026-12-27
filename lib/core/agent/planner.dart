@@ -166,6 +166,41 @@ class RulePlanner implements Planner {
   /// Whether the question names a month ("November"), as opposed to "last month".
   static bool namesMonth(String query) => _monthMatches(query.toLowerCase()).isNotEmpty;
 
+  static final _sinceMonth = RegExp(r'\bsince\s+$');
+  static final _toMonth = RegExp(r'^\s*(?:to|till|until|through|-|–)\s*$');
+  static final _betweenMonths = RegExp(r'\bbetween\s+$');
+  static final _lastMonths = RegExp(r'\b(?:last|past|previous) (\d{1,2}|two|three|four|five|six) months\b');
+
+  /// The whole months a range in [query] covers ("since October", "October to December", "last 3 months", which
+  /// are the full ones before this): the first day and the day after the last. Null when it names no range.
+  static ({DateTime from, DateTime until})? monthSpan(String query, DateTime today) {
+    final clean = query.toLowerCase();
+    if (_lastMonths.firstMatch(clean)?[1] case final n?) {
+      final count = int.tryParse(n) ?? const ['two', 'three', 'four', 'five', 'six'].indexOf(n) + 2;
+      return (from: DateTime(today.year, today.month - count), until: DateTime(today.year, today.month));
+    }
+    final named = _monthMatches(clean);
+    if (named.isEmpty) return null;
+    DateTime start(RegExpMatch m) {
+      final month = _months[m[1]]!;
+      return DateTime(m[2] != null ? int.parse(m[2]!) : month > today.month ? today.year - 1 : today.year, month);
+    }
+
+    final first = named.first;
+    var from = start(first);
+    final before = clean.substring(0, first.start);
+    if (named.length == 2) {
+      final joined = clean.substring(first.end, named.last.start);
+      if (!_toMonth.hasMatch(joined) && !(_betweenMonths.hasMatch(before) && joined.trim() == 'and')) return null;
+      final to = start(named.last);
+      // "November to January" starts in the year before.
+      if (from.isAfter(to) && first[2] == null) from = DateTime(to.year - 1, from.month);
+      return from.isAfter(to) ? null : (from: from, until: DateTime(to.year, to.month + 1));
+    }
+    if (named.length > 1 || !_sinceMonth.hasMatch(before)) return null;
+    return (from: from, until: DateTime(today.year, today.month + 1));
+  }
+
   static final _amountBound = RegExp(
       r'(?:\b(above|below|more than|less than|greater than|over|under)\b|(>=|<=|>|<))\s*(?=(?:₹|rs\b\.?|inr\b|rupees\b)?\s*\d)');
 
@@ -189,6 +224,8 @@ class RulePlanner implements Planner {
   /// the question names. A period alone does not count as read: "grocery spending this month".
   static bool unmatched(String question, ExecutionPlan plan) {
     final clean = question.toLowerCase();
+    // The largest record does not answer which month was the most expensive.
+    if (plan.responseType == 'largest_transaction' && _has(clean, '(?:which|what) (?:month|day|week|year)')) return true;
     // A what-if question is answered by the simulation, not the overview.
     if (plan.responseType != 'financial_review' || _has(clean, 'what if|simulate|suppose')) return false;
     // The day or week the plan holds is read; any other day, week or date is not.
@@ -324,7 +361,7 @@ class RulePlanner implements Planner {
       const notNames = {
         'the', 'my', 'this', 'last', 'all', 'each', 'every', 'average', 'month',
         'account', 'accounts', 'weekends', 'weekend', 'upi', 'cash', 'card',
-        'salary', 'income', 'what', 'which', 'today', 'yesterday',
+        'salary', 'income', 'what', 'which', 'today', 'yesterday', 'first',
       };
       for (final m in RegExp(r"\b(?:at|from|on)\s+([a-z][a-z0-9'&]*)").allMatches(clean)) {
         final word = m.group(1)!;

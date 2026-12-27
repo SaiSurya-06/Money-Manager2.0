@@ -44,7 +44,7 @@ class FinanceFacts {
   /// The headline figures: averages over the full months in [months], this
   /// month so far, and what income would cover spending (and goals).
   /// [lastMonthSameDays] is last month from the 1st through today's day, with
-  /// its spending by category in [lastMonthSameDaysByCategory].
+  /// each category set against this month, in words, in [lastMonthSameDaysByCategory].
   /// [thisMonthToDate] is this month through today, when [months] holds the
   /// whole month with records dated later in it.
   static Map<String, Object?> summary({
@@ -57,7 +57,7 @@ class FinanceFacts {
     int debtPaymentsOutsideSpendingMinor = 0,
     MonthTotals? thisMonthToDate,
     MonthTotals? lastMonthSameDays,
-    Map<String, double> lastMonthSameDaysByCategory = const {},
+    Map<String, String> lastMonthSameDaysByCategory = const {},
   }) {
     final current = monthKey(today);
     final full = fullMonths(firstRecord, today);
@@ -91,6 +91,7 @@ class FinanceFacts {
     final avgIncome = average((m) => m.incomeMinor);
     final avgSpent = average((m) => m.spentMinor);
     final spendBase = avgSpent ?? projected;
+    final above = past.where((m) => m.spentMinor > m.incomeMinor).length;
     // With no month to average, a pace from the first days multiplies early bills such as rent.
     final early = past.isEmpty && today.day < 15;
 
@@ -100,6 +101,8 @@ class FinanceFacts {
       'average_monthly_income': avgIncome == null ? null : rupees(avgIncome),
       'average_monthly_spending': avgSpent == null ? null : rupees(avgSpent),
       'average_monthly_surplus': avgIncome == null || avgSpent == null ? null : rupees(avgIncome - avgSpent),
+      // Counted here: from one or two such months Flash-Lite wrote "frequently".
+      if (past.isNotEmpty) 'full_months_spending_was_above_income': '$above of ${past.length}${above * 2 < past.length ? ', so not often' : ''}',
       // The surplus is before the loan payments made by transfer, which still leave the accounts.
       if (avgIncome != null && avgSpent != null && debtPaymentsOutsideSpendingMinor > 0)
         'average_left_after_loan_payments': rupees(avgIncome - avgSpent - debtPaymentsOutsideSpendingMinor),
@@ -115,6 +118,9 @@ class FinanceFacts {
         // The same days of last month, to compare like with like.
         if (last != null && lastMonthSameDays != null)
           'same_days_last_month': {
+            // Without its dates Flash-Lite took it for the month before last.
+            'days': '${last.month}-01 to ${last.month}-'
+                '${math.min(today.day, DateTime(today.year, today.month, 0).day).toString().padLeft(2, '0')}',
             'income': rupees(lastMonthSameDays.incomeMinor),
             'spending': rupees(lastMonthSameDays.spentMinor),
             if (lastMonthSameDaysByCategory.isNotEmpty) 'spending_by_category': lastMonthSameDaysByCategory,
@@ -216,14 +222,23 @@ class AnswerConfidence {
       }
     }
 
+    final Object? code = facts is Map ? facts['currency'] : null;
+    final money = _moneyFigure(code is String ? Money.getSymbol(code).trim() : '');
     void walk(Object? v, {bool siblings = true}) {
-      if (v is num) {
+      if (v is String) {
+        // The app's own finished sentences hold figures too.
+        for (final m in money.allMatches(v)) {
+          if (_figureValue(m) case final x?) known.add(x);
+        }
+      } else if (v is num) {
         // An answer writes an amount owed or short without its minus ("the card owes 60,000").
         known.add(v.toDouble().abs());
       } else if (v is Map) {
         if (siblings) pair([for (final x in v.values) if (x is num) x.toDouble()]);
-        // Two of the latest records added together are no figure the user asked for.
-        v.forEach((k, x) => walk(x, siblings: siblings && k != 'recent_records'));
+        // Two of the latest records, habits or matching groups added together are no figure the user asked for,
+        // and so many pairs would pass an invented amount as found in the records.
+        v.forEach((k, x) =>
+            walk(x, siblings: siblings && !const {'recent_records', 'usual_spending', 'groups'}.contains(k)));
       } else if (v is List) {
         final maps = v.whereType<Map>();
         for (final k in siblings ? {for (final m in maps) ...m.keys} : const <Object?>{}) {
@@ -236,20 +251,40 @@ class AnswerConfidence {
     }
 
     walk(facts);
-    final Object? code = facts is Map ? facts['currency'] : null;
-    final figures = [
-      for (final m in _moneyFigure(code is String ? Money.getSymbol(code).trim() : '').allMatches(answer))
-        if (_figureValue(m) case final x? when x > 0) x
-    ];
+    final figures = <double>[];
+    final before = <String>[]; // the text between each figure and the one before it
+    var end = 0;
+    for (final m in money.allMatches(answer)) {
+      if (_figureValue(m) case final x? when x > 0) {
+        figures.add(x);
+        before.add(answer.substring(end, m.start));
+        end = m.end;
+      }
+    }
     bool near(double a, double b, double share) => (a - b).abs() <= math.max(1, b.abs() * share);
     final checked = [
       for (final x in figures) known.any((k) => near(x, k, 0.01)) || pairs.any((p) => near(x, p, 0.001))
     ];
     // A sum or difference of two checked figures the answer shows is checked too
-    // ("65,000 + 16,000 = 81,000"); a chain of sums is checked over the rounds.
+    // ("65,000 + 16,000 = 81,000"), and so is a longer sum written out with its result
+    // ("1,000 + 2,000 + 3,000 = 6,000"); a chain of sums is checked over the rounds.
+    bool addsUp(int i) {
+      if (i == 0 || !before[i].contains('=') || before[i].contains('\n')) return false;
+      var j = i - 1;
+      var sum = figures[j];
+      var all = checked[j];
+      while (j > 0 && before[j].contains('+') && !before[j].contains('\n')) {
+        j--;
+        sum += figures[j];
+        all = all && checked[j];
+      }
+      return all && near(figures[i], sum, 0.001);
+    }
+
     for (var grew = true; grew;) {
       grew = false;
       for (var i = 0; i < figures.length; i++) {
+        if (!checked[i] && addsUp(i)) checked[i] = grew = true;
         for (var j = 0; j < figures.length && !checked[i]; j++) {
           for (var k = j + 1; k < figures.length && !checked[i]; k++) {
             if (i == j || i == k || !checked[j] || !checked[k]) continue;

@@ -1240,6 +1240,9 @@ void main() {
             'intent': 'search', 'responseType': 'financial_review', 'targetType': 'expense',
             'targetMonth': 12, 'targetYear': 2026, 'timeFilter': timeFilter,
           });
+      for (final (q, missed) in [('Which month was my most expensive?', true), ('What was my largest expense last month?', false)]) {
+        expect(RulePlanner.unmatched(q, await RulePlanner().plan(q, ConversationMemory())), missed, reason: q);
+      }
       expect(RulePlanner.unmatched('How much did I spend today?', spent(null)), isTrue);
       expect(RulePlanner.unmatched('How much did I spend today?', spent('today')), isFalse);
       expect(RulePlanner.unmatched('How much did I spend this week?', spent('weekend')), isTrue);

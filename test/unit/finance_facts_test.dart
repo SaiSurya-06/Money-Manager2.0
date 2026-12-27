@@ -143,12 +143,16 @@ void main() {
         final dec = (facts['months'] as List).cast<Map>().last;
         expect(dec['spending'], 22500.0);
         expect(dec['spending_by_category'], {'UAT_Rent': 20000.0, 'UAT_Food': 2500.0});
+        expect((facts['summary'] as Map)['full_months_spending_was_above_income'], '0 of 2, so not often');
         // 20,000 so far + (30,000 in all of November − 20,000 by 5 November), not 20,000 × 31 / 5.
         expect(month['spending_projected_for_month'], 30000.0);
         expect(month['same_days_last_month'], {
+          'days': '2026-11-01 to 2026-11-05',
           'income': 80000.0,
           'spending': 20000.0,
-          'spending_by_category': {'UAT_Rent': 20000.0},
+          'spending_by_category': {
+            'UAT_Rent': '₹20,000.00 this month so far, the same as in the same days of last month',
+          },
         });
         expect(((facts['recent_records'] as List).first as Map)['title'], 'UAT_House rent');
         expect(jsonEncode(facts), allOf(isNot(contains('UAT_Concert')), isNot(contains('UAT_Insurance'))));
@@ -199,8 +203,46 @@ void main() {
             {'merchant': 'swiggy', 'period': '2026-11', 'spending': 800.0, 'records': 1});
         expect(await askedIn('What was my income in March 2025?'),
             {'period': '2025-03', 'income': 80000.0, 'spending': 901.0, 'records': 3});
-        expect(await askedIn('How much did I spend at Swiggy today?'), isNull,
-            reason: 'a day has no month, so no all-dates Swiggy total is sent for it');
+        // The second month of a comparison goes with it.
+        const compare = 'Compare my Swiggy spending in October and November';
+        final both = await chatFacts(db, await RulePlanner(now: () => today).plan(compare, ConversationMemory()),
+            today: today, question: compare);
+        expect([for (final g in (both['matching_records'] as Map)['groups'] as List) (g as Map)['by_month']['2026-11']],
+            contains(800.0));
+        expect(await askedIn('How much did I spend at Swiggy today?'),
+            {'merchant': 'swiggy', 'period': '2026-12-24 to 2026-12-24', 'spending': 0.0, 'records': 0},
+            reason: 'that day only, never the all-dates Swiggy total');
+
+        // A range is one exact total, and "more or less" is worked out here, not by the AI.
+        await add(bank, 'Swiggy lunch', food, 30000, 'expense', '2026-12-02');
+        await add(bank, 'Swiggy late', food, 90000, 'expense', '2026-11-29');
+        Future<Map> factsOf(String question) async => chatFacts(
+            db, await RulePlanner(now: () => today).plan(question, ConversationMemory()),
+            today: today, question: question);
+        final since = (await factsOf('How much did I spend on Swiggy since November?'))['matching_records'] as Map;
+        expect((since['period'], since['spending_in_all']), ('2026-11-01 to 2026-12-31', 2000.0));
+        expect(since['spending_in_all_by_month'], {'2026-11': 1700.0, '2026-12': 300.0});
+        final less = await factsOf('Did I spend more on Swiggy this month than last month?');
+        // Only the shown currency differs here.
+        String plain(Object? s) => (s as String).replaceAll(RegExp(r'[₹$]'), '');
+        expect(plain((less['matching_records'] as Map)['spending_in_all_compared']),
+            '300.00 this month so far, 500.00 less than the 800.00 in the same days of last month');
+        Map thisMonth(Map facts) => (facts['summary'] as Map)['this_month'] as Map;
+        expect(plain(((thisMonth(less)['same_days_last_month'] as Map)['spending_by_category'] as Map)['UAT_Food']),
+            startsWith('300.00 this month so far, 6,000.00 less than the 6,300.00'));
+        expect(thisMonth(await factsOf('How much did I spend on food last month?'))['same_days_last_month'], isNull,
+            reason: 'last month alone is no comparison with this one');
+        // 24 December 2026 is a Thursday: last week is 14 to 20 December.
+        await add(bank, 'Swiggy week', food, 12000, 'expense', '2026-12-20');
+        expect((await factsOf('How much did I spend last week?'))['asked_about'],
+            {'period': '2026-12-14 to 2026-12-20', 'income': 0.0, 'spending': 120.0, 'records': 1});
+        // The user's own category counts everything filed in it, whatever the titles, and nothing else.
+        final kirana = await addCategory('Groceries', 'expense');
+        await add(bank, 'UAT_Monthly basket', kirana, 40000, 'expense', '2026-11-03');
+        await add(bank, 'Zepto', food, 7000, 'expense', '2026-11-04');
+        final own = await factsOf('How much did I spend on groceries since November?');
+        expect((own['matching_records'] as Map)['groups'], hasLength(1));
+        expect((own['asked_about'] as Map)['spending'], 400.0);
       });
 
       test('an offline answer rests on the full months that hold income or spending, not on the oldest row',
@@ -485,6 +527,24 @@ void main() {
         ...facts,
         'recent_records': [{'amount': 1200.0}, {'amount': 500.0}],
       }), endsWith('estimate'), reason: 'two of the latest records are not a figure the phone worked out');
+      // Nor are two habits, or two groups of matching records; what the phone added up is.
+      final found = {
+        ...facts,
+        'usual_spending': [{'total': 1234.0}, {'total': 2345.0}],
+        'matching_records': {
+          'spending_in_all': 7912.0,
+          'groups': [{'total': 1234.0}, {'total': 2345.0}, {'total': 3456.0}, {'total': 877.0}],
+        },
+      };
+      expect(rated('Two of them come to ₹3,579.', found), endsWith('estimate'));
+      expect(rated('You spent ₹7,912 in all.', found), startsWith('Confidence: High (92%)'));
+      // A sum of any length is checked when the answer writes it out, and only when it is right.
+      expect(rated('₹1,234 for Swiggy + **₹2,345** + ₹3,456 = **₹7,035**.', found), startsWith('Confidence: High (92%)'));
+      for (final made in ['₹1,234 + ₹2,345 + ₹3,456 = ₹7,135.', '₹1,234, ₹2,345 and ₹3,456. In all ₹7,035.']) {
+        expect(rated(made, found), endsWith("1 figure is the AI's own estimate"), reason: made);
+      }
+      expect(rated('₹1,234 + ₹2,345 + ₹9,999 = ₹13,578.', found), endsWith("2 figures are the AI's own estimate"),
+          reason: 'a sum with an invented part proves nothing');
       expect(rated('About KD 950 a month.', {'currency': 'KWD', ...facts}), endsWith('estimate'),
           reason: "the facts' own currency symbol is read");
       expect(rated('About ₹0.65 lakh a month.'), startsWith('Confidence: High (92%)'));
@@ -550,12 +610,30 @@ void main() {
       expect(seen.single.body, isNot(contains('test-key-not-real')));
     });
 
+    test('of a long chat only the last eight exchanges are sent, each by its direct answer', () async {
+      late String sent;
+      final client = AiClient(
+        const AiConnection(providerId: 'gemini', apiKey: 'test-key-not-real', model: 'gemini-2.5-flash',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai'),
+        httpClient: MockClient((r) async {
+          sent = r.body;
+          return http.Response(jsonEncode({'choices': [{'message': {'content': 'Fine.\nCONFIDENCE: 80'}}]}), 200);
+        }),
+      );
+      await AiAssistant(client, now: () => today).answer('and now?', const {}, recent: [
+        for (var i = 1; i <= 10; i++) (question: 'uat question $i.', answer: 'uat answer $i.\n\nuat tip $i.'),
+      ]);
+      expect([for (var i = 1; i <= 10; i++) if (sent.contains('uat question $i.')) i], [3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(sent, allOf(contains('uat answer 10.'), isNot(contains('uat tip'))));
+    });
+
     test('the instruction says what each easily misread figure means', () {
       for (final key in [
         'recent_records_from', 'asked_about', 'same_days_last_month', 'spending_so_far', 'spending_in_month',
         'months_averaged', 'average_left_after_loan_payments', 'balance_is_account', 'spendable_balance',
         'bills_still_due_this_month', 'next_due', 'credit_cards_owed', 'left_after_bills_and_cards',
-        'can_afford', 'purchase_sum', 'summary.purchase',
+        'can_afford', 'purchase_sum', 'summary.purchase', 'matching_records', 'usual_spending', 'by_month_from',
+        'spending_in_all_by_month',
       ]) {
         expect(AiAssistant.accountantInstruction, contains(key), reason: key);
       }

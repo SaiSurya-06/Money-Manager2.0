@@ -171,6 +171,9 @@ void main() {
   });
 
   test('a busy Gemini model hands the question to Flash-Lite once, only where the caller allows it', () async {
+    // Each case below asks the chosen model first.
+    AiClient.restFor = Duration.zero;
+    addTearDown(() => AiClient.restFor = const Duration(minutes: 5));
     AiClient.retryDelay = Duration.zero;
     // Every request to [busyModel] gets [status]; any other model answers "OK".
     (AiClient, List<String>) client(String model, {String busyModel = 'gemini-4-helium', int status = 503}) {
@@ -213,6 +216,33 @@ void main() {
     await expectLater(allBusy.complete(system: 'S', user: 'U', lighterWhenBusy: true),
         throwsA(isA<AiException>().having((e) => e.status, 'status', 503)));
     expect(allBusy.answeredBy, isNull);
+
+    // A chosen model that does not start in time hands over too, instead of the full wait and no AI answer.
+    AiClient.handOverAfter = const Duration(milliseconds: 20);
+    addTearDown(() => AiClient.handOverAfter = const Duration(seconds: 8));
+    final slowAsked = <String>[];
+    AiClient slowOn(String model) => AiClient(conn(AiProvider.gemini, model), httpClient: MockClient((r) async {
+          final asked = (jsonDecode(r.body) as Map<String, dynamic>)['model'] as String;
+          slowAsked.add(asked);
+          if (asked == 'gemini-4-helium') await Future<void>.delayed(const Duration(milliseconds: 200));
+          return http.Response(jsonEncode(openAiReply('OK')), 200);
+        }));
+    final slow = slowOn('gemini-4-helium');
+    expect(await slow.complete(system: 'S', user: 'U', onText: (_) {}, lighterWhenBusy: true), 'OK');
+    expect(slowAsked, ['gemini-4-helium', AiClient.geminiLighter]);
+    expect((slow.answeredBy, slow.atLimit), (AiClient.geminiLighter, false));
+    // Without a hand-over the chosen model keeps its full wait.
+    expect(await slowOn('gemini-4-helium').complete(system: 'S', user: 'U'), 'OK');
+    expect(slowAsked.last, 'gemini-4-helium');
+
+    // For the next minutes the slow model is not waited for again; then it gets its turn back.
+    AiClient.restFor = const Duration(minutes: 5);
+    await slowOn('gemini-4-helium').complete(system: 'S', user: 'U', lighterWhenBusy: true);
+    slowAsked.clear();
+    final resting = slowOn('gemini-4-helium');
+    expect(await resting.complete(system: 'S', user: 'U', lighterWhenBusy: true), 'OK');
+    expect(slowAsked, isNot(contains('gemini-4-helium')));
+    expect(resting.answeredBy, AiClient.geminiLighter);
   });
 
   test('no connection is marked as a network failure; a refused or empty reply is not', () async {

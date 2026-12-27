@@ -1,5 +1,6 @@
 import '../core/finance/ledger_csv.dart';
 import '../core/utils/currency_formatter.dart';
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, debugPrint, listEquals, visibleForTesting;
@@ -9,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
+import '../core/ai/record_index.dart';
 import '../core/database/database.dart';
 import '../core/database/category_rules.dart';
 import '../core/finance/ledger_rules.dart';
@@ -211,12 +214,14 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       // The list shows a spinner only until it has rows; a refresh keeps them (#91).
       if (!_loadedOnce) state = state.copyWith(isLoading: true);
       if (postDue) await autoPostDueRecurrences();
+      final db = await AppDatabase.instance.database;
       final txs = await _transactionDao.getAllTransactions();
       // The projection adds future rows only for recurring entries, and runs off the UI thread.
       final projected = txs.any((t) => t.recurrence != 'none')
           ? await compute(RecurrenceEngine.projectFutureInstances, txs)
           : txs;
       if (!mounted || generation != _transactionLoadGeneration) return;
+      final changed = _loadedOnce;
       _loadedOnce = true;
       state = state.copyWith(
         transactions: txs,
@@ -224,6 +229,8 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         isLoading: false,
         loadFailed: false,
       );
+      // Not at startup, which it would slow: a question syncs the index first anyway.
+      if (changed) unawaited(_syncRecordIndex(db));
     } catch (e, stack) {
       if (!mounted || generation != _transactionLoadGeneration) return;
       state = state.copyWith(
@@ -231,6 +238,17 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         loadFailed: true,
         errorMessage: _plain('Could not load your transactions', e, stack),
       );
+    }
+  }
+
+  /// Keeps the assistant's search index in step with a save, edit or delete. Never awaited, and on the
+  /// [db] the ledger was just read from, so it cannot fail a save or reopen a database closed meanwhile.
+  Future<void> _syncRecordIndex(DatabaseExecutor db) async {
+    try {
+      await RecordIndex.sync(db);
+    } catch (e) {
+      // The error type only: its SQL holds the user's titles.
+      AppLogger.w('Record index not updated: ${e.runtimeType}', tag: 'TransactionsProvider');
     }
   }
 
