@@ -468,7 +468,8 @@ void main() {
       expect(validation.schemaVersion, AppDatabase.schemaVersion);
       expect(validation.accountCount, 1);
       expect(validation.transactionCount, 10000);
-      expect(await active.query('backup_metadata'), isEmpty);
+      // The repair stamp is the app's own marker; the export must add no backup record.
+      expect(await active.query('backup_metadata', where: "key != 'protected_repair_schema'"), isEmpty);
 
       final result = await service.restoreFromFile(export);
       expect(result.success, isTrue, reason: result.errorMessage);
@@ -538,6 +539,8 @@ void main() {
         'created_at': '2026-11-30', 'initial_balance_minor': 500,
         'balance_minor': 400,
       });
+      // Only builds without enforced references could write this row.
+      await active.execute('PRAGMA foreign_keys = OFF');
       await active.insert('transaction_log', {
         'account_id': account, 'category_id': missingCategory, 'title': 'Fixture',
         'amount': 1.0, 'amount_minor': 100,
@@ -560,6 +563,7 @@ void main() {
       expect(await active.query('category', where: 'id = ?', whereArgs: [missingCategory]), isEmpty);
 
       await active.update('transaction_log', {'account_id': 999});
+      await active.execute('PRAGMA foreign_keys = ON');
       await expectLater(service.createSqliteSnapshot(File('$tempDir/unresolved.db')),
           throwsA(isA<BackupExportException>()));
       expect((await active.query('transaction_log')).single['account_id'], 999);

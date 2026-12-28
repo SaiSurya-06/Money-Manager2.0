@@ -123,7 +123,7 @@ void main() {
       final peer = jsonEncode({
         'profile': {'name': 'Partner'},
         'accounts': [archived.toMap()],
-        'transactions': [],
+        'transactions': <Object?>[],
       });
       final ciphertext = encryption.encrypt(peer, password, salt);
       final peerSender = '${invite['room']}__B_data';
@@ -148,8 +148,8 @@ void main() {
 
       peerSnapshot = ShareCodeEncoder.encode({
         'profile': {'name': 'Unsigned replacement'},
-        'accounts': [],
-        'transactions': [],
+        'accounts': <Object?>[],
+        'transactions': <Object?>[],
       });
       expect(await host.syncNow(), isFalse);
       expect(container.read(partnerSyncProvider).partnerName, 'Partner');
@@ -279,7 +279,7 @@ class _TestTransactions extends TransactionsNotifier {
   }
 
   @override
-  Future<void> loadTransactions() async {}
+  Future<void> loadTransactions({bool postDue = false}) async {}
 
   @override
   Future<void> loadPresets() async {}

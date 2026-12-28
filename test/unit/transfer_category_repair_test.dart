@@ -9,16 +9,15 @@ import 'package:money_manager/core/database/daos/transaction_dao.dart';
 import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/transaction.dart';
 
+import 'real_ledger_support.dart';
+
 /// BUG-003: historical and new internal transfers are category-free.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Database db;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
-
+  // The migration test needs a v19-shaped ledger on purpose (no is_system column,
+  // fixed category ids), so it keeps this hand-written schema; the rest use the shipped one.
   Future<void> createV19Schema() async {
     await db.execute('''
       CREATE TABLE account (
@@ -61,14 +60,6 @@ void main() {
     }
   }
 
-  setUp(() async {
-    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
-    AppDatabase.setMockDatabase(db);
-    await createV19Schema();
-  });
-
-  tearDown(() => db.close());
-
   Map<String, Object?> row(int id, int account, int category, int minor, String type,
           {String? note, int? dest, int? sub}) =>
       {
@@ -79,6 +70,12 @@ void main() {
       };
 
   test('v20 migration clears categories only on confirmed transfers, idempotently', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    addTearDown(db.close);
+    AppDatabase.setMockDatabase(db);
+    await createV19Schema();
     for (final a in [1, 2, 3]) {
       await db.insert('account', {'id': a, 'name': 'A$a', 'type': 'Bank', 'icon': 'x', 'color': '0', 'created_at': 'x'});
     }
@@ -127,14 +124,23 @@ void main() {
   });
 
   group('after v20', () {
+    late RealLedger ledger;
     late int bank;
     late int savings;
     late int transferCategory;
+    late int food;
+    late int salary;
     final dao = TransactionDao();
     final date = DateTime(2026, 2, 1);
 
+    Future<int> seeded(String name) async =>
+        (await db.query('category', where: 'name = ?', whereArgs: [name])).single['id']! as int;
+
     setUp(() async {
-      await AppDatabase.instance.upgradeDatabase(db, 19, 20);
+      ledger = await RealLedger.open();
+      db = ledger.db;
+      food = await seeded('Food');
+      salary = await seeded('Salary');
       transferCategory = await CategoryRules.ensureTransferCategory(db);
       bank = await AccountDao().insertAccount(Account(
           name: 'HDFC', type: 'Bank', balance: 10000, icon: 'x', color: '0',
@@ -144,9 +150,11 @@ void main() {
           isShared: false, createdAt: date));
     });
 
+    tearDown(() => ledger.dispose());
+
     test('new and edited transfers never keep an income/expense category and balances match', () async {
       final id = await dao.insertTransaction(Transaction(
-          accountId: bank, transferToAccountId: savings, categoryId: 1,
+          accountId: bank, transferToAccountId: savings, categoryId: food,
           title: 'Move', amount: 5000, type: 'transfer', date: date,
           isPrivate: false, createdAt: date));
       var saved = (await dao.getTransaction(id))!;
@@ -154,7 +162,7 @@ void main() {
       expect((await AccountDao().getAccount(bank))!.balance, 5000);
       expect((await AccountDao().getAccount(savings))!.balance, 5000);
 
-      await dao.updateTransaction(saved.copyWith(categoryId: 2, amount: 6000), saved);
+      await dao.updateTransaction(saved.copyWith(categoryId: salary, amount: 6000), saved);
       saved = (await dao.getTransaction(id))!;
       expect(saved.categoryId, transferCategory);
       expect(saved.amount, 6000);
@@ -163,7 +171,7 @@ void main() {
 
       // Switching an expense into a transfer also drops its category.
       final expenseId = await dao.insertTransaction(Transaction(
-          accountId: bank, categoryId: 1, title: 'Lunch', amount: 100,
+          accountId: bank, categoryId: food, title: 'Lunch', amount: 100,
           type: 'expense', date: date, isPrivate: false, createdAt: date));
       final expense = (await dao.getTransaction(expenseId))!;
       await dao.updateTransaction(
@@ -173,15 +181,15 @@ void main() {
 
     test('category deletion and reassignment cannot touch transfers', () async {
       final id = await dao.insertTransaction(Transaction(
-          accountId: bank, transferToAccountId: savings, categoryId: 1,
+          accountId: bank, transferToAccountId: savings, categoryId: food,
           title: 'Move', amount: 500, type: 'transfer', date: date,
           isPrivate: false, createdAt: date));
       await dao.insertTransaction(Transaction(
-          accountId: bank, categoryId: 1, title: 'Lunch', amount: 100,
+          accountId: bank, categoryId: food, title: 'Lunch', amount: 100,
           type: 'expense', date: date, isPrivate: false, createdAt: date));
-      final usage = await CategoryDao().getUsage(1);
+      final usage = await CategoryDao().getUsage(food);
       expect(usage.transactionCount, 1, reason: 'transfers are not counted against Food');
-      expect(await CategoryDao().deleteCategory(1, action: CategoryDeleteAction.moveToUncategorized), 1);
+      expect(await CategoryDao().deleteCategory(food, action: CategoryDeleteAction.moveToUncategorized), 1);
       expect((await dao.getTransaction(id))!.categoryId, transferCategory);
       final uncategorized = (await db.query('category',
           where: "is_system = 1 AND name = 'Uncategorized' AND type = 'expense'")).single;
@@ -192,17 +200,17 @@ void main() {
     test('protected categories cannot be deleted; moving to Transfer is rejected', () async {
       await expectLater(CategoryDao().deleteCategory(transferCategory), throwsStateError);
       await dao.insertTransaction(Transaction(
-          accountId: bank, categoryId: 1, title: 'Lunch', amount: 100,
+          accountId: bank, categoryId: food, title: 'Lunch', amount: 100,
           type: 'expense', date: date, isPrivate: false, createdAt: date));
       await expectLater(
-          CategoryDao().deleteCategory(1,
+          CategoryDao().deleteCategory(food,
               action: CategoryDeleteAction.moveToCategory, targetId: transferCategory),
           throwsStateError);
       await expectLater(
-          CategoryDao().deleteCategory(1,
-              action: CategoryDeleteAction.moveToCategory, targetId: 2),
+          CategoryDao().deleteCategory(food,
+              action: CategoryDeleteAction.moveToCategory, targetId: salary),
           throwsStateError, reason: 'expense rows cannot move to an income category');
-      expect((await db.query('transaction_log')).single['category_id'], 1);
+      expect((await db.query('transaction_log')).single['category_id'], food);
     });
   });
 }

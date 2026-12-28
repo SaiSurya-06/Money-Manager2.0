@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import '../core/utils/money.dart';
+import '../core/finance/ledger_rules.dart';
 
 part 'transaction.freezed.dart';
 part 'transaction.g.dart';
@@ -26,6 +27,9 @@ class Transaction with _$Transaction {
     @JsonKey(name: 'created_at') required DateTime createdAt,
     @JsonKey(name: 'subcategory_id') int? subcategoryId,
     @JsonKey(name: 'is_budget_included') @Default(true) bool isBudgetIncluded,
+    // Goal or debt entry: what it is and which goal or debt owns it (see LedgerRules).
+    @JsonKey(name: 'entry_kind') String? entryKind,
+    @JsonKey(name: 'entry_owner_id') int? entryOwnerId,
   }) = _Transaction;
 
   int get amountMinorUnits => Money.fromMajorUnits(amount).minorUnits;
@@ -41,6 +45,11 @@ class Transaction with _$Transaction {
       map['recurrence_end_date'] = recurrenceEndDate!.toIso8601String().substring(0, 10);
     }
     map['amount_minor'] = amountMinorUnits;
+    // Left out when unset so a plain entry never needs the goal/debt columns.
+    if (entryKind == null) {
+      map.remove('entry_kind');
+      map.remove('entry_owner_id');
+    }
     return map;
   }
 
@@ -59,15 +68,12 @@ class Transaction with _$Transaction {
     return Transaction.fromJson(adjustedMap);
   }
 
+  bool get isGoalMove => LedgerRules.isGoalKind(entryKind);
+
+  /// Transfers, card payments and goal moves: they move balances but are never income or spending.
+  bool get isInternal => LedgerRules.isInternal(type, transferToAccountId, note, entryKind);
+
   int? get effectiveDestinationAccountId {
-    if (transferToAccountId != null) return transferToAccountId;
-    if (note != null && note!.isNotEmpty) {
-      final regExp = RegExp(r'Transfer to target account ID:\s*(\d+)', caseSensitive: false);
-      final match = regExp.firstMatch(note!);
-      if (match != null) {
-        return int.tryParse(match.group(1) ?? '');
-      }
-    }
-    return null;
+    return LedgerRules.destinationOf(type, transferToAccountId, note);
   }
 }

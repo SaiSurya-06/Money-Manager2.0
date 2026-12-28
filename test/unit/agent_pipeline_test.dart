@@ -1,3 +1,4 @@
+import 'package:money_manager/core/utils/currency_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/agent/execution_plan.dart';
 import 'package:money_manager/core/agent/retriever.dart';
@@ -11,6 +12,8 @@ import 'package:money_manager/core/agent/planner.dart';
 import 'package:money_manager/core/agent/ui_adapter.dart';
 
 void main() {
+  // These assertions are written in rupees (#44).
+  setUp(() => CurrencyFormatter.displayCurrency = 'INR');
   group('ExecutionPlan Rich Schema Tests', () {
     test('Serialization and Deserialization matches correctly', () {
       final plan = ExecutionPlan(
@@ -69,7 +72,7 @@ void main() {
         confidence: 1.0,
       );
 
-      final mergedFirst = memory.mergeNewPlan(firstPlan);
+      final mergedFirst = memory.mergeNewPlan(firstPlan, query: 'Swiggy in May');
       expect(mergedFirst.merchant, equals('Swiggy'));
       expect(mergedFirst.targetMonth, equals(5));
 
@@ -85,7 +88,7 @@ void main() {
         confidence: 1.0,
       );
 
-      final mergedSecond = memory.mergeNewPlan(followUpPlan);
+      final mergedSecond = memory.mergeNewPlan(followUpPlan, query: 'what about June?');
       expect(mergedSecond.merchant, equals('Swiggy'));
       expect(mergedSecond.targetMonth, equals(6));
     });
@@ -115,7 +118,7 @@ void main() {
         engines: [
           MetricsEngine(),
           InsightEngine(),
-          ScoreEngine(),
+          ScoreEngine(healthScore: 72.5),
         ],
       );
 
@@ -125,7 +128,7 @@ void main() {
       expect(finalContext.metrics['totalExpense'], equals(6000.0));
       expect(finalContext.metrics['savingsRate'], equals(40.0));
       expect(finalContext.scores.savingsScore, equals(100.0));
-      expect(finalContext.scores.overallScore, isNotNull);
+      expect(finalContext.scores.overallScore, equals(72.5));
     });
   });
 
@@ -148,7 +151,7 @@ void main() {
           {'title': 'Swiggy', 'amount': 4500.0, 'type': 'expense', 'date': '2026-07-06', 'category': 'Food', 'category_id': 1},
         ],
         budgets: [
-          {'limit_amount': 4000.0, 'name': 'Food', 'category_id': 1},
+          {'limit_amount': 4000.0, 'name': 'Food', 'category_id': 1, 'spent': 4500.0},
         ],
         goals: [
           {'name': 'Trip', 'target_amount': 50000.0, 'current_amount': 10000.0},
@@ -209,9 +212,10 @@ void main() {
       final finalContext = await engine.execute(initialContext);
 
       expect(finalContext.scenario.isScenarioQuery, isTrue);
-      expect(finalContext.scenario.scenarioSummary, contains('Food Delivery'));
+      expect(finalContext.scenario.scenarioSummary, contains('Food'));
+      expect(finalContext.scenario.scenarioSummary, isNot(contains('Delivery')));
       expect(finalContext.scenario.projections.length, equals(3));
-      expect(finalContext.scenario.projections[0], contains('+₹12000'));
+      expect(finalContext.scenario.projections[0], contains('+₹12,000.00'));
     });
   });
 

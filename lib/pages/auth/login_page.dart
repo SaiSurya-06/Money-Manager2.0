@@ -2,8 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
 import '../../widgets/common/toast_notification.dart';
-import '../../widgets/common/premium_background.dart';
+import '../../theme/app_theme.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -82,114 +85,73 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final profile = authState.profile;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     final isLockedOut = authState.lockedUntil != null &&
         DateTime.now().isBefore(authState.lockedUntil!);
 
     if (profile == null && authState.profiles.isNotEmpty) {
-      return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF09090E) : Colors.white,
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(32.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+      return _screen(
+        PageHero(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'Who is using Money Manager?',
+                textAlign: TextAlign.center,
+                style: text.headlineMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'All profiles open the same accounts and transactions.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: palette.muted),
+              ),
+              const SizedBox(height: 32),
+              Wrap(
+                spacing: 24,
+                runSpacing: 24,
+                alignment: WrapAlignment.center,
                 children: [
-                  Text(
-                    'Who is using Money Manager?',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                      fontFamily: 'Inter',
-                    ),
-                  ),
-                  const SizedBox(height: 40),
-                  Wrap(
-                    spacing: 24,
-                    runSpacing: 24,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      ...authState.profiles.map((p) {
-                        return InkWell(
-                          onTap: () => ref.read(authProvider.notifier).selectProfile(p),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            width: 100,
-                            padding: const EdgeInsets.all(8),
-                            child: Column(
-                              children: [
-                                CircleAvatar(
-                                  radius: 36,
-                                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : const Color(0xFFF5F5F7),
-                                  child: Text(
-                                    p.name.substring(0, 1).toUpperCase(),
-                                    style: TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? const Color(0xFFE53935) : Colors.red,
-                                    ),
-                                  ),
+                  ...authState.profiles.map((p) {
+                    return InkWell(
+                      onTap: () => ref.read(authProvider.notifier).selectProfile(p),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        width: 100,
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          children: [
+                            GlassmorphismCard(
+                              width: 72,
+                              height: 72,
+                              borderRadius: 36,
+                              padding: EdgeInsets.zero,
+                              child: Center(
+                                child: Text(
+                                  p.name.substring(0, 1).toUpperCase(),
+                                  style: text.headlineMedium?.copyWith(color: palette.gold),
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  p.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? Colors.white70 : Colors.black87,
-                                    fontFamily: 'Inter',
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
-                        );
-                      }),
-                      // Create Profile Button
-                      InkWell(
-                        onTap: () => ref.read(authProvider.notifier).startCreateProfile(),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          width: 100,
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            children: [
-                              CircleAvatar(
-                                radius: 36,
-                                backgroundColor: isDark ? const Color(0xFF161625) : const Color(0xFFEBEBEF),
-                                child: Icon(
-                                  Icons.add,
-                                  size: 32,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Add Profile',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? Colors.white70 : Colors.black87,
-                                  fontFamily: 'Inter',
-                                ),
-                              ),
-                            ],
-                          ),
+                            const SizedBox(height: 8),
+                            Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: text.titleSmall,
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    );
+                  }),
                 ],
               ),
-            ),
+            ],
           ),
         ),
       );
@@ -210,58 +172,41 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final min = remaining.inMinutes.toString().padLeft(2, '0');
       final sec = (remaining.inSeconds % 60).toString().padLeft(2, '0');
 
-      return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF09090E) : Colors.white,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.security_outlined,
-                  size: 80,
-                  color: Color(0xFFE53935),
+      return _screen(
+        PageHero(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconTile(Icons.security_outlined, color: palette.expense, size: 56),
+              const SizedBox(height: 16),
+              Text('Security Lockout', style: text.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                'Too many failed login attempts. Money Manager has been locked for your security.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: palette.muted),
+              ),
+              const SizedBox(height: 32),
+              Text.rich(
+                TextSpan(
+                  text: 'Try again in:\n',
+                  style: text.labelMedium,
+                  children: [
+                    TextSpan(text: '$min:$sec', style: text.displayMedium?.copyWith(color: palette.expense)),
+                  ],
                 ),
+                textAlign: TextAlign.center,
+              ),
+              // The lockout belongs to this profile only; another profile has its own PIN.
+              if (authState.profiles.length > 1) ...[
                 const SizedBox(height: 24),
-                const Text(
-                  'Security Lockout',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Inter',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Too many failed login attempts. Money Manager has been locked for your security.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 14,
-                    fontFamily: 'Inter',
-                  ),
-                ),
-                const SizedBox(height: 32),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE53935).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    'Try again in: $min:$sec',
-                    style: const TextStyle(
-                      color: Color(0xFFE53935),
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: 'Inter',
-                    ),
-                  ),
+                TextButton(
+                  onPressed: () => ref.read(authProvider.notifier).showSelector(),
+                  child: const Text('Switch Profile'),
                 ),
               ],
-            ),
+            ],
           ),
         ),
       );
@@ -272,243 +217,198 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
     }
 
-    return Scaffold(
-      body: GestureDetector(
-        onTap: () => FocusScope.of(context).unfocus(),
-        behavior: HitTestBehavior.translucent,
-        child: PremiumBackground(
-          child: SafeArea(
-            child: Column(
-            children: [
-              // Top navigation row for Back Button
-              if (authState.profiles.isNotEmpty)
-                Align(
-                  alignment: Alignment.topLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                    child: IconButton(
-                      icon: Icon(Icons.arrow_back, color: isDark ? Colors.white70 : Colors.black87),
-                      onPressed: () => ref.read(authProvider.notifier).showSelector(),
-                    ),
-                  ),
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      behavior: HitTestBehavior.translucent,
+      child: _screen(
+        // Without a Back button the bar keeps its height, so the greeting stays where it is.
+        appBar: AppBar(
+          flexibleSpace: const GlassBar(),
+          automaticallyImplyLeading: false,
+          leading: authState.profiles.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Back',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => ref.read(authProvider.notifier).showSelector(),
                 )
-              else
-                const SizedBox(height: 48), // Keep spacing consistent
-
-              const Spacer(),
-              
-              // Welcome Header
-              Column(
-                children: [
-                  Text(
-                    'Welcome Back,',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: isDark ? Colors.grey : const Color(0xFF6C6C7D),
-                      fontFamily: 'Inter',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    profile?.name ?? 'User',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                      fontFamily: 'Inter',
-                    ),
-                  ),
-                ],
-              ),
-              
-              const Spacer(),
-              
-              // PIN Dots Indicator with Show/Hide Toggle
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(width: 48), // Spacing to balance the eye icon
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(_pinLength, (index) {
-                      final active = index < _pin.length;
-                      return Container(
-                        width: 24,
-                        height: 24,
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: active
-                              ? const Color(0xFFE53935).withValues(alpha: _obscurePin ? 1.0 : 0.15)
-                              : (isDark ? Colors.white12 : Colors.black12),
-                          border: Border.all(
-                            color: active 
-                                ? const Color(0xFFE53935) 
-                                : (isDark ? Colors.white30 : Colors.black38),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            !_obscurePin && active ? _pin[index] : '',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                      color: isDark ? Colors.white54 : Colors.black45,
-                      size: 20,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscurePin = !_obscurePin;
-                      });
-                    },
-                  ),
-                ],
-              ),
-              
-              const Spacer(),
-              
-              // Numeric Custom Keypad
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+              : null,
+        ),
+        Column(
+          children: [
+            Expanded(
+              child: PageHero(
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _buildKeypadButton('1'),
-                        _buildKeypadButton('2'),
-                        _buildKeypadButton('3'),
-                      ],
+                    const Spacer(),
+
+                    // Welcome Header
+                    Text('Welcome Back,', style: text.bodyLarge?.copyWith(color: palette.muted)),
+                    const SizedBox(height: 4),
+                    Text(
+                      profile?.name ?? 'User',
+                      textAlign: TextAlign.center,
+                      style: text.displaySmall,
                     ),
-                    const SizedBox(height: 20),
+
+                    const Spacer(),
+
+                    // PIN Dots Indicator with Show/Hide Toggle
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        _buildKeypadButton('4'),
-                        _buildKeypadButton('5'),
-                        _buildKeypadButton('6'),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _buildKeypadButton('7'),
-                        _buildKeypadButton('8'),
-                        _buildKeypadButton('9'),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        // Biometrics Toggle Button
-                        (profile != null && profile.biometricEnabled)
-                            ? _buildIconButton(
-                                Icons.fingerprint,
-                                _triggerBiometrics,
-                              )
-                            : const SizedBox(width: 70, height: 70),
-                        _buildKeypadButton('0'),
-                        _buildIconButton(
-                          Icons.backspace_outlined,
-                          _onBackspace,
+                        const SizedBox(width: 48), // Spacing to balance the eye icon
+                        ...List.generate(_pinLength, (index) {
+                          final active = index < _pin.length;
+                          return SizedBox.square(
+                            dimension: 32,
+                            child: Center(
+                              child: !_obscurePin && active
+                                  ? Text(_pin[index], style: text.titleLarge)
+                                  : Container(
+                                      width: 16,
+                                      height: 16,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: active ? AppColors.gold : palette.well,
+                                        border: Border.all(color: active ? AppColors.gold : palette.muted),
+                                      ),
+                                    ),
+                            ),
+                          );
+                        }),
+                        IconButton(
+                          tooltip: _obscurePin ? 'Show PIN' : 'Hide PIN',
+                          icon: Icon(
+                            _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                            color: palette.muted,
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _obscurePin = !_obscurePin;
+                            });
+                          },
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
-              
-              TextButton(
-                onPressed: () => ref.read(authProvider.notifier).showSelector(),
-                child: const Text(
-                  'Switch / Add Profile',
-                  style: TextStyle(
-                    color: Color(0xFFE53935),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    fontFamily: 'Inter',
+            ),
+
+            // Numeric Custom Keypad
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildKeypadButton('1'),
+                      _buildKeypadButton('2'),
+                      _buildKeypadButton('3'),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildKeypadButton('4'),
+                      _buildKeypadButton('5'),
+                      _buildKeypadButton('6'),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildKeypadButton('7'),
+                      _buildKeypadButton('8'),
+                      _buildKeypadButton('9'),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      // Biometrics Toggle Button
+                      (profile != null && profile.biometricEnabled)
+                          ? _buildIconButton(
+                              Icons.fingerprint,
+                              _triggerBiometrics,
+                            )
+                          : const SizedBox(width: 72, height: 72),
+                      _buildKeypadButton('0'),
+                      _buildIconButton(
+                        Icons.backspace_outlined,
+                        _onBackspace,
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
-            ],
-          ),
+            ),
+            const SizedBox(height: 24),
+
+            TextButton(
+              onPressed: () => ref.read(authProvider.notifier).showSelector(),
+              child: const Text('Switch Profile'),
+            ),
+            const SizedBox(height: 16),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  /// Every state of this page fills the screen, and scrolls only on a phone too small for it.
+  Widget _screen(Widget child, {PreferredSizeWidget? appBar}) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: appBar,
+      body: CustomScrollView(
+        clipBehavior: Clip.none, // the hero is also painted behind the bar
+        slivers: [
+          SliverFillRemaining(hasScrollBody: false, child: SafeArea(top: false, child: child)),
+        ],
+      ),
+    );
   }
 
   Widget _buildKeypadButton(String digit) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return Container(
-      width: 70,
-      height: 70,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04),
-          width: 1,
-        ),
-      ),
+    return GlassmorphismCard(
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      padding: EdgeInsets.zero,
       child: InkWell(
-        customBorder: const CircleBorder(),
         onTap: () => _onKeypadTap(digit),
-        child: Center(
-          child: Text(
-            digit,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1A1A26),
-              fontFamily: 'Inter',
+        child: Center(child: Text(digit, style: Theme.of(context).textTheme.headlineMedium)),
+      ),
+    );
+  }
+
+  /// A quiet key without glass, so the digits stay in front.
+  Widget _buildIconButton(IconData iconData, VoidCallback onTap) {
+    final palette = AppPalette.of(context);
+    final isFingerprint = iconData == Icons.fingerprint;
+    return SizedBox.square(
+      dimension: 72,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Center(
+            child: Icon(
+              iconData,
+              semanticLabel: isFingerprint ? 'Fingerprint' : MaterialLocalizations.of(context).deleteButtonTooltip,
+              size: isFingerprint ? 32 : 24,
+              color: isFingerprint ? palette.gold : palette.muted,
             ),
           ),
         ),
       ),
     );
   }
-
-  Widget _buildIconButton(IconData iconData, VoidCallback onTap) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      width: 70,
-      height: 70,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.02),
-      ),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Center(
-          child: Icon(
-            iconData,
-            size: 26,
-            color: iconData == Icons.fingerprint
-                ? const Color(0xFFE53935)
-                : (isDark ? Colors.white70 : Colors.black87),
-          ),
-        ),
-      ),
-    );
-  }
 }
-
-

@@ -5,6 +5,39 @@ import 'package:share_plus/share_plus.dart';
 import '../../models/transaction.dart';
 
 class ExcelExportHelper {
+  static const transactionHeaders = [
+    'Date', 'Title', 'Amount', 'Type', 'Category', 'Account', 'Note', 'Recurrence', 'Tags', 'Is Private',
+    'Counts As Income Or Spending',
+  ];
+
+  /// One row per entry. A split's parts only allocate categories and the parent already
+  /// carries the whole amount, so parts are left out (the CSV export does the same). The
+  /// last column says whether the row is income or spending; transfers and card payments
+  /// are not, so summing the Amount of the rows marked Yes gives the true totals (Audit v2 #60).
+  static List<List<CellValue>> transactionRows(
+    List<Transaction> transactions,
+    Map<int, String> categoryNames,
+    Map<int, String> accountNames,
+  ) {
+    return [
+      for (final tx in transactions)
+        if (tx.parentId == null)
+          [
+            TextCellValue(tx.date.toIso8601String().substring(0, 10)),
+            TextCellValue(tx.title),
+            DoubleCellValue(tx.amountMinorUnits / 100),
+            TextCellValue(tx.type),
+            TextCellValue(categoryNames[tx.categoryId] ?? 'Other'),
+            TextCellValue(accountNames[tx.accountId] ?? 'Account'),
+            TextCellValue(tx.note ?? ''),
+            TextCellValue(tx.recurrence),
+            TextCellValue(tx.tags),
+            TextCellValue(tx.isPrivate ? 'Yes' : 'No'),
+            TextCellValue(tx.isInternal ? 'No' : 'Yes'),
+          ],
+    ];
+  }
+
   static Future<void> exportTransactionsToExcel({
     required List<Transaction> transactions,
     required Map<int, String> categoryNames,
@@ -24,7 +57,7 @@ class ExcelExportHelper {
     );
 
     // Headers row
-    final headers = ['Date', 'Title', 'Amount', 'Type', 'Category', 'Account', 'Note', 'Recurrence', 'Tags', 'Is Private'];
+    const headers = transactionHeaders;
     for (int col = 0; col < headers.length; col++) {
       final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0));
       cell.value = TextCellValue(headers[col]);
@@ -32,25 +65,9 @@ class ExcelExportHelper {
     }
 
     // Data rows
-    for (int rowIdx = 0; rowIdx < transactions.length; rowIdx++) {
-      final tx = transactions[rowIdx];
-      final category = categoryNames[tx.categoryId] ?? 'Other';
-      final account = accountNames[tx.accountId] ?? 'Account';
-      final privateStr = tx.isPrivate ? 'Yes' : 'No';
-
-      final List<CellValue> values = [
-        TextCellValue(tx.date.toIso8601String().substring(0, 10)),
-        TextCellValue(tx.title),
-        DoubleCellValue(tx.amount),
-        TextCellValue(tx.type),
-        TextCellValue(category),
-        TextCellValue(account),
-        TextCellValue(tx.note ?? ''),
-        TextCellValue(tx.recurrence),
-        TextCellValue(tx.tags),
-        TextCellValue(privateStr),
-      ];
-
+    final dataRows = transactionRows(transactions, categoryNames, accountNames);
+    for (int rowIdx = 0; rowIdx < dataRows.length; rowIdx++) {
+      final values = dataRows[rowIdx];
       for (int col = 0; col < values.length; col++) {
         final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: rowIdx + 1));
         cell.value = values[col];
@@ -92,7 +109,7 @@ class ExcelExportHelper {
       cell.cellStyle = headerStyle;
     }
 
-    final List<dynamic> rows = budgetData['rows'] ?? [];
+    final List<dynamic> rows = budgetData['rows'] as List<dynamic>? ?? [];
     for (int rowIdx = 0; rowIdx < rows.length; rowIdx++) {
       final row = rows[rowIdx] as Map;
       final List<CellValue> values = [

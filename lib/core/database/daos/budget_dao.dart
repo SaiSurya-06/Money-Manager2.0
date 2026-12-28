@@ -1,8 +1,38 @@
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import '../database.dart';
 import '../../../models/budget.dart';
 
 class BudgetDao {
   final AppDatabase _dbProvider = AppDatabase.instance;
+
+  /// Creates or updates one month's limit. A null [recurrence] or [groupName]
+  /// keeps what is stored. Runs on [db], so callers can batch it in a transaction.
+  static Future<void> upsert(
+    DatabaseExecutor db, {
+    required int categoryId,
+    required String month,
+    required int limitMinor,
+    String? recurrence,
+    String? groupName,
+  }) async {
+    if (limitMinor < 0) throw ArgumentError.value(limitMinor, 'limitMinor');
+    final values = {
+      'limit_amount': limitMinor / 100,
+      'limit_amount_minor': limitMinor,
+      if (recurrence != null) 'recurrence': recurrence,
+      if (groupName != null) 'group_name': groupName,
+    };
+    final updated = await db.update('budget', values,
+        where: 'category_id = ? AND month = ?', whereArgs: [categoryId, month]);
+    if (updated == 0) {
+      await db.insert('budget', {
+        'category_id': categoryId,
+        'month': month,
+        'recurrence': 'monthly',
+        ...values,
+      });
+    }
+  }
 
   Future<int> insertBudget(Budget budget) async {
     try {

@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
+import '../../core/database/category_rules.dart';
+import '../../core/finance/input_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
@@ -15,13 +18,26 @@ import 'transaction_list_item.dart';
 import 'transaction_form.dart';
 import 'bulk_transaction_screen.dart';
 import '../../widgets/common/toast_notification.dart';
-import '../../core/database/database.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../core/utils/app_logger.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/pdf_report_helper.dart';
 import '../../core/utils/category_icon_helper.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
+import '../../widgets/common/empty_state.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/month_row.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/status_pill.dart';
+
+/// The button that confirms a delete.
+final _deleteStyle =
+    ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white);
 
 class TransactionsPage extends ConsumerStatefulWidget {
   const TransactionsPage({super.key});
@@ -31,21 +47,31 @@ class TransactionsPage extends ConsumerStatefulWidget {
 }
 
 class _TransactionsPageState extends ConsumerState<TransactionsPage> {
-  final TextEditingController _searchController = TextEditingController();
+  // The page is rebuilt on every tab visit, so the box starts from the stored search (#94).
+  late final TextEditingController _searchController =
+      TextEditingController(text: ref.read(transactionsProvider).searchQuery);
   final Set<Transaction> _selectedTxs = {};
   bool _isSelectionMode = false;
   Timer? _searchDebounce;
+  // Swiped-away rows leave the tree at once; the reload follows the delete.
+  final Set<int> _dismissedIds = {};
+  final _periodMenu = GlobalKey<PopupMenuButtonState<String>>();
 
 
   void _showBulkEditCategoryDialog(BuildContext context) {
-    final categories = ref.read(categoriesProvider).categories;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    showDialog(
+    // Only active categories that fit every selected entry (#49).
+    final selectedTypes = {
+      for (final tx in _selectedTxs) if (tx.type != 'transfer') tx.type
+    };
+    final categories = ref.read(categoriesProvider).categories.where((c) =>
+        !c.isArchived &&
+        c.type != 'transfer' &&
+        !CategoryRules.isCardPayment(c) &&
+        (c.type == 'both' || c.type == 'person' || selectedTypes.every((t) => t == c.type))).toList();
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        title: const Text('Bulk Change Category', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
+        title: const Text('Bulk Change Category'),
         content: SizedBox(
           width: double.maxFinite,
           height: 300,
@@ -56,20 +82,26 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               final hex = '0xFF${cat.color.replaceAll("#", "")}';
               final color = Color(int.tryParse(hex) ?? 0xFF757575);
               return ListTile(
-                leading: Icon(Icons.category, color: color),
+                contentPadding: EdgeInsets.zero,
+                leading: IconTile(CategoryIconHelper.getIcon(cat.icon), color: color),
                 title: Text(cat.name),
                 onTap: () async {
                   final success = await ref.read(transactionsProvider.notifier).bulkEditCategory(
                     _selectedTxs.toList(),
                     cat.id!,
                   );
-                  if (success && mounted) {
+                  if (success && mounted && context.mounted) {
                     ToastNotification.show(context, 'Updated category for ${_selectedTxs.length} transactions.');
                     setState(() {
                       _isSelectionMode = false;
                       _selectedTxs.clear();
                     });
+                  } else if (!success && mounted && context.mounted) {
+                    ToastNotification.show(context,
+                        ref.read(transactionsProvider).errorMessage ?? 'Category change failed.',
+                        isError: true);
                   }
+                  if (!context.mounted) return;
                   Navigator.pop(context);
                 },
               );
@@ -81,7 +113,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }
 
   void _showBulkDeleteConfirm(BuildContext context) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Selected Transactions'),
@@ -92,16 +124,20 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
+            style: _deleteStyle,
             onPressed: () async {
               final success = await ref.read(transactionsProvider.notifier).bulkDeleteTransactions(_selectedTxs.toList());
-              if (success && mounted) {
+              if (!success && mounted && context.mounted) {
+                ToastNotification.show(context, ref.read(transactionsProvider).errorMessage ?? 'The transactions could not be deleted.', isError: true);
+              }
+              if (success && mounted && context.mounted) {
                 ToastNotification.show(context, 'Deleted ${_selectedTxs.length} transactions.');
                 setState(() {
                   _isSelectionMode = false;
                   _selectedTxs.clear();
                 });
               }
+              if (!context.mounted) return;
               Navigator.pop(context);
             },
             child: const Text('Delete'),
@@ -111,29 +147,39 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
   }
 
-  Widget _buildTemplatesRow(BuildContext context, String currency, bool isDark) {
+  /// The height of a row of chips or text buttons: 48, or more when the user's text is larger.
+  double _rowHeight(BuildContext context) => math.max(48, MediaQuery.textScalerOf(context).scale(20) + 16);
+
+  Widget _buildTemplatesRow(BuildContext context, String currency) {
     final templatesState = ref.watch(transactionTemplatesProvider);
     if (templatesState.templates.isEmpty) return const SizedBox.shrink();
 
     final accounts = ref.watch(accountsProvider).accounts;
     final accountMap = {for (var a in accounts) a.id: a};
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Quick-Add Templates', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black87)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Quick-Add Templates', style: text.labelMedium),
+          ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 94,
+            height: 8 + MediaQuery.textScalerOf(context).scale(36) + _rowHeight(context),
             child: ListView.builder(
+              clipBehavior: Clip.none, // or the strip cuts the cards' shadow
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 16, right: 8),
               itemCount: templatesState.templates.length,
               itemBuilder: (context, idx) {
                 final tmpl = templatesState.templates[idx];
-                final cat = _categoryMap[tmpl.categoryId] ?? {
-                  'name': 'Uncategorized',
+                final cat = (tmpl.categoryId == null ? null : _categoryMap[tmpl.categoryId]) ?? {
+                  'name': tmpl.type == 'transfer' ? 'Transfer' : 'Uncategorized',
                   'color': '757575',
                   'icon': 'category'
                 };
@@ -145,182 +191,192 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 final isAccountArchived = acc?.isArchived ?? false;
                 final accountName = acc?.name ?? 'Missing Account';
 
+                // Gold warns that the template's account is gone.
+                final warning = isAccountMissing || isAccountArchived ? palette.gold : null;
+
                 final Color typeColor;
                 if (tmpl.type == 'income') {
-                  typeColor = const Color(0xFF43A047);
+                  typeColor = palette.income;
                 } else if (tmpl.type == 'transfer') {
-                  typeColor = Colors.blueAccent;
+                  typeColor = palette.gold;
                 } else {
-                  typeColor = const Color(0xFFE53935);
+                  typeColor = palette.expense;
                 }
 
-                return GestureDetector(
-                  onTap: () {
-                    if (isAccountMissing || isAccountArchived) {
-                      ToastNotification.show(
-                        context,
-                        'Account no longer available — please select an account',
-                        isWarning: true,
-                      );
-                    }
-                    _openTransactionFormWithTemplate(context, tmpl, isAccountMissing || isAccountArchived);
-                  },
-                  onLongPress: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Delete Template'),
-                        content: Text('Do you want to delete the template "${tmpl.title}"?'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935), foregroundColor: Colors.white),
-                            onPressed: () async {
-                              await ref.read(transactionTemplatesProvider.notifier).deleteTemplate(tmpl.id!);
-                              if (context.mounted) Navigator.pop(context);
-                            },
-                            child: const Text('Delete'),
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GlassmorphismCard(
+                    width: 240,
+                    padding: EdgeInsets.zero,
+                    borderColor: warning,
+                    child: InkWell(
+                      onTap: () {
+                        if (isAccountMissing || isAccountArchived) {
+                          ToastNotification.show(
+                            context,
+                            'Account no longer available — please select an account',
+                            isWarning: true,
+                          );
+                        }
+                        _openTransactionFormWithTemplate(context, tmpl, isAccountMissing || isAccountArchived);
+                      },
+                      onLongPress: () {
+                        showDialog<void>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: const Text('Delete Template'),
+                            content: Text('Do you want to delete the template "${tmpl.title}"?'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                              ElevatedButton(
+                                style: _deleteStyle,
+                                onPressed: () async {
+                                  await ref.read(transactionTemplatesProvider.notifier).deleteTemplate(tmpl.id!);
+                                  if (context.mounted) Navigator.pop(context);
+                                },
+                                child: const Text('Delete'),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    );
-                  },
-                  child: Container(
-                    width: 220,
-                    margin: const EdgeInsets.only(right: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isAccountMissing || isAccountArchived
-                            ? Colors.amber.withValues(alpha: 0.7)
-                            : color.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        // Row 1: Type badge & Quick Log button
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+                        child: Column(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: typeColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                tmpl.type.toUpperCase(),
-                                style: TextStyle(color: typeColor, fontSize: 8.5, fontWeight: FontWeight.bold),
+                            // Row 1: Title and Amount
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      tmpl.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleSmall,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 136),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        CurrencyFormatter.format(tmpl.amount, currency),
+                                        style: text.titleSmall,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            InkWell(
-                              onTap: () async {
-                                if (isAccountMissing || isAccountArchived) {
-                                  ToastNotification.show(
-                                    context,
-                                    'Account no longer available — please select an account',
-                                    isWarning: true,
-                                  );
-                                  _openTransactionFormWithTemplate(context, tmpl, true);
-                                  return;
-                                }
-                                final success = await ref.read(transactionsProvider.notifier).addTransaction(
-                                  accountId: tmpl.accountId,
-                                  categoryId: tmpl.categoryId,
-                                  title: tmpl.title,
-                                  amount: tmpl.amount,
-                                  type: tmpl.type,
-                                  date: DateTime.now(),
-                                  recurrence: 'none',
-                                  isPrivate: false,
-                                );
-                                if (success && mounted) {
-                                  ToastNotification.show(
-                                    context,
-                                    'Quick Logged: ${tmpl.title} (${CurrencyFormatter.format(tmpl.amount, currency)}) to $accountName',
-                                  );
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE53935).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.bolt, size: 10, color: Color(0xFFE53935)),
-                                    SizedBox(width: 2),
-                                    Text('Quick Log', style: TextStyle(color: Color(0xFFE53935), fontSize: 8.5, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
+                            // Row 2: Category and Account Name
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    CategoryIconHelper.getIcon(cat['icon'] as String),
+                                    size: 12,
+                                    color: palette.legible(color),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  // The rest of the line belongs to the account, whose name may carry the warning.
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 88),
+                                    child: Text(
+                                      cat['name'] as String,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text('•', style: text.bodySmall),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    size: 12,
+                                    color: warning ?? palette.muted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      isAccountMissing
+                                          ? 'Missing Account'
+                                          : (isAccountArchived ? '$accountName (Archived)' : accountName),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall?.copyWith(color: warning),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                        // Row 2: Title and Amount
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
+                            // Row 3: Type badge & Quick Log button
                             Expanded(
-                              child: Text(
-                                tmpl.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  // Flexible: with large text or a wide font the badge shrinks instead of overflowing the card.
+                                  Flexible(child: StatusPill(tmpl.type.toUpperCase(), color: typeColor)),
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      if (isAccountMissing || isAccountArchived) {
+                                        ToastNotification.show(
+                                          context,
+                                          'Account no longer available — please select an account',
+                                          isWarning: true,
+                                        );
+                                        _openTransactionFormWithTemplate(context, tmpl, true);
+                                        return;
+                                      }
+                                      // A transfer or card payment needs its destination, so
+                                      // Quick Log opens the pre-filled form instead (#2).
+                                      final isCardPayment = ref.read(categoriesProvider).categories.any((c) =>
+                                          c.id == tmpl.categoryId && CategoryRules.isCardPayment(c));
+                                      if (tmpl.type == 'transfer' || isCardPayment || tmpl.categoryId == null) {
+                                        ToastNotification.show(
+                                          context,
+                                          'Choose the destination account before saving.',
+                                          isWarning: true,
+                                        );
+                                        _openTransactionFormWithTemplate(context, tmpl, false);
+                                        return;
+                                      }
+                                      final success = await ref.read(transactionsProvider.notifier).addTransaction(
+                                        accountId: tmpl.accountId,
+                                        categoryId: tmpl.categoryId!,
+                                        title: tmpl.title,
+                                        amount: tmpl.amount,
+                                        type: tmpl.type,
+                                        date: DateTime.now(),
+                                        recurrence: 'none',
+                                        isPrivate: false,
+                                      );
+                                      if (success && mounted && context.mounted) {
+                                        ToastNotification.show(
+                                          context,
+                                          'Quick Logged: ${tmpl.title} (${CurrencyFormatter.format(tmpl.amount, currency)}) to $accountName',
+                                        );
+                                      } else if (!success && mounted && context.mounted) {
+                                        ToastNotification.show(
+                                          context,
+                                          ref.read(transactionsProvider).errorMessage ?? 'Quick Log could not save this entry.',
+                                          isError: true,
+                                        );
+                                      }
+                                    },
+                                    icon: Icon(Icons.bolt, size: 16, color: palette.gold),
+                                    label: const Text('Quick Log'),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              CurrencyFormatter.format(tmpl.amount, currency),
-                              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
                             ),
                           ],
                         ),
-                        // Row 3: Category and Account Name
-                        Row(
-                          children: [
-                            Icon(Icons.category_outlined, size: 10, color: color),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: Text(
-                                cat['name'] as String,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 9.5, color: isDark ? Colors.white60 : Colors.black54),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Text('•', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 10,
-                              color: isAccountMissing || isAccountArchived ? Colors.amber : Colors.grey,
-                            ),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: Text(
-                                isAccountMissing
-                                    ? 'Missing Account'
-                                    : (isAccountArchived ? '$accountName (Archived)' : accountName),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  color: isAccountMissing || isAccountArchived ? Colors.amber : (isDark ? Colors.white60 : Colors.black54),
-                                  fontWeight: isAccountMissing || isAccountArchived ? FontWeight.bold : FontWeight.normal,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 );
@@ -337,49 +393,32 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     return showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text(
-            'Select Export Date Range',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-          ),
+          title: const Text('Select Export Date Range'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _buildRangeOption(context, 'Last 1 Month', () {
+              _buildRangeOption('Last 1 Month', () {
                 final start = now.subtract(const Duration(days: 30));
                 final range = tp.DateTimeRange(start: start, end: now);
                 final str = 'Last 1 Month (${DateFormat('yyyy-MM-dd').format(start)} to ${DateFormat('yyyy-MM-dd').format(now)})';
                 Navigator.of(context).pop({'range': range, 'label': str, 'start': start, 'end': now});
               }),
-              const SizedBox(height: 10),
-              _buildRangeOption(context, 'Last 3 Months', () {
+              const SizedBox(height: 8),
+              _buildRangeOption('Last 3 Months', () {
                 final start = now.subtract(const Duration(days: 90));
                 final range = tp.DateTimeRange(start: start, end: now);
                 final str = 'Last 3 Months (${DateFormat('yyyy-MM-dd').format(start)} to ${DateFormat('yyyy-MM-dd').format(now)})';
                 Navigator.of(context).pop({'range': range, 'label': str, 'start': start, 'end': now});
               }),
-              const SizedBox(height: 10),
-              _buildRangeOption(context, 'Custom Date Range', () async {
+              const SizedBox(height: 8),
+              _buildRangeOption('Custom Date Range', () async {
                 final picked = await showDateRangePicker(
                   context: context,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2030),
+                  firstDate: InputRules.dateLimits(null).first,
+                  lastDate: InputRules.dateLimits(null).last,
                   initialDateRange: DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
-                  builder: (context, child) {
-                    return Theme(
-                      data: Theme.of(context).copyWith(
-                        colorScheme: ColorScheme.dark(
-                          primary: const Color(0xFFE53935),
-                          onPrimary: Colors.white,
-                          surface: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                        ),
-                      ),
-                      child: child!,
-                    );
-                  },
+                  builder: pickerTheme,
                 );
                 if (picked != null) {
                   final range = tp.DateTimeRange(start: picked.start, end: picked.end);
@@ -389,8 +428,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   }
                 }
               }),
-              const SizedBox(height: 10),
-              _buildRangeOption(context, 'All Transactions', () {
+              const SizedBox(height: 8),
+              _buildRangeOption('All Transactions', () {
                 Navigator.of(context).pop({'range': null, 'label': 'All Transactions', 'start': null, 'end': null});
               }),
             ],
@@ -400,57 +439,24 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
   }
 
-  Widget _buildRangeOption(BuildContext context, String label, VoidCallback onTap) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _buildRangeOption(String label, VoidCallback onTap) {
     return SizedBox(
       width: double.infinity,
-      height: 48,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.03),
-          foregroundColor: isDark ? Colors.white : Colors.black87,
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        onPressed: onTap,
-        child: Text(
-          label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter'),
-        ),
-      ),
+      child: OutlinedButton(onPressed: onTap, child: Text(label)),
     );
   }
-  Map<int, Map<String, dynamic>> _categoryMap = {};
-  bool _isLoadingCategories = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCategories();
-  }
+  // Built from categoriesProvider (which build() watches) so new and renamed
+  // categories show immediately (#101).
+  Map<int, Map<String, dynamic>> get _categoryMap => {
+        for (final c in ref.read(categoriesProvider).categories)
+          if (c.id != null) c.id!: {'name': c.name, 'color': c.color, 'icon': c.icon},
+      };
 
   @override
   void dispose() {
     _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
-  }
-
-  Future<void> _loadCategories() async {
-    try {
-      final db = await AppDatabase.instance.database;
-      final list = await db.query('category');
-      final Map<int, Map<String, dynamic>> map = {};
-      for (var cat in list) {
-        map[cat['id'] as int] = cat;
-      }
-      setState(() {
-        _categoryMap = map;
-        _isLoadingCategories = false;
-      });
-    } catch (e) {
-      setState(() => _isLoadingCategories = false);
-    }
   }
 
   Future<void> _exportPdfReport(
@@ -466,31 +472,33 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final themeName = await showDialog<String>(
       context: context,
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-          title: const Text('Choose PDF Report Style', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          title: const Text('Choose PDF Report Style'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
                 title: const Text('Classic Red'),
-                leading: const Icon(Icons.palette, color: Colors.red),
+                contentPadding: EdgeInsets.zero,
+                leading: const IconTile(Icons.palette, color: Colors.red),
                 onTap: () => Navigator.pop(context, 'classic'),
               ),
               ListTile(
                 title: const Text('Modern Blue'),
-                leading: const Icon(Icons.palette, color: Colors.indigo),
+                contentPadding: EdgeInsets.zero,
+                leading: const IconTile(Icons.palette, color: Colors.indigo),
                 onTap: () => Navigator.pop(context, 'modern_blue'),
               ),
               ListTile(
                 title: const Text('Minimalist Gray'),
-                leading: const Icon(Icons.palette, color: Colors.grey),
+                contentPadding: EdgeInsets.zero,
+                leading: const IconTile(Icons.palette, color: Colors.grey),
                 onTap: () => Navigator.pop(context, 'minimalist'),
               ),
               ListTile(
                 title: const Text('Premium Gold'),
-                leading: const Icon(Icons.palette, color: Colors.orange),
+                contentPadding: EdgeInsets.zero,
+                leading: const IconTile(Icons.palette, color: Colors.orange),
                 onTap: () => Navigator.pop(context, 'premium_gold'),
               ),
             ],
@@ -516,37 +524,45 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                (tx.date.isBefore(endOfDay) || tx.date.isAtSameMomentAs(endOfDay));
       }).toList();
     }
+    // The list holds split parents only; their parts give the category table its split categories.
+    exportTxs = PdfReportHelper.withParts(exportTxs, ref.read(transactionsProvider).transactions);
 
-    await PdfReportHelper.generateAndShareReport(
-      transactions: exportTxs,
-      categoryNames: categoryNames,
-      accountNames: accountMap,
-      currency: currency,
-      dateRangeStr: selection['label'] as String,
-      themeName: themeName,
-    );
+    try {
+      await PdfReportHelper.generateAndShareReport(
+        transactions: exportTxs,
+        categoryNames: categoryNames,
+        accountNames: accountMap,
+        currency: currency,
+        dateRangeStr: selection['label'] as String,
+        themeName: themeName,
+      );
+    } catch (e, st) {
+      AppLogger.log('Exporting the Financial Summary PDF failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Transactions');
+      if (context.mounted) {
+        ToastNotification.show(context, 'Could not export the PDF. Please try again.', isError: true);
+      }
+    }
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => TransactionForm(transaction: tx),
     );
   }
 
   void _openTransactionFormWithTemplate(BuildContext context, TransactionTemplate tmpl, bool isAccountUnavailable) {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => TransactionForm(
         initialTitle: tmpl.title,
         initialAmount: tmpl.amount,
         initialType: tmpl.type,
         initialAccountId: isAccountUnavailable ? null : tmpl.accountId,
         initialCategoryId: tmpl.categoryId,
+        initialTargetAccountId: tmpl.destinationAccountId,
         initialDate: DateTime.now(),
       ),
     );
@@ -554,34 +570,82 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
 
 
+  /// A filter on a category that was deleted or merged (or came from an old
+  /// preset) matches nothing; it is cleared once the categories have loaded.
+  void _clearStaleCategoryFilter(TransactionsState txState, CategoriesState categoriesState) {
+    if (categoriesState.isLoading || categoriesState.errorMessage != null ||
+        categoriesState.categories.isEmpty) {
+      return;
+    }
+    bool known(int? id) => categoriesState.categories.any((c) => c.id == id);
+    final categoryGone = txState.filterCategoryId != null && !known(txState.filterCategoryId);
+    final subcategoryGone = txState.filterSubcategoryId != null && !known(txState.filterSubcategoryId);
+    if (!categoryGone && !subcategoryGone) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(transactionsProvider.notifier);
+      if (categoryGone) {
+        notifier.setFilterCategory(null);
+      } else {
+        notifier.setFilterSubcategory(null);
+      }
+    });
+  }
+
+  static Color _categoryColor(String? hex, Color fallback) {
+    final value = int.tryParse('0xFF${(hex ?? '').replaceAll('#', '')}');
+    return value == null ? fallback : Color(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final txState = ref.watch(transactionsProvider);
     final authState = ref.watch(authProvider);
     final accounts = ref.watch(accountsProvider).accounts;
-    final categories = ref.watch(categoriesProvider).categories;
+    final categoriesState = ref.watch(categoriesProvider);
+    final categories = categoriesState.categories;
+    _clearStaleCategoryFilter(txState, categoriesState);
 
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
-    final filteredTxs = ref.watch(transactionsProvider.notifier).getFilteredTransactions(includeProjected: true);
+    // Totals, count, selection and export use recorded entries only; projected
+    // recurring entries (negative ids) are listed separately as upcoming (#5).
+    final allRows = ref.watch(transactionsProvider.notifier).getFilteredTransactions(includeProjected: true)
+        .where((tx) => !_dismissedIds.contains(tx.id)).toList();
+    final filteredTxs = allRows.where((tx) => tx.id == null || tx.id! >= 0).toList();
+    final upcomingTxs = allRows.where((tx) => tx.id != null && tx.id! < 0).toList();
 
     double totalIncome = 0.0;
     double totalExpense = 0.0;
     final filterAccId = txState.filterAccountId;
 
     for (var tx in filteredTxs) {
-      if (tx.type == 'income') {
+      if (tx.parentId != null) continue;
+      final destId = tx.effectiveDestinationAccountId;
+      if (tx.type == 'income' && !tx.isGoalMove) {
         totalIncome += tx.amount;
+      } else if (tx.isGoalMove) {
+        // A goal move only counts from an account's point of view, like a transfer.
+        if (filterAccId != null && tx.accountId == filterAccId) {
+          if (tx.type == 'income') {
+            totalIncome += tx.amount;
+          } else {
+            totalExpense += tx.amount;
+          }
+        }
+      } else if (tx.isInternal) {
+        // Transfers and card payments only count from an account's point of view.
+        if (filterAccId != null) {
+          if (destId == filterAccId) {
+            totalIncome += tx.amount;
+          } else if (tx.accountId == filterAccId) {
+            totalExpense += tx.amount;
+          }
+        }
       } else if (tx.type == 'expense') {
         totalExpense += tx.amount;
-      } else if (tx.type == 'transfer' && filterAccId != null) {
-        final destId = tx.effectiveDestinationAccountId;
-        if (destId == filterAccId) {
-          totalIncome += tx.amount;
-        } else if (tx.accountId == filterAccId) {
-          totalExpense += tx.amount;
-        }
       }
     }
 
@@ -591,10 +655,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       accountMap[acc.id!] = acc.name;
     }
 
+    // Both app bars are clear, as nothing passes under them; where the hero does scroll, it brings the glass.
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: _isSelectionMode
           ? AppBar(
-              leading: IconButton(
+              titleSpacing: 0,
+              leading: IconButton(tooltip: 'Close', 
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   setState(() {
@@ -603,7 +670,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   });
                 },
               ),
-              title: Text('${_selectedTxs.length} Selected'),
+              title: FittedBox(fit: BoxFit.scaleDown, child: Text('${_selectedTxs.length} Selected')),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.select_all),
@@ -649,12 +716,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               ],
             )
           : AppBar(
-              title: Row(
-                children: [
-                  Image.asset('assets/logo.png', height: 26, width: 26),
-                  const SizedBox(width: 8),
-                  const Text('Ledger'),
-                ],
+              titleSpacing: 0,
+              title: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: LayoutBuilder(
+                  builder: (context, room) => Row(
+                    children: [
+                      // Beside the five actions the narrowest phones have room for the name only.
+                      if (room.maxWidth >= 96) ...const [LogoTile(), SizedBox(width: 8)],
+                      const Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Ledger'))),
+                    ],
+                  ),
+                ),
               ),
               actions: [
                 IconButton(
@@ -767,432 +840,387 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               ],
             ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add transaction',
         onPressed: () => _openTransactionForm(context),
-        backgroundColor: const Color(0xFFE53935),
-        foregroundColor: Colors.white,
         child: const Icon(Icons.add),
       ),
       body: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 750),
+        duration: entranceDuration(context),
         curve: Curves.easeOutQuart,
-        builder: (context, value, child) {
-          return Transform.translate(
-            offset: Offset(0, 30 * (1 - value)),
-            child: Opacity(
-              opacity: value,
-              child: child,
-            ),
-          );
-        },
-        child: Column(
-          children: [
-            // Filtered Stats Header (Bento Grid)
-            if (filteredTxs.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 12.0),
-                child: Row(
-                  children: [
-                    // Total Count Card
-                    Expanded(
-                      child: GlassmorphismCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 12.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'LOGGED',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: isDark ? Colors.white38 : Colors.black38,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${filteredTxs.length}',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                fontFamily: 'Inter',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
-                    // Income Card
-                    Expanded(
-                      flex: 2,
-                      child: GlassmorphismCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12.0),
-                        color: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.08),
-                        borderColor: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.2),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'FILTERED INFLOW',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: isDark ? Colors.white38 : Colors.black38,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '+${CurrencyFormatter.format(totalIncome, currency)}',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71),
-                                  fontFamily: 'Inter',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
-                    // Expense Card
-                    Expanded(
-                      flex: 2,
-                      child: GlassmorphismCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12.0),
-                        color: isDark 
-                            ? const Color(0xFFE53935).withValues(alpha: 0.06) 
-                            : const Color(0xFFE53935).withValues(alpha: 0.04),
-                        borderColor: const Color(0xFFE53935).withValues(alpha: 0.15),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'FILTERED OUTFLOW',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: isDark ? Colors.white38 : Colors.black38,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '-${CurrencyFormatter.format(totalExpense, currency)}',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFE53935),
-                                  fontFamily: 'Inter',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            // Quick-Add Templates Row
-            _buildTemplatesRow(context, currency, isDark),
-
-            // Search & Filter Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: Column(
-                children: [
-                  // Search Bar
-                  TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Search title or note...',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              onPressed: () {
-                                _searchController.clear();
-                                _searchDebounce?.cancel();
-                                ref.read(transactionsProvider.notifier).setSearchQuery('');
-                              },
-                              icon: const Icon(Icons.clear),
-                            )
-                          : null,
-                    ),
-                    onChanged: (val) {
-                      _searchDebounce?.cancel();
-                      _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-                        ref.read(transactionsProvider.notifier).setSearchQuery(val);
-                      });
-                    },
-                  ),
-                  
-                  const SizedBox(height: 12),
-                  
-                  // Horizontal Filter Chips Row
-                  SizedBox(
-                    height: 38,
+        builder: (context, value, child) => Opacity(opacity: value, child: child),
+        child: StandingHero(
+          // Totals, templates, search and filters stay in place while the list scrolls: together they are the hero.
+          hero: PageHero(
+            padding: const EdgeInsets.only(top: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (filteredTxs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            children: [
-                              // Type filter: Expense
-                              _buildFilterChip(
-                                label: 'Expenses',
-                                isSelected: txState.filterType == 'expense',
-                                onSelected: (selected) {
-                                  ref.read(transactionsProvider.notifier).setFilterType(selected ? 'expense' : null);
-                                },
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Type filter: Income
-                              _buildFilterChip(
-                                label: 'Incomes',
-                                isSelected: txState.filterType == 'income',
-                                onSelected: (selected) {
-                                  ref.read(transactionsProvider.notifier).setFilterType(selected ? 'income' : null);
-                                },
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Type filter: Transfer
-                              _buildFilterChip(
-                                label: 'Transfers',
-                                isSelected: txState.filterType == 'transfer',
-                                onSelected: (selected) {
-                                  ref.read(transactionsProvider.notifier).setFilterType(selected ? 'transfer' : null);
-                                },
-                              ),
-                              
-                              if (accounts.isNotEmpty) ...[
-                                const SizedBox(width: 12),
-                                // Account selector chip
-                                _buildAccountSelectorChip(accounts),
-                              ],
-                              if (categories.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                _buildCategorySelectorChip(categories),
-                              ],
-                              const SizedBox(width: 8),
-                              _buildDateRangeSelectorChip(context),
-                            ],
+                          child: _buildTotal(
+                            'FILTERED OUTFLOW',
+                            '-${CurrencyFormatter.format(totalExpense, currency)}',
+                            text.displayMedium,
+                            gap: 4,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        // Advanced filters trigger button
-                        IconButton(
-                          style: IconButton.styleFrom(
-                            backgroundColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+                        const SizedBox(width: 16),
+                        ConstrainedBox(
+                          // Large text may not take the lead figure's room.
+                          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildTotal(
+                                'FILTERED INFLOW',
+                                '+${CurrencyFormatter.format(totalIncome, currency)}',
+                                text.titleSmall?.copyWith(color: palette.income),
+                              ),
+                              const SizedBox(height: 4),
+                              _buildTotal('LOGGED', '${filteredTxs.length}', text.titleSmall),
+                            ],
                           ),
-                          onPressed: () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
-                              builder: (context) => const AdvancedFiltersSheet(),
-                            );
-                          },
-                          icon: const Icon(Icons.tune, size: 18),
-                          tooltip: 'Advanced Filters',
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            
-            const Divider(height: 1, thickness: 0.5),
+                _buildTemplatesRow(context, currency),
 
-            // Ledger List
-            Expanded(
-              child: txState.isLoading || _isLoadingCategories
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFFE53935)))
-                  : filteredTxs.isEmpty
-                      ? Center(
+                // Search Bar and the advanced filters
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          decoration: InputDecoration(
+                            hintText: 'Search title or note...',
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            prefixIcon: const Icon(Icons.search),
+                            suffixIcon: _searchController.text.isNotEmpty
+                                ? IconButton(tooltip: 'Clear',
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      _searchDebounce?.cancel();
+                                      ref.read(transactionsProvider.notifier).setSearchQuery('');
+                                    },
+                                    icon: const Icon(Icons.clear),
+                                  )
+                                : null,
+                          ),
+                          onChanged: (val) {
+                            _searchDebounce?.cancel();
+                            _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+                              ref.read(transactionsProvider.notifier).setSearchQuery(val);
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // Advanced filters trigger button
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size.square(48),
+                          backgroundColor: palette.field,
+                          side: BorderSide(color: palette.line),
+                        ),
+                        onPressed: () {
+                          showGlassSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (context) => const AdvancedFiltersSheet(),
+                          );
+                        },
+                        icon: const Icon(Icons.tune, size: 20),
+                        tooltip: 'Advanced Filters',
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Horizontal Filter Chips Row
+                SizedBox(
+                  height: math.max(48.0, MediaQuery.textScalerOf(context).scale(20) + 28),
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      // Type filter: Expense
+                      _buildFilterChip(
+                        label: 'Expenses',
+                        isSelected: txState.filterType == 'expense',
+                        onSelected: (selected) {
+                          ref.read(transactionsProvider.notifier).setFilterType(selected ? 'expense' : null);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+
+                      // Type filter: Income
+                      _buildFilterChip(
+                        label: 'Incomes',
+                        isSelected: txState.filterType == 'income',
+                        onSelected: (selected) {
+                          ref.read(transactionsProvider.notifier).setFilterType(selected ? 'income' : null);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+
+                      // Type filter: Transfer
+                      _buildFilterChip(
+                        label: 'Transfers',
+                        isSelected: txState.filterType == 'transfer',
+                        onSelected: (selected) {
+                          ref.read(transactionsProvider.notifier).setFilterType(selected ? 'transfer' : null);
+                        },
+                      ),
+
+                      if (accounts.isNotEmpty) ...[
+                        const SizedBox(width: 16),
+                        // Account selector chip
+                        _buildAccountSelectorChip(accounts),
+                      ],
+                      if (categories.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        _buildCategorySelectorChip(categories),
+                      ],
+                      const SizedBox(width: 8),
+                      _buildDateRangeSelectorChip(context),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          child: Column(
+            children: [
+              const ScrollHairline(),
+
+              // Ledger List
+              Expanded(
+                child: txState.isLoading && txState.transactions.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : txState.loadFailed && txState.transactions.isEmpty
+                    ? Center(
+                        child: SingleChildScrollView(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                Icons.receipt_long_outlined,
-                                size: 64,
-                                color: isDark ? Colors.white30 : Colors.black26,
+                              IconTile(Icons.error_outline, color: palette.expense, size: 56),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Could not load your transactions.',
+                                textAlign: TextAlign.center,
+                                style: text.bodyMedium?.copyWith(color: palette.muted),
                               ),
                               const SizedBox(height: 16),
-                              const Text(
-                                'No transactions found.',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              OutlinedButton.icon(
+                                onPressed: () => ref.read(transactionsProvider.notifier).loadTransactions(postDue: true),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
                               ),
                             ],
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          itemCount: filteredTxs.length,
-                          itemBuilder: (context, index) {
-                            final tx = filteredTxs[index];
-                            
-                            // Look up category metadata
-                            final cat = _categoryMap[tx.categoryId] ?? {
-                              'name': 'Other',
-                              'color': '757575',
-                              'icon': 'category'
-                            };
-
-                            final sourceAccName = accountMap[tx.accountId] ?? 'Account';
-                            final destId = tx.effectiveDestinationAccountId;
-                            final destAccName = destId != null ? accountMap[destId] : null;
-                            final accName = (tx.type == 'transfer' && destAccName != null)
-                                ? '$sourceAccName ➔ $destAccName'
-                                : sourceAccName;
-                            final isSelected = _selectedTxs.contains(tx);
-
-                            final listItem = TransactionListItem(
-                              transaction: tx,
-                              categoryName: cat['name'] as String,
-                              categoryColorHex: cat['color'] as String,
-                              categoryIconKey: cat['icon'] as String,
-                              accountName: accName,
-                              currency: currency,
-                              filterAccountId: txState.filterAccountId,
-                              onTap: () {
-                                if (_isSelectionMode) {
-                                  setState(() {
-                                    if (isSelected) {
-                                      _selectedTxs.remove(tx);
-                                      if (_selectedTxs.isEmpty) {
-                                        _isSelectionMode = false;
-                                      }
-                                    } else {
-                                      _selectedTxs.add(tx);
-                                    }
-                                  });
-                                } else {
-                                  // Prevent editing virtual projections directly
-                                  if (tx.id != null && tx.id! < 0) {
-                                    ToastNotification.show(
-                                      context, 
-                                      'This is a projected future transaction. Edit the original transaction to modify it.',
-                                      isWarning: true
-                                    );
-                                    return;
-                                  }
-                                  _openTransactionForm(context, tx);
-                                }
-                              },
-                              onLongPress: () {
-                                if (!_isSelectionMode) {
-                                  setState(() {
-                                    _isSelectionMode = true;
-                                    _selectedTxs.add(tx);
-                                  });
-                                }
-                              },
-                              confirmDismiss: (direction) async {
-                                final confirmed = await showDialog<bool>(
-                                  context: context,
-                                  builder: (context) {
-                                    final isDark = Theme.of(context).brightness == Brightness.dark;
-                                    return AlertDialog(
-                                      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                                      title: const Text('Delete Transaction', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                                      content: Text('Are you sure you want to delete "${tx.title}"? This will modify your account balance.'),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(context, false),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFFE53935),
-                                            foregroundColor: Colors.white,
-                                          ),
-                                          onPressed: () => Navigator.pop(context, true),
-                                          child: const Text('Delete'),
-                                        ),
-                                      ],
-                                    );
-                                  },
+                        ),
+                      )
+                    : filteredTxs.isEmpty
+                        ? const EmptyState('No transactions found.', icon: Icons.receipt_long_outlined)
+                        : ListView.builder(
+                            key: const PageStorageKey('ledger-list'),
+                            padding: const EdgeInsets.only(top: 8, bottom: 88), // the add button floats over the last 88
+                            itemCount: filteredTxs.length + (upcomingTxs.isEmpty ? 0 : upcomingTxs.length + 1),
+                            itemBuilder: (context, index) {
+                              if (index == filteredTxs.length) {
+                                return Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                                  child: Text('UPCOMING (not counted in totals)', style: text.labelMedium),
                                 );
-                                return confirmed == true;
-                              },
-                              onDismissed: (direction) async {
-                                final success = await ref.read(transactionsProvider.notifier).deleteTransaction(tx);
-                                if (success && context.mounted) {
-                                  ScaffoldMessenger.of(context).clearSnackBars();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Deleted "${tx.title}"'),
-                                      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        side: BorderSide(
-                                          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.05),
-                                        ),
-                                      ),
-                                      action: SnackBarAction(
-                                        label: 'Undo',
-                                        textColor: const Color(0xFFE53935),
-                                        onPressed: () async {
-                                          await ref.read(transactionsProvider.notifier).restoreTransaction(tx);
-                                        },
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                            );
+                              }
+                              final tx = index < filteredTxs.length
+                                  ? filteredTxs[index]
+                                  : upcomingTxs[index - filteredTxs.length - 1];
                             
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10.0),
-                              child: _isSelectionMode
-                                  ? Row(
-                                      children: [
-                                        Checkbox(
-                                          value: isSelected,
-                                          activeColor: const Color(0xFFE53935),
-                                          onChanged: (val) {
-                                            setState(() {
-                                              if (val == true) {
-                                                _selectedTxs.add(tx);
-                                              } else {
-                                                _selectedTxs.remove(tx);
-                                                if (_selectedTxs.isEmpty) {
-                                                  _isSelectionMode = false;
-                                                }
-                                              }
-                                            });
+                              // Look up category metadata
+                              final cat = _categoryMap[tx.categoryId] ?? {
+                                'name': 'Other',
+                                'color': '757575',
+                                'icon': 'category'
+                              };
+
+                              final sourceAccName = accountMap[tx.accountId] ?? 'Account';
+                              final destId = tx.effectiveDestinationAccountId;
+                              final destAccName = destId != null ? accountMap[destId] : null;
+                              final accName = (tx.type == 'transfer' && destAccName != null)
+                                  ? '$sourceAccName ➔ $destAccName'
+                                  : sourceAccName;
+                              final isSelected = _selectedTxs.contains(tx);
+
+                              final listItem = TransactionListItem(
+                                transaction: tx,
+                                categoryName: cat['name'] as String,
+                                categoryColorHex: cat['color'] as String,
+                                categoryIconKey: cat['icon'] as String,
+                                accountName: accName,
+                                currency: currency,
+                                filterAccountId: txState.filterAccountId,
+                                onTap: () {
+                                  if (_isSelectionMode) {
+                                    if (tx.id != null && tx.id! < 0) return; // upcoming rows cannot be selected
+                                    setState(() {
+                                      if (isSelected) {
+                                        _selectedTxs.remove(tx);
+                                        if (_selectedTxs.isEmpty) {
+                                          _isSelectionMode = false;
+                                        }
+                                      } else {
+                                        _selectedTxs.add(tx);
+                                      }
+                                    });
+                                  } else {
+                                    // Prevent editing virtual projections directly
+                                    if (tx.id != null && tx.id! < 0) {
+                                      ToastNotification.show(
+                                        context,
+                                        'This is a projected future transaction. Edit the original transaction to modify it.',
+                                        isWarning: true
+                                      );
+                                      return;
+                                    }
+                                    _openTransactionForm(context, tx);
+                                  }
+                                },
+                                onLongPress: () {
+                                  if (tx.id != null && tx.id! < 0) return;
+                                  if (!_isSelectionMode) {
+                                    setState(() {
+                                      _isSelectionMode = true;
+                                      _selectedTxs.add(tx);
+                                    });
+                                  }
+                                },
+                                confirmDismiss: (direction) async {
+                                  if (tx.id != null && tx.id! < 0) return false;
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) {
+                                      return AlertDialog(
+                                        title: const Text('Delete Transaction'),
+                                        content: Text('Are you sure you want to delete "${tx.title}"? This will modify your account balance.'),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(context, false),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          ElevatedButton(
+                                            style: _deleteStyle,
+                                            onPressed: () => Navigator.pop(context, true),
+                                            child: const Text('Delete'),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  );
+                                  return confirmed == true;
+                                },
+                                onDismissed: (direction) async {
+                                  // Capture before awaiting: the list is rebuilt while the delete reloads (#18).
+                                  final messenger = ScaffoldMessenger.of(context);
+                                  final notifier = ref.read(transactionsProvider.notifier);
+                                  if (tx.id != null) setState(() => _dismissedIds.add(tx.id!));
+                                  final success = await notifier.deleteTransaction(tx);
+                                  if (tx.id != null && mounted) setState(() => _dismissedIds.remove(tx.id!));
+                                  if (!success && mounted) {
+                                    messenger.showSnackBar(SnackBar(
+                                      content: Text(ref.read(transactionsProvider).errorMessage ?? 'The transaction could not be deleted.'),
+                                      backgroundColor: AppColors.expenseDark,
+                                    ));
+                                  }
+                                  if (success) {
+                                    messenger.clearSnackBars();
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        padding: const EdgeInsets.fromLTRB(16, 4, 0, 4), // as high as a toast
+                                        content: Text('Deleted "${tx.title}"'),
+                                        action: SnackBarAction(
+                                          label: 'Undo',
+                                          onPressed: () async {
+                                            final restored = await notifier.restoreTransaction(tx);
+                                            if (!restored) {
+                                              messenger.showSnackBar(SnackBar(
+                                                content: Text((mounted ? ref.read(transactionsProvider).errorMessage : null) ??
+                                                    'Undo failed. "${tx.title}" was not restored.'),
+                                                backgroundColor: AppColors.expenseDark,
+                                              ));
+                                            }
                                           },
                                         ),
-                                        Expanded(child: listItem),
-                                      ],
-                                    )
-                                  : listItem,
-                            );
-                          },
-                        ),
-            ),
-          ],
+                                      ),
+                                    );
+                                  }
+                                },
+                              );
+                            
+                              final selecting = _isSelectionMode && !(tx.id != null && tx.id! < 0);
+                              return Padding(
+                                // A tick has its own margin inside its 48 px, so it still stands on the page margin.
+                                padding: EdgeInsets.fromLTRB(selecting ? 0 : 16, 0, 16, 8),
+                                child: selecting
+                                    ? Row(
+                                        children: [
+                                          Checkbox(
+                                            value: isSelected,
+                                            onChanged: (val) {
+                                              setState(() {
+                                                if (val == true) {
+                                                  _selectedTxs.add(tx);
+                                                } else {
+                                                  _selectedTxs.remove(tx);
+                                                  if (_selectedTxs.isEmpty) {
+                                                    _isSelectionMode = false;
+                                                  }
+                                                }
+                                              });
+                                            },
+                                          ),
+                                          Expanded(
+                                            child: DecoratedBox(
+                                              position: DecorationPosition.foreground,
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(16),
+                                                border: isSelected ? Border.all(color: AppColors.gold) : null,
+                                              ),
+                                              child: listItem,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : listItem,
+                              );
+                            },
+                          ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// A total with its label above. A long amount shrinks to fit.
+  Widget _buildTotal(String label, String value, TextStyle? style, {double gap = 0}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
+        SizedBox(height: gap),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: style)),
+      ],
     );
   }
 
@@ -1201,42 +1229,38 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     required bool isSelected,
     required ValueChanged<bool> onSelected,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return FilterChip(
-      label: Text(label),
+    return ChoiceChip(label: Text(label), selected: isSelected, showCheckmark: false, onSelected: onSelected);
+  }
+
+  /// A filter that opens a picker: its current choice and a drop-down arrow.
+  Widget _buildPickerChip({
+    IconData? icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final palette = AppPalette.of(context);
+    final color = isSelected ? palette.gold : palette.muted;
+    return RawChip(
+      avatar: icon == null ? null : Icon(icon, color: color),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          const SizedBox(width: 4),
+          Icon(Icons.arrow_drop_down, size: 16, color: color),
+        ],
+      ),
+      labelStyle: isSelected ? ChipTheme.of(context).secondaryLabelStyle : null,
       selected: isSelected,
-      onSelected: onSelected,
-      checkmarkColor: Colors.white,
-      selectedColor: const Color(0xFFE53935),
-      labelStyle: TextStyle(
-        color: isSelected 
-            ? Colors.white 
-            : (isDark ? Colors.white70 : Colors.black87),
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        fontFamily: 'Inter',
-      ),
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(
-          color: isSelected 
-              ? const Color(0xFFE53935) 
-              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-        ),
-      ),
+      showCheckmark: false,
+      onPressed: onTap,
     );
   }
 
   void _showMultiAccountFilterModal(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (context) {
         return Consumer(
           builder: (context, ref, child) {
@@ -1245,34 +1269,36 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             final selectedIds = txState.filterAccountIds;
             final isAllSelected = selectedIds.isEmpty;
 
-            return Container(
-              padding: const EdgeInsets.all(20),
+            final text = Theme.of(context).textTheme;
+            final palette = AppPalette.of(context);
+            return Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Filter by Accounts',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          ref.read(transactionsProvider.notifier).setFilterAccounts([]);
-                        },
-                        child: const Text('Reset All', style: TextStyle(color: Color(0xFFE53935))),
-                      ),
-                    ],
-                  ),
-                  const Divider(),
-                  ListTile(
-                    leading: Icon(
-                      isAllSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                      color: isAllSelected ? const Color(0xFFE53935) : Colors.grey,
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, right: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('Filter by Accounts', style: text.titleLarge)),
+                        TextButton(
+                          onPressed: () {
+                            ref.read(transactionsProvider.notifier).setFilterAccounts([]);
+                          },
+                          child: const Text('Reset All'),
+                        ),
+                      ],
                     ),
-                    title: const Text('All Accounts', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    leading: IconTile(
+                      isAllSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                      color: isAllSelected ? palette.gold : palette.muted,
+                    ),
+                    title: const Text('All Accounts'),
                     onTap: () {
                       ref.read(transactionsProvider.notifier).setFilterAccounts([]);
                     },
@@ -1288,14 +1314,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                         final color = Color(int.tryParse(hex) ?? 0xFFE53935);
 
                         return CheckboxListTile(
-                          activeColor: const Color(0xFFE53935),
-                          secondary: CircleAvatar(
-                            radius: 14,
-                            backgroundColor: color.withValues(alpha: 0.2),
-                            child: Icon(Icons.account_balance_wallet, size: 14, color: color),
-                          ),
-                          title: Text(acc.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                          subtitle: Text(acc.type, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          // The tick has a margin of its own, so it still stands on the page margin.
+                          contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                          secondary: IconTile(Icons.account_balance_wallet, color: color),
+                          title: Text(acc.name),
+                          subtitle: Text(acc.type),
                           value: isSelected,
                           onChanged: (val) {
                             if (acc.id != null) {
@@ -1306,18 +1329,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFE53935),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Apply Filter'),
                       ),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Apply Filter', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],
@@ -1331,8 +1351,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
   Widget _buildAccountSelectorChip(List<Account> accounts) {
     final txState = ref.watch(transactionsProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
     final selectedIds = txState.filterAccountIds;
     final isSelected = selectedIds.isNotEmpty;
 
@@ -1347,150 +1365,58 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       labelText = '${selectedIds.length} Accounts';
     }
 
-    return InkWell(
+    return _buildPickerChip(
+      icon: Icons.account_balance_wallet_outlined,
+      label: labelText,
+      isSelected: isSelected,
       onTap: () => _showMultiAccountFilterModal(context),
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected 
-              ? const Color(0xFFE53935) 
-              : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected 
-                ? const Color(0xFFE53935) 
-                : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.account_balance_wallet_outlined,
-              size: 14,
-              color: isSelected ? Colors.white : Colors.grey,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              labelText,
-              style: TextStyle(
-                color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontFamily: 'Inter',
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 14,
-              color: isSelected ? Colors.white : Colors.grey,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
   Widget _buildCategorySelectorChip(List<Category> categories) {
     final txState = ref.watch(transactionsProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final hasParent = txState.filterCategoryId != null;
-    final hasSub = txState.filterSubcategoryId != null;
+    // A filter on a category that no longer exists is shown as no filter while it is cleared.
+    final selectedParent = categories.where((c) => c.id == txState.filterCategoryId).firstOrNull;
+    final hasParent = selectedParent != null;
+    final hasSub = hasParent && categories.any((c) => c.id == txState.filterSubcategoryId);
 
     String label = 'All Categories';
-    Color chipColor = isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02);
     bool isSelected = false;
 
     if (hasParent) {
       isSelected = true;
-      final parent = categories.firstWhere(
-        (c) => c.id == txState.filterCategoryId,
-        orElse: () => const Category(name: '', icon: '', color: '', isDefault: false, type: 'both'),
-      );
+      final parent = selectedParent;
       if (hasSub) {
-        final sub = categories.firstWhere(
-          (c) => c.id == txState.filterSubcategoryId,
-          orElse: () => const Category(name: '', icon: '', color: '', isDefault: false, type: 'both'),
-        );
+        final sub = categories.firstWhere((c) => c.id == txState.filterSubcategoryId);
         label = '${parent.name} > ${sub.name}';
       } else {
         label = parent.name;
       }
-      if (parent.color.isNotEmpty) {
-        chipColor = Color(int.parse('0xFF${parent.color}')).withValues(alpha: 0.15);
-      } else {
-        chipColor = const Color(0xFFE53935);
-      }
     }
 
-    return GestureDetector(
+    return _buildPickerChip(
+      icon: selectedParent == null ? null : CategoryIconHelper.getIcon(selectedParent.icon),
+      label: label,
+      isSelected: isSelected,
       onTap: () => _showCategoryFilterSheet(context, categories),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? chipColor : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected
-                ? (hasParent && categories.any((c) => c.id == txState.filterCategoryId && c.color.isNotEmpty)
-                    ? Color(int.parse('0xFF${categories.firstWhere((c) => c.id == txState.filterCategoryId).color}')).withValues(alpha: 0.5)
-                    : const Color(0xFFE53935))
-                : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (hasParent) ...[
-              Icon(
-                CategoryIconHelper.getIcon(categories.firstWhere((c) => c.id == txState.filterCategoryId).icon),
-                size: 13,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? (isDark ? Colors.white : Colors.black87) : (isDark ? Colors.white70 : Colors.black87),
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontFamily: 'Inter',
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 14,
-              color: isSelected ? (isDark ? Colors.white70 : Colors.black54) : Colors.grey,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
   void _showCategoryFilterSheet(BuildContext context, List<Category> categories) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final parentCategories = categories.where((c) => c.parentId == null).toList();
 
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) {
         return Consumer(
           builder: (context, ref, child) {
             final txState = ref.watch(transactionsProvider);
+            final text = Theme.of(context).textTheme;
+            final palette = AppPalette.of(context);
             return Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              padding: const EdgeInsets.only(top: 16, left: 16, right: 16, bottom: 24),
+              padding: const EdgeInsets.only(top: 8),
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.of(context).size.height * 0.75,
               ),
@@ -1498,36 +1424,25 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, right: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('Filter by Category', style: text.titleLarge)),
+                        TextButton(
+                          onPressed: () {
+                            ref.read(transactionsProvider.notifier).setFilterCategory(null);
+                            Navigator.pop(context);
+                          },
+                          child: const Text('Clear Filter'),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Filter by Category',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          ref.read(transactionsProvider.notifier).setFilterCategory(null);
-                          Navigator.pop(context);
-                        },
-                        child: const Text('Clear Filter', style: TextStyle(color: Color(0xFFE53935), fontSize: 13)),
-                      ),
-                    ],
                   ),
                   const SizedBox(height: 8),
                   Expanded(
                     child: ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 24),
                       itemCount: parentCategories.length,
                       itemBuilder: (context, index) {
                         final parent = parentCategories[index];
@@ -1538,30 +1453,18 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: Color(int.parse('0xFF${parent.color}')).withValues(alpha: 0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  CategoryIconHelper.getIcon(parent.icon),
-                                  color: Color(int.parse('0xFF${parent.color}')),
-                                  size: 18,
-                                ),
+                              leading: IconTile(
+                                CategoryIconHelper.getIcon(parent.icon),
+                                color: _categoryColor(parent.color, palette.muted),
                               ),
                               title: Text(
                                 parent.name,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: txState.filterCategoryId == parent.id ? FontWeight.bold : FontWeight.normal,
-                                  fontFamily: 'Inter',
-                                ),
+                                style: txState.filterCategoryId == parent.id
+                                    ? text.titleSmall?.copyWith(color: palette.gold)
+                                    : null,
                               ),
                               trailing: isParentSelected
-                                  ? const Icon(Icons.check_circle, color: Color(0xFFE53935), size: 20)
+                                  ? Icon(Icons.check_circle, color: palette.gold, size: 20)
                                   : null,
                               onTap: () {
                                 ref.read(transactionsProvider.notifier).setFilterCategory(parent.id);
@@ -1570,30 +1473,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                             ),
                             if (sublist.isNotEmpty) ...[
                               Padding(
-                                padding: const EdgeInsets.only(left: 48, bottom: 8),
+                                padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
                                 child: Wrap(
                                   spacing: 8,
-                                  runSpacing: 4,
                                   children: sublist.map((sub) {
                                     final isSubSelected = txState.filterSubcategoryId == sub.id;
                                     return ChoiceChip(
-                                      label: Text(sub.name, style: const TextStyle(fontSize: 11, fontFamily: 'Inter')),
+                                      label: Text(sub.name),
                                       selected: isSubSelected,
-                                      labelStyle: TextStyle(
-                                        color: isSubSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                                        fontWeight: isSubSelected ? FontWeight.bold : FontWeight.normal,
-                                      ),
-                                      selectedColor: const Color(0xFFE53935),
-                                      backgroundColor: isDark ? const Color(0xFF161625) : Colors.black.withValues(alpha: 0.02),
-                                      checkmarkColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                        side: BorderSide(
-                                          color: isSubSelected
-                                              ? const Color(0xFFE53935)
-                                              : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05)),
-                                        ),
-                                      ),
+                                      showCheckmark: false,
                                       onSelected: (selected) {
                                         if (selected) {
                                           ref.read(transactionsProvider.notifier).setFilterCategory(parent.id);
@@ -1608,7 +1496,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 ),
                               ),
                             ],
-                            const Divider(height: 1),
                           ],
                         );
                       },
@@ -1626,7 +1513,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
   Widget _buildDateRangeSelectorChip(BuildContext context) {
     final txState = ref.watch(transactionsProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSelected = txState.filterDateRange != null;
 
     String dateLabel = 'All-Time';
@@ -1643,7 +1529,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       final endDay = DateTime(end.year, end.month, end.day);
       final todayMidnight = DateTime(now.year, now.month, now.day);
 
-      if (start.day == 1 && DateTime(start.year, start.month + 1, 0).day == end.day && start.month == end.month) {
+      if (start.day == 1 && endDay == DateTime(start.year, start.month + 1, 0)) {
         dateLabel = DateFormat('MMMM yyyy').format(start);
       } else if (startDay == DateTime(thisMonthStart.year, thisMonthStart.month, thisMonthStart.day) &&
           endDay == DateTime(thisMonthEnd.year, thisMonthEnd.month, thisMonthEnd.day)) {
@@ -1655,14 +1541,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           endDay == todayMidnight) {
         dateLabel = 'Last 30 Days';
       } else {
-        final df = DateFormat('MMM dd');
+        final df = DateFormat(start.year == end.year && end.year == now.year ? 'MMM dd' : 'MMM dd, yyyy');
         dateLabel = '${df.format(start)} - ${df.format(end)}';
       }
     }
 
-    return Theme(
-      data: Theme.of(context).copyWith(canvasColor: isDark ? const Color(0xFF161625) : Colors.white),
+    return MergeSemantics(
       child: PopupMenuButton<String>(
+        key: _periodMenu,
+        enabled: false, // the chip opens the menu itself, so its touch highlight has the shape of the chip
         initialValue: isSelected ? 'custom' : 'all',
         onSelected: (val) async {
           final now = DateTime.now();
@@ -1693,14 +1580,15 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           } else if (val == 'custom') {
             final picked = await showDateRangePicker(
               context: context,
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2101),
+              firstDate: InputRules.dateLimits(txState.filterDateRange?.start).first,
+              lastDate: InputRules.dateLimits(txState.filterDateRange?.end).last,
               initialDateRange: txState.filterDateRange != null
                   ? DateTimeRange(
                       start: txState.filterDateRange!.start,
                       end: txState.filterDateRange!.end,
                     )
                   : null,
+              builder: pickerTheme,
             );
             if (picked != null) {
               ref.read(transactionsProvider.notifier).setFilterDateRange(
@@ -1713,70 +1601,36 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           return const [
             PopupMenuItem<String>(
               value: 'all',
-              child: Text('All-Time', style: TextStyle(fontSize: 13)),
+              child: Text('All-Time'),
             ),
             PopupMenuItem<String>(
               value: 'this_month',
-              child: Text('This Month', style: TextStyle(fontSize: 13)),
+              child: Text('This Month'),
             ),
             PopupMenuItem<String>(
               value: '7_days',
-              child: Text('Last 7 Days', style: TextStyle(fontSize: 13)),
+              child: Text('Last 7 Days'),
             ),
             PopupMenuItem<String>(
               value: '30_days',
-              child: Text('Last 30 Days', style: TextStyle(fontSize: 13)),
+              child: Text('Last 30 Days'),
             ),
             PopupMenuItem<String>(
               value: 'select_month',
-              child: Text('Select Month...', style: TextStyle(fontSize: 13)),
+              child: Text('Select Month...'),
             ),
             PopupMenuDivider(),
             PopupMenuItem<String>(
               value: 'custom',
-              child: Text('Custom Range...', style: TextStyle(fontSize: 13)),
+              child: Text('Custom Range...'),
             ),
           ];
         },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFFE53935)
-                : (isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02)),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected
-                  ? const Color(0xFFE53935)
-                  : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.calendar_today_outlined,
-                size: 11,
-                color: isSelected ? Colors.white : Colors.grey,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                dateLabel,
-                style: TextStyle(
-                  color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  fontFamily: 'Inter',
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.arrow_drop_down,
-                size: 14,
-                color: isSelected ? Colors.white : Colors.grey,
-              ),
-            ],
-          ),
+        child: _buildPickerChip(
+          icon: Icons.calendar_today_outlined,
+          label: dateLabel,
+          isSelected: isSelected,
+          onTap: () => _periodMenu.currentState!.showButtonMenu(),
         ),
       ),
     );
@@ -1786,8 +1640,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final now = DateTime.now();
     int selectedYear = now.year;
     int selectedMonth = now.month;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     final months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
@@ -1799,92 +1651,66 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-              title: const Text('Select Month', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Inter')),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.chevron_left),
-                        onPressed: () {
-                          setDialogState(() {
-                            selectedYear--;
-                          });
-                        },
-                      ),
-                      Text(
-                        '$selectedYear',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.chevron_right),
-                        onPressed: () {
-                          setDialogState(() {
-                            selectedYear++;
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 1.5,
+              title: const Text('Select Month'),
+              content: SizedBox(
+                width: double.maxFinite, // the grid cannot tell the dialog its own width
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MonthRow(
+                      '$selectedYear',
+                      onPrevious: () {
+                        setDialogState(() {
+                          selectedYear--;
+                        });
+                      },
+                      onNext: () {
+                        setDialogState(() {
+                          selectedYear++;
+                        });
+                      },
                     ),
-                    itemCount: 12,
-                    itemBuilder: (context, index) {
-                      final monthNum = index + 1;
-                      final isSelected = selectedMonth == monthNum;
-                      return GestureDetector(
-                        onTap: () {
-                          setDialogState(() {
-                            selectedMonth = monthNum;
-                          });
-                        },
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFFE53935) : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.02)),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isSelected ? const Color(0xFFE53935) : Colors.transparent,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            months[index],
-                            style: TextStyle(
-                              color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontFamily: 'Inter',
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        crossAxisSpacing: 8,
+                        mainAxisExtent: _rowHeight(context),
+                      ),
+                      itemCount: 12,
+                      itemBuilder: (context, index) {
+                        final monthNum = index + 1;
+                        final isSelected = selectedMonth == monthNum;
+                        return ChoiceChip(
+                          label: Align(heightFactor: 1, child: Text(months[index])), // as wide as its cell
+                          selected: isSelected,
+                          showCheckmark: false,
+                          onSelected: (_) {
+                            setDialogState(() {
+                              selectedMonth = monthNum;
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+                  child: const Text('Cancel'),
                 ),
-                TextButton(
+                ElevatedButton(
                   onPressed: () {
                     final start = DateTime(selectedYear, selectedMonth, 1);
                     final end = DateTime(selectedYear, selectedMonth + 1, 0, 23, 59, 59);
                     Navigator.pop(context, tp.DateTimeRange(start: start, end: end));
                   },
-                  child: const Text('Select', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+                  child: const Text('Select'),
                 ),
               ],
             );
@@ -1905,19 +1731,6 @@ class AdvancedFiltersSheet extends ConsumerStatefulWidget {
 class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
   final TextEditingController _presetNameController = TextEditingController();
 
-  List<String> _extractTags(Transaction tx) {
-    final List<String> tags = [];
-    final RegExp regex = RegExp(r'#(\w+)');
-    final String text = '${tx.title} ${tx.note ?? ""}';
-    for (var match in regex.allMatches(text)) {
-      final tag = match.group(1)?.toLowerCase();
-      if (tag != null && !tags.contains(tag)) {
-        tags.add(tag);
-      }
-    }
-    return tags;
-  }
-
   @override
   void dispose() {
     _presetNameController.dispose();
@@ -1927,7 +1740,8 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
   @override
   Widget build(BuildContext context) {
     final txState = ref.watch(transactionsProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     final maxTransactionAmount = txState.transactions.isEmpty
         ? 1000.0
@@ -1935,55 +1749,34 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
 
     final Set<String> allTags = {};
     for (var tx in txState.transactions) {
-      allTags.addAll(_extractTags(tx));
+      allTags.addAll(transactionTags(tx));
     }
 
-    final double currentMin = txState.minAmount ?? 0.0;
+    // The largest entry can be gone since the range was chosen.
+    final double currentMin = (txState.minAmount ?? 0.0).clamp(0.0, maxTransactionAmount);
     final double currentMax = (txState.maxAmount ?? maxTransactionAmount).clamp(currentMin, maxTransactionAmount);
 
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161625) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Advanced Filters',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-            ),
-            const SizedBox(height: 20),
+            Text('Advanced Filters', style: text.titleLarge),
+            const SizedBox(height: 24),
 
-            const Text('Amount Range', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
-            const SizedBox(height: 8),
+            Text('Amount Range', style: text.titleSmall),
+            const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(CurrencyFormatter.format(currentMin, currency), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                Text(CurrencyFormatter.format(currentMax, currency), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(CurrencyFormatter.format(currentMin, currency), style: text.bodyMedium),
+                Text(CurrencyFormatter.format(currentMax, currency), style: text.bodyMedium),
               ],
             ),
             RangeSlider(
@@ -1991,8 +1784,6 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
               min: 0.0,
               max: maxTransactionAmount,
               divisions: maxTransactionAmount > 0 ? maxTransactionAmount.round().clamp(1, 100) : 1,
-              activeColor: const Color(0xFFE53935),
-              inactiveColor: Colors.grey.withValues(alpha: 0.3),
               labels: RangeLabels(
                 CurrencyFormatter.format(currentMin, currency),
                 CurrencyFormatter.format(currentMax, currency),
@@ -2002,10 +1793,9 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                 ref.read(transactionsProvider.notifier).setMaxAmount(values.end == maxTransactionAmount ? null : values.end);
               },
             ),
-            const SizedBox(height: 20),
-
-            const Text('Filter by Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
             const SizedBox(height: 8),
+
+            Text('Filter by Account', style: text.titleSmall),
             Consumer(
               builder: (context, ref, child) {
                 final accounts = ref.watch(accountsProvider).activeAccounts;
@@ -2014,34 +1804,20 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
 
                 return Wrap(
                   spacing: 8,
-                  runSpacing: 4,
                   children: [
-                    FilterChip(
+                    ChoiceChip(
                       label: const Text('All Accounts'),
                       selected: selectedIds.isEmpty,
-                      checkmarkColor: Colors.white,
-                      selectedColor: const Color(0xFFE53935),
-                      labelStyle: TextStyle(
-                        color: selectedIds.isEmpty ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                        fontSize: 11,
-                        fontWeight: selectedIds.isEmpty ? FontWeight.bold : FontWeight.normal,
-                      ),
+                      showCheckmark: false,
                       onSelected: (_) {
                         ref.read(transactionsProvider.notifier).setFilterAccounts([]);
                       },
                     ),
                     ...accounts.map((acc) {
                       final isSelected = selectedIds.contains(acc.id);
-                      return FilterChip(
+                      return ChoiceChip(
                         label: Text(acc.name),
                         selected: isSelected,
-                        checkmarkColor: Colors.white,
-                        selectedColor: const Color(0xFFE53935),
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                          fontSize: 11,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        ),
                         onSelected: (_) {
                           if (acc.id != null) {
                             ref.read(transactionsProvider.notifier).toggleFilterAccount(acc.id!);
@@ -2053,22 +1829,17 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                 );
               },
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
             if (allTags.isNotEmpty) ...[
-              const Text('Filter by Tag', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
-              const SizedBox(height: 8),
+              Text('Filter by Tag', style: text.titleSmall),
               Wrap(
                 spacing: 8,
-                runSpacing: 4,
                 children: allTags.map((tag) {
                   final isSelected = txState.selectedTags.contains(tag);
-                  return FilterChip(
+                  return ChoiceChip(
                     label: Text('#$tag'),
                     selected: isSelected,
-                    checkmarkColor: Colors.white,
-                    selectedColor: const Color(0xFFE53935),
-                    labelStyle: TextStyle(color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87), fontSize: 11),
                     onSelected: (selected) {
                       final updated = List<String>.from(txState.selectedTags);
                       if (selected) {
@@ -2081,13 +1852,13 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
             ],
 
-            const Text('Filter Presets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Inter')),
-            const SizedBox(height: 8),
+            Text('Filter Presets', style: text.titleSmall),
+            const SizedBox(height: 4),
             if (txState.presets.isEmpty)
-              const Text('No saved filter presets yet.', style: TextStyle(fontSize: 12, color: Colors.grey))
+              Text('No saved filter presets yet.', style: text.bodySmall)
             else
               ListView.builder(
                 shrinkWrap: true,
@@ -2097,27 +1868,27 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                   final preset = txState.presets[idx];
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(preset['name'] as String, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    title: Text(preset['name'] as String),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
+                          tooltip: 'Apply',
+                          icon: Icon(Icons.check_circle_outline, color: palette.gold, size: 20),
                           onPressed: () {
-                            final Map<String, dynamic> filters = jsonDecode(preset['filters_json'] as String);
+                            final filters = jsonDecode(preset['filters_json'] as String) as Map<String, dynamic>;
                             ref.read(transactionsProvider.notifier).applyPreset(filters);
                             ToastNotification.show(context, 'Preset "${preset['name']}" applied.');
                             Navigator.pop(context);
                           },
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                        IconButton(tooltip: 'Delete', 
+                          icon: Icon(Icons.delete_outline, color: palette.expense, size: 20),
                           onPressed: () async {
                             final confirmed = await showDialog<bool>(
                               context: context,
                               builder: (context) => AlertDialog(
-                                backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E1E2E) : Colors.white,
-                                title: const Text('Delete Filter Preset', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                title: const Text('Delete Filter Preset'),
                                 content: Text('Are you sure you want to delete preset "${preset['name']}"?'),
                                 actions: [
                                   TextButton(
@@ -2125,10 +1896,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                                     child: const Text('Cancel'),
                                   ),
                                   ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFE53935),
-                                      foregroundColor: Colors.white,
-                                    ),
+                                    style: _deleteStyle,
                                     onPressed: () => Navigator.pop(context, true),
                                     child: const Text('Delete'),
                                   ),
@@ -2137,6 +1905,7 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                             );
                             if (confirmed == true) {
                               await ref.read(transactionsProvider.notifier).deletePreset(preset['id'] as int);
+                              if (!context.mounted) return;
                               ToastNotification.show(context, 'Preset deleted.');
                             }
                           },
@@ -2155,11 +1924,11 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                     controller: _presetNameController,
                     decoration: const InputDecoration(
                       labelText: 'Preset Name',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 ElevatedButton(
                   onPressed: () async {
                     final name = _presetNameController.text.trim();
@@ -2167,17 +1936,22 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
                       ToastNotification.show(context, 'Please enter a name for the preset', isError: true);
                       return;
                     }
-                    await ref.read(transactionsProvider.notifier).savePreset(name);
-                    _presetNameController.clear();
-                    if (mounted) {
+                    final saved = await ref.read(transactionsProvider.notifier).savePreset(name);
+                    if (!mounted || !context.mounted) return;
+                    if (saved) {
+                      _presetNameController.clear();
                       ToastNotification.show(context, 'Preset "$name" saved.');
+                    } else {
+                      ToastNotification.show(
+                          context,
+                          ref.read(transactionsProvider).errorMessage ?? 'The filter could not be saved.',
+                          isError: true);
                     }
                   },
                   child: const Text('Save Preset'),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
           ],
         ),
       ),

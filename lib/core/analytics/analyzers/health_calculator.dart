@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/budget_health.dart';
 
@@ -30,6 +31,19 @@ class HealthCalculator implements Capability<BudgetHealth> {
     final double monthlyIncome = incomeAnalysis?.totalIncome ?? 0.0;
     final double monthlyExpense = expenseAnalysis?.totalExpense ?? 0.0;
 
+    // Nothing recorded this month: there is nothing to score (Audit v2 #96).
+    if (monthlyIncome <= 0 && monthlyExpense <= 0) {
+      return const BudgetHealth(
+        score: 0.0,
+        rating: 'Not enough data',
+        positiveFactors: [],
+        warningFactors: [],
+        confidence: 0.0,
+        reason: 'No income or spending is recorded for this month, so there is no score yet.',
+        dataUsed: 'Transactions this month: 0',
+      );
+    }
+
     // 1. Savings Rate Score (30%)
     double savingsRateScore = 0.0;
     double savingsRate = 0.0;
@@ -42,7 +56,9 @@ class HealthCalculator implements Capability<BudgetHealth> {
     final double budgetComplianceScore = budgetCompliance.clamp(0.0, 100.0);
 
     // 3. Debt to Income Ratio Score (20%)
-    final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
+    final double debtPayments = context.snapshot.debts
+        .where((d) => d.withLinkedBalance(context.snapshot.accounts).balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6); a linked one is paid off with its account (FR-2)
+        .fold(0.0, (sum, d) => sum + d.monthlyPayment);
     double dtiScore = 100.0;
     if (monthlyIncome > 0) {
       final dti = debtPayments / monthlyIncome;
@@ -110,7 +126,7 @@ class HealthCalculator implements Capability<BudgetHealth> {
     final reason = 'Your Budget Health is $rating (${compositeScore.toStringAsFixed(0)}/100). '
         'Key drivers: Savings Rate is ${savingsRate.toStringAsFixed(0)}% (score: ${savingsRateScore.toStringAsFixed(0)}), '
         'Budget compliance is ${budgetComplianceScore.toStringAsFixed(0)}%, '
-        'and Debt payments are ₹${debtPayments.toStringAsFixed(0)}.';
+        'and Debt payments are ${CurrencyFormatter.symbol}${debtPayments.toStringAsFixed(0)}.';
 
     final dataUsed = 'Transactions: ${context.snapshot.transactions.length}, '
         'Budgets: ${context.snapshot.budgets.length}, '

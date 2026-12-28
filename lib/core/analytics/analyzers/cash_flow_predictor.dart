@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import '../capability.dart';
+import 'budget_analyzer.dart';
 
 class CashFlowPredictor implements Capability<Map<String, double>> {
   @override
@@ -37,13 +38,17 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
 
     // Daily variable spending burn rate
     final velocity = context.velocity;
-    final double dailyBurn = velocity?.dailyBurnRate ?? 1000.0; // Fallback ₹1,000/day
+    if (velocity == null) return projection; // no measured pace, no projection
+    final double dailyBurn = velocity.dailyBurnRate;
 
     // Identify upcoming bills (categories that have budget limits but haven't been spent yet)
     final budgetAnalysis = context.budget;
     double upcomingBillsSum = 0.0;
     if (budgetAnalysis != null) {
-      for (var status in budgetAnalysis.categoryStatuses) {
+      // What is left of an overall cap already holds what is left of the category budgets (R1).
+      final overallId = overallBudgetCategoryId(context.snapshot.categories);
+      final overall = budgetAnalysis.categoryStatuses.where((s) => s.categoryId == overallId && s.limit > 0);
+      for (var status in overall.isNotEmpty ? overall : budgetAnalysis.categoryStatuses) {
         if (!status.isOverspent && status.limit > status.spent) {
           // Approximate remaining bills budget
           upcomingBillsSum += (status.limit - status.spent);
@@ -54,14 +59,19 @@ class CashFlowPredictor implements Capability<Map<String, double>> {
     final int remainingDays = totalDays - today;
     if (remainingDays <= 0) return projection;
 
-    final double dailyFixedOutflow = upcomingBillsSum / remainingDays;
+    // Unspent budget is a cap on the rest of the month's spending, which the daily pace
+    // already estimates; the larger of the two is used, never both added (Audit v2 #93).
+    final double expectedRemaining = (dailyBurn * remainingDays) > upcomingBillsSum
+        ? dailyBurn * remainingDays
+        : upcomingBillsSum;
+    final double dailyOutflow = expectedRemaining / remainingDays;
 
     for (int day = today + 1; day <= totalDays; day++) {
       final date = DateTime(now.year, now.month, day);
       final dateKey = DateFormat('yyyy-MM-dd').format(date);
       
-      // Subtract expected daily discretionary spend and fixed outflow amortized
-      runningBalance -= (dailyBurn + dailyFixedOutflow);
+      // Subtract the expected daily outflow
+      runningBalance -= dailyOutflow;
       projection[dateKey] = runningBalance;
     }
 

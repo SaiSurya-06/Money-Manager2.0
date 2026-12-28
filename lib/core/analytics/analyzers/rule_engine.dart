@@ -1,3 +1,4 @@
+import '../../utils/currency_formatter.dart';
 import '../capability.dart';
 import '../models/financial_insight.dart';
 
@@ -23,13 +24,17 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
   Future<List<FinancialInsight>> execute(OrchestratorContext context) async {
     final List<FinancialInsight> ruleInsights = [];
 
-    final double income = context.incomeAnalysis?.totalIncome ?? 0.0;
+    // A refund before payday is not a -3900% savings rate (V1).
+    final double income = context.ratedIncome;
     final double expense = context.expenseAnalysis?.totalExpense ?? 0.0;
 
     // Rule 1: Emergency runway check
     final risk = context.risk;
     if (risk != null) {
-      if (risk.cashRunwayMonths < 1.0) {
+      final runway = risk.cashRunwayMonths;
+      if (runway == null) {
+        // Unknown runway produces no insight.
+      } else if (runway < 1.0) {
         ruleInsights.add(const FinancialInsight(
           type: 'alert',
           priority: 'high',
@@ -38,12 +43,12 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
           action: 'Create a dedicated Emergency savings goal and save 10% of income.',
           confidence: 0.98,
         ));
-      } else if (risk.cashRunwayMonths < 3.0) {
+      } else if (runway < 3.0) {
         ruleInsights.add(FinancialInsight(
           type: 'warning',
           priority: 'medium',
           title: 'Low Cash Runway',
-          description: 'Your cash reserves cover ${risk.cashRunwayMonths.toStringAsFixed(1)} months of spending. 3-6 months is recommended.',
+          description: 'Your cash reserves cover ${runway.toStringAsFixed(1)} months of spending. 3-6 months is recommended.',
           action: 'Increase your monthly savings allocation to build cash buffers.',
           confidence: 0.90,
         ));
@@ -101,7 +106,7 @@ class RuleEngine implements Capability<List<FinancialInsight>> {
             type: 'alert',
             priority: 'medium',
             title: 'Budget Overrun: ${status.categoryName}',
-            description: 'You exceeded your budget limit for ${status.categoryName} by ₹${(status.spent - status.limit).toStringAsFixed(0)}.',
+            description: 'You exceeded your budget limit for ${status.categoryName} by ${CurrencyFormatter.symbol}${(status.spent - status.limit).toStringAsFixed(0)}.',
             action: 'Shift cash from Lifestyle to cover this category deficit.',
             confidence: 0.98,
             categoryName: status.categoryName,

@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # BUG-003 — Transfer Category Fix Report
 
 Commit: `ea9917c` (builds on `c36802a`)

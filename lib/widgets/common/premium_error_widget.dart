@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../theme/app_theme.dart';
 
 class PremiumErrorWidget extends StatelessWidget {
   final FlutterErrorDetails details;
@@ -25,8 +27,8 @@ class PremiumErrorWidget extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.08) 
         : Colors.black.withValues(alpha: 0.05);
 
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A26);
-    final textSubColor = isDark ? Colors.white70 : const Color(0xFF6C6C7D);
+    final textColor = isDark ? Colors.white : AppColors.inkDark;
+    final textSubColor = isDark ? Colors.white70 : AppColors.mutedText;
 
     return Material(
       color: Colors.transparent,
@@ -54,12 +56,12 @@ class PremiumErrorWidget extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE53935).withValues(alpha: 0.1),
+                          color: AppColors.expense.withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
                           Icons.warning_amber_rounded,
-                          color: Color(0xFFE53935),
+                          color: AppColors.expense,
                           size: 48,
                         ),
                       ),
@@ -70,8 +72,7 @@ class PremiumErrorWidget extends StatelessWidget {
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                           color: textColor,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       const SizedBox(height: 10),
                       Text(
@@ -80,38 +81,39 @@ class PremiumErrorWidget extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 14,
                           color: textSubColor,
-                          fontFamily: 'Inter',
-                        ),
+                          ),
                       ),
                       const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.grey.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        constraints: const BoxConstraints(maxHeight: 200),
-                        width: double.infinity,
-                        child: SingleChildScrollView(
-                          child: Text(
-                            details.exceptionAsString(),
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              color: Color(0xFFE53935),
+                      // Technical detail is for debug builds; users get the plain message above.
+                      if (kDebugMode)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.grey.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          constraints: const BoxConstraints(maxHeight: 200),
+                          width: double.infinity,
+                          child: SingleChildScrollView(
+                            child: Text(
+                              details.exceptionAsString(),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                color: AppColors.expense,
+                              ),
                             ),
                           ),
                         ),
-                      ),
                       const SizedBox(height: 24),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (Navigator.of(context).canPop()) ...[
+                          if (Navigator.maybeOf(context)?.canPop() ?? false) ...[
                             OutlinedButton.icon(
-                              onPressed: () => Navigator.of(context).pop(),
+                              onPressed: () => Navigator.maybeOf(context)?.pop(),
                               icon: Icon(Icons.arrow_back, color: textColor),
-                              label: Text('Go Back', style: TextStyle(color: textColor, fontFamily: 'Inter')),
+                              label: Text('Go Back', style: TextStyle(color: textColor)),
                               style: OutlinedButton.styleFrom(
                                 side: BorderSide(color: borderColor),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -124,23 +126,17 @@ class PremiumErrorWidget extends StatelessWidget {
                           ],
                           ElevatedButton.icon(
                             onPressed: () {
-                              try {
-                                GoRouter.of(context).go('/dashboard');
-                              } catch (_) {
-                                // Fallback if GoRouter is not ready
-                                Navigator.of(context).pushWithSecondaryAnimation(
-                                  MaterialPageRoute(
-                                    builder: (_) => const Scaffold(
-                                      body: Center(child: Text('Resetting...')),
-                                    ),
-                                  ),
-                                );
+                              final router = GoRouter.maybeOf(context);
+                              if (router != null) {
+                                router.go('/dashboard');
+                              } else {
+                                Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
                               }
                             },
                             icon: const Icon(Icons.refresh),
-                            label: const Text('Try to Recover', style: TextStyle(fontFamily: 'Inter')),
+                            label: const Text('Try to Recover', style: TextStyle()),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFE53935),
+                              backgroundColor: AppColors.expense,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                               shape: RoundedRectangleBorder(
@@ -159,11 +155,5 @@ class PremiumErrorWidget extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-extension on NavigatorState {
-  void pushWithSecondaryAnimation(Route<dynamic> route) {
-    pushReplacement(route);
   }
 }

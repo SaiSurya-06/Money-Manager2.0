@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quick_actions/quick_actions.dart';
-import '../common/premium_background.dart';
+import '../common/glass_sheet.dart';
 import '../../pages/transactions/transaction_form.dart';
 import '../../providers/budgets_provider.dart';
-import '../../providers/partner_sync_provider.dart';
+import '../../theme/app_theme.dart';
 
 class ScaffoldWithBottomNavBar extends ConsumerStatefulWidget {
   final Widget child;
@@ -17,7 +17,7 @@ class ScaffoldWithBottomNavBar extends ConsumerStatefulWidget {
 }
 
 class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNavBar> {
-  static const _channel = MethodChannel('com.example.money_manager/widget_actions');
+  static const _channel = MethodChannel('com.saisurya.moneymanager/widget_actions');
 
   @override
   void initState() {
@@ -79,10 +79,9 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
   }
 
   void _openTransactionForm({String? initialType}) {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => TransactionForm(initialType: initialType),
     );
   }
@@ -110,10 +109,9 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _calculateSelectedIndex(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
 
     final budgetsState = ref.watch(budgetsProvider);
-    final partnerSyncState = ref.watch(partnerSyncProvider);
 
     // Check if any budget is overspent
     bool isAnyBudgetOverspent = false;
@@ -126,10 +124,8 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
       }
     }
 
-    // Check if any sync conflicts exist
-    bool isAnySyncConflict = partnerSyncState.conflicts.isNotEmpty;
-    
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: GestureDetector(
         onHorizontalDragEnd: (details) {
           if (details.primaryVelocity == null) return;
@@ -144,80 +140,54 @@ class _ScaffoldWithBottomNavBarState extends ConsumerState<ScaffoldWithBottomNav
           }
         },
         behavior: HitTestBehavior.translucent,
-        child: PremiumBackground(child: widget.child),
+        child: widget.child,
       ),
-      bottomNavigationBar: Container(
-        color: isDark ? const Color(0xFF141420) : const Color(0xFFF8F9FA),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: palette.glass),
+          border: Border(top: BorderSide(color: palette.line)),
+        ),
         child: SafeArea(
           top: false,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                  width: 1,
-                ),
+          child: BottomNavigationBar(
+            currentIndex: selectedIndex,
+            onTap: (index) => _onItemTapped(index, context),
+            items: [
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard_outlined),
+                activeIcon: Icon(Icons.dashboard),
+                label: 'Dashboard',
               ),
-            ),
-            child: BottomNavigationBar(
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: isDark ? const Color(0xFF141420) : const Color(0xFFF8F9FA),
-              selectedItemColor: const Color(0xFFD4AF37),
-              unselectedItemColor: isDark ? const Color(0xFF9090A8) : const Color(0xFF5A5A72),
-              showUnselectedLabels: true,
-              selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'Roboto'),
-              unselectedLabelStyle: const TextStyle(fontSize: 11, fontFamily: 'Roboto'),
-              elevation: 8,
-              currentIndex: selectedIndex,
-              onTap: (index) => _onItemTapped(index, context),
-              items: [
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.dashboard_outlined),
-                  activeIcon: Icon(Icons.dashboard),
-                  label: 'Dashboard',
-                ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.receipt_long_outlined),
-                  activeIcon: Icon(Icons.receipt_long),
-                  label: 'Ledger',
-                ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.account_balance_wallet_outlined),
-                  activeIcon: Icon(Icons.account_balance_wallet),
-                  label: 'Accounts',
-                ),
-                BottomNavigationBarItem(
-                  icon: isAnyBudgetOverspent
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.map_outlined),
-                        )
-                      : const Icon(Icons.map_outlined),
-                  activeIcon: isAnyBudgetOverspent
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.map),
-                        )
-                      : const Icon(Icons.map),
-                  label: 'Money Map',
-                ),
-                BottomNavigationBarItem(
-                  icon: isAnySyncConflict
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.grid_view_rounded),
-                        )
-                      : const Icon(Icons.grid_view_rounded),
-                  activeIcon: isAnySyncConflict
-                      ? const Badge(
-                          label: Text('!'),
-                          child: Icon(Icons.grid_view_rounded),
-                        )
-                      : const Icon(Icons.grid_view_rounded),
-                  label: 'More',
-                ),
-              ],
-            ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.receipt_long_outlined),
+                activeIcon: Icon(Icons.receipt_long),
+                label: 'Ledger',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                activeIcon: Icon(Icons.account_balance_wallet),
+                label: 'Accounts',
+              ),
+              BottomNavigationBarItem(
+                icon: isAnyBudgetOverspent
+                    ? const Badge(
+                        label: Text('!'),
+                        child: Icon(Icons.map_outlined),
+                      )
+                    : const Icon(Icons.map_outlined),
+                activeIcon: isAnyBudgetOverspent
+                    ? const Badge(
+                        label: Text('!'),
+                        child: Icon(Icons.map),
+                      )
+                    : const Icon(Icons.map),
+                label: 'Money Map',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.grid_view_rounded),
+                label: 'More',
+              ),
+            ],
           ),
         ),
       ),

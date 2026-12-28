@@ -200,6 +200,10 @@ const Map<String, Map<String, String>> _localizedValues = {
   }
 };
 
+/// Only a few labels are translated, so the picker stays hidden and English is
+/// always used until every screen goes through [TranslationExtension.tr] (#86).
+const languagePickerEnabled = false;
+
 class LocaleNotifier extends StateNotifier<String> {
   LocaleNotifier() : super('en') {
     _loadLocale();
@@ -211,7 +215,7 @@ class LocaleNotifier extends StateNotifier<String> {
       final file = File('${directory.path}/language.txt');
       if (await file.exists()) {
         final savedLocale = await file.readAsString();
-        if (_localizedValues.containsKey(savedLocale)) {
+        if (languagePickerEnabled && _localizedValues.containsKey(savedLocale)) {
           state = savedLocale;
         }
       }

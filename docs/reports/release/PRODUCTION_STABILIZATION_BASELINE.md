@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Production stabilization baseline
 
 Reviewed the history and file inventory from Build 28 (`a370356`) through Build 63 (`0ec4455`), comprising 29 commits and 77 changed files. The fix branch starts from `032b424` on main, which already includes PIN hardening and the partner POST transport fallback after Build 63.

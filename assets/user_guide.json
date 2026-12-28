@@ -1,15 +1,15 @@
 [
   {
     "category": "Security",
-    "title": "👥 Multi-User Profiles",
+    "title": "👥 PIN Profiles",
     "icon": "people_outline",
     "color": "0xFF6C63FF",
     "steps": [
-      "To create a new profile (e.g. Personal vs. Business), click \"Switch User Profile\" in Settings or tap \"Switch / Add Profile\" on the login PIN screen.",
-      "On the profile selector screen, tap \"Add Profile\" to create a separate space with a custom name, base currency, and a secure 4-digit PIN.",
-      "Basis: Each profile operates on its own completely isolated SQLite database instance, local preferences, and encryption keys. Switching profiles closes the current database session and re-initializes the app state for the new user."
+      "To add a profile, open Settings, tap \"Add PIN Profile\" and enter your current PIN.",
+      "A profile is an extra PIN with its own name and preferences. All profiles open the same accounts, transactions, budgets and chat history.",
+      "Do not use profiles to keep personal and business money apart."
     ],
-    "summary": "Separate personal and business databases with custom PINs.",
+    "summary": "Extra PINs on one shared set of data.",
     "route": "/settings"
   },
   {
@@ -33,7 +33,7 @@
     "steps": [
       "Quick-Add Templates: Save frequent transactions (like coffee or transit) as templates. Select them in the Ledger to log entries instantly.",
       "Split Transactions: When paying a combined bill (like dining), tap \"Split Transaction\" in the entry form to log individual amounts across multiple categories.",
-      "Smart Recurrence: Log recurring transactions. If a transaction falls on a weekend or public holiday, the app automatically shifts the log date to the next business day using regional calendar logic."
+      "Recurring transactions: Choose daily, weekly, monthly or yearly. A date that falls on a Saturday moves back to the Friday, a Sunday moves forward to the Monday, and 1 January moves forward and 25 December moves back to a working day. These are the only holidays the app knows; there are no regional holiday calendars."
     ],
     "summary": "Instantly log templates, split bills, and shift weekend recurrences.",
     "route": "/transactions"
@@ -45,7 +45,7 @@
     "color": "0xFF009688",
     "steps": [
       "Search & Filter: Locate transactions instantly by typing in the search bar or selecting date, category, and account filters at the top of the Ledger.",
-      "Export formats: Tap the Export button to save transaction logs as CSV, JSON, or beautifully formatted PDF reports directly to your local downloads folder.",
+      "Export formats: Use the menu at the top of the Ledger to export transactions as CSV or JSON, or tap the PDF button for a formatted report. The file is handed to the Android share sheet, so you choose where it goes (Drive, email, Files and so on). The app does not save it to a downloads folder on its own.",
       "Bulk actions: Press and hold on a ledger item to activate multi-select mode. You can bulk-update categories or delete multiple transactions simultaneously to speed up ledger cleanup."
     ],
     "summary": "Search transactions, run bulk updates, and export logs to CSV, JSON, or PDF.",
@@ -59,10 +59,10 @@
     "steps": [
       "Account Types: Log and manage separate accounts for Cash, Savings, checking accounts, and Credit Cards.",
       "Aggregate Liquidity: At the top of the Accounts module, view your real-time total net liquidity across all cash/savings accounts while excluding credit card debts.",
-      "Limit Utilization: Set credit limits on card accounts. Receive automated alerts when card usage approaches 80% to maintain a healthy credit score.",
+      "Limit Utilization: Set a credit limit on a card account. The used amount turns orange above 50% of the limit and red above 80%. The Accounts overview also shows a note when all your cards together use 30% or more of their limits, and when they are over the limit. These are on-screen colours and notes; the app sends no notification about card usage.",
       "Pending Payments: Track upcoming credit card payments and view how they will impact check/savings liquidity upon settlement."
     ],
-    "summary": "Manage checking, savings, and credit cards with utilization alerts.",
+    "summary": "Manage checking, savings, and credit cards and see how much of each limit is used.",
     "route": "/accounts"
   },
   {
@@ -73,10 +73,10 @@
     "steps": [
       "Overall Monthly Cap: Set a total monthly limit at the top of the Budgets screen. This sets an overall ceiling on expenses.",
       "Category Limits: Set individual spending limits on expense categories. Income categories (like Salary) and Person-to-Person lending categories are excluded automatically.",
-      "Budget Groups: Group budgets into Essentials (e.g. Rent, Groceries), Lifestyle (e.g. Dining, Travel), or Savings to track aggregate allocations.",
-      "Budget Rollover: Enable budget rollover in settings to carry forward unused budget amounts to the next month."
+      "Planning wizard: When you plan a month, the wizard sorts your categories into Needs, Wants, Savings and Investments to help split your income. Budgets themselves are per category; there is no separate budget group setting.",
+      "Daily rollover: In the Money Map a category budget is spread over the days of the month. What you do not spend today carries into tomorrow and overspending reduces it. The rollover starts again at the start of each month, and there is no setting for it. Unused budget does not carry into the next month."
     ],
-    "summary": "Track overall caps, category limits, groups, and rollover.",
+    "summary": "Track overall caps, category limits and the daily rollover.",
     "route": "/budgets"
   },
   {
@@ -99,7 +99,7 @@
     "color": "0xFF1E88E5",
     "steps": [
       "Financial Health Score: A single score from 0 to 100 indicating financial safety.",
-      "How the Health Score works: It is calculated as: Health = 50% * SavingsRatio + 30% * BudgetCompliance - 10% * AnomalyDeductions + 10% * IncomeStability. A higher score means strong savings and strict budget compliance.",
+      "How the Health Score works: It is calculated as: 30% savings rate + 25% budget compliance + 20% debt-to-income + 15% income stability + 10% absence of unusual spending. A higher score is better. If there is no income or spending to score, or your figures cannot be loaded, the score is shown as unavailable.",
       "Trends & Forecasts: Uses Holt-Winters double exponential smoothing to predict next month's spending. A green percentage on a category means you spent less than your 6-month historical average, and red means you spent more.",
       "YoY (Year-over-Year): Compares income/expense for this month across current and past years. This filters out seasonal variations (like higher heating bills in winter).",
       "Compare Tab: Shows a direct side-by-side MoM comparison of current vs previous month category expenses."
@@ -113,12 +113,12 @@
     "icon": "sync",
     "color": "0xFF8E24AA",
     "steps": [
-      "End-to-End Encryption (E2EE): All data is encrypted locally on your device using an AES-256 key derived from your PIN before syncing to the cloud. The server never reads your financial data.",
-      "Manual Sync Control: To prevent annoying background refreshes, the app does not auto-sync or auto-refresh in the background.",
-      "On-Demand Sync: Synchronization is triggered manually by clicking the Sync button, giving you complete control of when updates are loaded.",
-      "Conflict Resolution: If a record was modified on another device, a prompt displays both versions side-by-side so you can choose which one to keep."
+      "Encryption: Snapshots are encrypted on your device with AES-256 before they are uploaded. The key is derived from a random secret generated when you create the room (it is not your PIN) and is shared with your partner through the invitation.",
+      "Your own endpoint: Sync uses a Google Apps Script web app that you deploy and enter as an HTTPS URL.",
+      "On-Demand Sync: After your partner has joined, synchronization runs when you tap the Sync button. While a new room is waiting for its partner, the app checks for them every few seconds.",
+      "Read-only partner data: Your partner's snapshot is shown as read-only data. The app never overwrites your own accounts or transactions with it, and it does not show a side-by-side conflict choice."
     ],
-    "summary": "Zero-knowledge manual sync, offline queue, and delta updates.",
+    "summary": "Encrypted partner snapshots through your own endpoint, synced on demand.",
     "route": "/partner-sharing"
   },
   {
@@ -127,12 +127,12 @@
     "icon": "settings_brightness",
     "color": "0xFF607D8B",
     "steps": [
-      "PIN management: Change your secure login PIN anytime under Settings. The app will prompt verification of the old PIN before registering the new one.",
-      "Isolated profiles: Switch databases on the fly. Active user sessions are securely shut down and new db configurations are instantiated.",
-      "Theme configuration: Set dark/light modes or enable automatic theme adaptation based on system/battery-saver settings.",
-      "Reminders & Alerts: Configure daily transaction logging reminders and credit card limit alerts via system push notifications."
+      "PIN: You choose a 4-digit PIN for each profile when you create it. The app has no option to change a PIN afterwards.",
+      "Profiles: Use Switch User Profile to move between profiles; each one needs its own PIN.",
+      "Theme: Switch between dark and light mode in Settings. There is no automatic system or battery-saver theme.",
+      "Reminders: Turn the daily transaction logging reminder on or off and choose its time in Settings."
     ],
-    "summary": "Update security, theme configurations, database options, and notifications.",
+    "summary": "Choose dark or light theme, set the daily reminder, and switch profiles.",
     "route": "/settings"
   },
   {

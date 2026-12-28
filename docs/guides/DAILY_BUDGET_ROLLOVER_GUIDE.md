@@ -37,4 +37,4 @@ The Money Map Daily Spending Calendar provides daily budget tracking with chrono
 
 ## UAT clarification
 
-Signed rollover applies only to elapsed dates in one month. The last day's remainder or deficit is a historical report value. The next month's first day starts with zero rollover. Future dates show their base projection and recorded eligible spending separately, with no finalized carry. See the [authoritative month rules](MONTHLY_BUDGET_BUSINESS_RULES.md).
+Signed rollover applies only to elapsed dates in one month. The last day's remainder or deficit is a historical report value. The next month's first day starts with zero rollover. Future dates show their base projection and recorded eligible spending separately, with no finalized carry. See the [authoritative month rules](../business-rules/MONTHLY_BUDGET_BUSINESS_RULES.md).

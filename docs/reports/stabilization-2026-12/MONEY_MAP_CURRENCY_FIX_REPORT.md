@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # BUG-002 — Money Map Currency Fix Report
 
 Commit: `ec418e7`

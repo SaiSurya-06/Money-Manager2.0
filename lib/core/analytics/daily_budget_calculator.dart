@@ -1,4 +1,5 @@
 import '../../models/transaction.dart';
+import '../finance/ledger_rules.dart';
 
 /// Represents a single day in the Money Map Daily Spending Calendar.
 class DailyBudgetDay {
@@ -61,6 +62,13 @@ class DailyBudgetMonthSummary {
   double get netRolloverBalance => netRolloverBalanceMinor / 100.0;
   int get remainingMinor => totalBudgetMinor - totalSpentMinor;
   DailyBudgetDay? get today => currentDay == 0 ? null : days[currentDay - 1];
+
+  /// What can be spent today: today's allowance left, but never more than the
+  /// month has left once spending recorded for later this month is counted.
+  int? get safeTodayMinor {
+    final left = today?.remainingMinor;
+    return left == null || left <= remainingMinor ? left : remainingMinor;
+  }
   String get status => remainingMinor == 0
       ? 'Exactly on budget'
       : remainingMinor > 0 ? 'Under Budget' : 'Over Budget';
@@ -94,8 +102,13 @@ class DailySpendingCalculator {
     final remainderMinor = monthlyBudgetMinor % totalDays;
 
     // Filter eligible expense transactions (where type == 'expense' and isBudgetIncluded == true)
+    // Shared ledger rules: a card payment is an internal move; a total counts
+    // top-level rows, a category counts split parts instead of their parent.
+    final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
     final eligibleTxs = transactions.where((tx) {
       if (tx.type != 'expense') return false;
+      if (tx.effectiveDestinationAccountId != null || tx.isInternal) return false;
+      if (categoryId == null ? tx.parentId != null : splitParents.contains(tx.id)) return false;
       if (!tx.isBudgetIncluded) return false;
       if (categoryId != null && tx.categoryId != categoryId) return false;
       return tx.date.year == year && tx.date.month == month;

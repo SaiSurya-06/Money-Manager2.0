@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/icon_tile.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../theme/app_theme.dart';
 
 class TodaySummaryCard extends StatelessWidget {
   final double todayIncome;
@@ -24,291 +26,145 @@ class TodaySummaryCard extends StatelessWidget {
     required this.currency,
   });
 
+  /// Money in or out today, with its label.
+  Widget _flow(BuildContext context, IconData icon, Color color, String label, double amount) {
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Row(
+        children: [
+          IconTile(icon, color: color, size: 32),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: text.labelMedium),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(CurrencyFormatter.format(amount, currency), style: text.titleMedium),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The category that moved most of today's money.
+  Widget _source(BuildContext context, String label, String category, double amount, Color color) {
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: text.labelMedium),
+          const SizedBox(height: 4),
+          Text(category != "None" ? category : "N/A", style: text.titleSmall),
+          if (amount > 0)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                CurrencyFormatter.format(amount, currency),
+                style: text.bodySmall?.copyWith(color: color),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final hasTransactions = todayIncome > 0 || todayExpenses > 0;
 
     return GlassmorphismCard(
       padding: EdgeInsets.zero,
       child: InkWell(
         onTap: () => GoRouter.of(context).go('/transactions'),
-        borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.all(20.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header Row
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "TODAY'S SUMMARY",
-                        style: TextStyle(
-                          color: isDark ? Colors.white70 : const Color(0xFF6C6C7D),
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
-                          fontFamily: 'Inter',
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        DateFormat.yMMMMd().format(DateTime.now()),
-                        style: const TextStyle(
-                          color: Colors.grey,
-                          fontSize: 10,
-                          fontFamily: 'Inter',
-                        ),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: hasTransactions
-                          ? const Color(0xFFE53935).withValues(alpha: 0.12)
-                          : Colors.grey.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("TODAY'S SUMMARY", style: text.titleSmall),
+                        Text(DateFormat.yMMMMd().format(DateTime.now()), style: text.bodySmall),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: ShapeDecoration(color: palette.well, shape: const StadiumBorder()),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.circle,
-                          size: 8,
-                          color: hasTransactions ? const Color(0xFFE53935) : Colors.grey,
-                        ),
-                        const SizedBox(width: 4),
+                        Icon(Icons.circle, size: 8, color: hasTransactions ? palette.gold : palette.muted),
+                        const SizedBox(width: 8),
                         Text(
-                          hasTransactions ? "Active Today" : "No Activity",
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: hasTransactions
-                                ? const Color(0xFFE53935)
-                                : (isDark ? Colors.grey : Colors.black45),
-                            fontFamily: 'Inter',
-                          ),
+                          // A transfer or card bill alone is activity, but not spending (AN-14).
+                          hasTransactions ? "Active Today" : "Nothing Spent",
+                          style: text.labelMedium,
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-              
               const SizedBox(height: 16),
-
               if (!hasTransactions)
-                const Center(
+                Center(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16.0),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      "No transactions logged today.",
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey,
-                        fontStyle: FontStyle.italic,
-                        fontFamily: 'Inter',
-                      ),
+                      "No income or spending today.",
+                      textAlign: TextAlign.center,
+                      style: text.bodyMedium?.copyWith(color: palette.muted),
                     ),
                   ),
                 )
               else ...[
-                // Income vs Expense Summary Row
                 Row(
                   children: [
-                    // Income Summary
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: (isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71)).withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(Icons.arrow_downward, color: isDark ? const Color(0xFF00E676) : const Color(0xFF2ECC71), size: 14),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  "INFLOW",
-                                  style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 2),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    CurrencyFormatter.format(todayIncome, currency),
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                      fontFamily: 'Inter',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    
-                    Container(
-                      width: 1,
-                      height: 30,
-                      color: isDark ? Colors.white10 : Colors.black12,
-                    ),
-                    const SizedBox(width: 12),
-
-                    // Expense Summary
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE53935).withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.arrow_upward, color: Color(0xFFE53935), size: 14),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  "OUTFLOW",
-                                  style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 2),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    CurrencyFormatter.format(todayExpenses, currency),
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF1A1A26),
-                                      fontFamily: 'Inter',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _flow(context, Icons.arrow_downward, palette.income, "INFLOW", todayIncome),
+                    const SizedBox(width: 16),
+                    _flow(context, Icons.arrow_upward, palette.expense, "OUTFLOW", todayExpenses),
                   ],
                 ),
-
                 const SizedBox(height: 16),
-                const Divider(height: 1, thickness: 0.5),
-                const SizedBox(height: 16),
-
-                // Major Spending & Income Source Details
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Major Spending
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            "MAJOR SPENDING",
-                            style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 0.5),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            majorExpenseCategory != "None" ? majorExpenseCategory : "N/A",
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                          ),
-                          if (majorExpenseAmount > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2.0),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  CurrencyFormatter.format(majorExpenseAmount, currency),
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFFE53935), fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    // Major Income Source
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            "PRIMARY SOURCE",
-                            style: TextStyle(color: Colors.grey, fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 0.5),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            majorIncomeCategory != "None" ? majorIncomeCategory : "N/A",
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-                          ),
-                          if (majorIncomeAmount > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2.0),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  CurrencyFormatter.format(majorIncomeAmount, currency),
-                                  style: const TextStyle(fontSize: 11, color: Colors.green, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                    _source(context, "MAJOR SPENDING", majorExpenseCategory, majorExpenseAmount, palette.expense),
+                    const SizedBox(width: 16),
+                    _source(context, "PRIMARY SOURCE", majorIncomeCategory, majorIncomeAmount, palette.income),
                   ],
                 ),
               ],
-              
               const SizedBox(height: 16),
-              const Divider(height: 1, thickness: 0.5),
+              const Divider(),
               const SizedBox(height: 12),
-              
-              Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
                       "Tap to view all transactions",
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white54 : Colors.black45,
-                        fontFamily: 'Inter',
-                      ),
+                      style: text.labelMedium?.copyWith(color: palette.gold),
                     ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 14,
-                      color: isDark ? Colors.white54 : Colors.black45,
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: palette.gold),
+                ],
               ),
             ],
           ),

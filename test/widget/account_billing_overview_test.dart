@@ -167,7 +167,7 @@ void main() {
           findsOneWidget);
       expect(find.text('Unbilled: ₹34,883.01'), findsOneWidget);
       expect(find.text('Total outstanding: ₹90,344.01'), findsOneWidget);
-      expect(find.text('Utilized: 89% of ₹102,000.00'), findsOneWidget);
+      expect(find.text('Utilized: 89% of ₹1,02,000.00'), findsOneWidget);
       expect(
           find.bySemanticsLabel(
             'Credit limit breakdown. Billed 54.37%, unbilled 34.20%, available credit 11.43%.',
@@ -301,10 +301,10 @@ void main() {
         1);
     await mount(tester, card(outstanding: -12345, billed: 0));
     expect(find.text('Credit balance: ₹123.45'), findsOneWidget);
-    expect(find.text('₹102,000.00'), findsOneWidget);
+    expect(find.text('₹1,02,000.00'), findsOneWidget);
     await mount(tester, card(outstanding: 12000000, billed: 11000000));
-    expect(find.text('Total outstanding: ₹120,000.00'), findsOneWidget);
-    expect(find.text('Utilized: 118% of ₹102,000.00'), findsOneWidget);
+    expect(find.text('Total outstanding: ₹1,20,000.00'), findsOneWidget);
+    expect(find.text('Utilized: 118% of ₹1,02,000.00'), findsOneWidget);
     expect(
         tester
             .widget<CreditLimitSegments>(find.byType(CreditLimitSegments))

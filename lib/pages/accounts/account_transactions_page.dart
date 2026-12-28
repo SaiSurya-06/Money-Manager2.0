@@ -5,14 +5,40 @@ import '../../models/transaction.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/categories_provider.dart';
 import '../../providers/auth_provider.dart';
-import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/empty_state.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/segment_track.dart';
+import '../../widgets/common/status_pill.dart';
+import '../../core/finance/input_rules.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/date_helpers.dart';
 import '../transactions/transaction_list_item.dart';
 import '../transactions/transaction_form.dart';
 import '../../providers/card_billing_provider.dart';
 import 'account_billing_card.dart';
 import 'account_form.dart';
 import 'package:intl/intl.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/picker_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
+
+/// The rows an account's history lists: its own entries and payments or
+/// transfers into it, each split once (parts are not rows of their own), and
+/// every calendar day from [start] to [end] inclusive.
+@visibleForTesting
+List<Transaction> accountHistoryRows(
+  List<Transaction> all,
+  int? accountId,
+  DateTime? start,
+  DateTime? end,
+) =>
+    all.where((tx) {
+      if (tx.parentId != null) return false;
+      if (tx.accountId != accountId && tx.effectiveDestinationAccountId != accountId) {
+        return false;
+      }
+      return start == null || end == null || DateHelpers.isWithinDays(tx.date, start, end);
+    }).toList();
 
 class AccountTransactionsPage extends ConsumerStatefulWidget {
   final Account account;
@@ -30,19 +56,17 @@ class _AccountTransactionsPageState
   int _selectedViewTab = 0; // 0: All, 1: Payments (for CC)
 
   void _editCard(Account account) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => AccountForm(account: account),
     );
   }
 
   void _openTransactionForm(BuildContext context, [Transaction? tx]) {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => TransactionForm(
         transaction: tx,
         initialType: tx == null && widget.account.type == 'Credit Card'
@@ -61,42 +85,22 @@ class _AccountTransactionsPageState
     final authState = ref.watch(authProvider);
 
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final isCreditCard = account.type == 'Credit Card';
+    final lead = isCreditCard ? account.availableCredit : account.balance;
 
     // Filter transactions that affect this account
-    final List<Transaction> allAccountTxs = txState.transactions.where((tx) {
-      bool matchesAccount = false;
-      if (tx.accountId == account.id) {
-        matchesAccount = true;
-      } else if (tx.type == 'transfer' &&
-          tx.effectiveDestinationAccountId == account.id) {
-        matchesAccount = true;
-      } else if (tx.note != null &&
-          tx.note!.contains(
-              'Credit Card Payment to target account ID: ${account.id}')) {
-        matchesAccount = true;
-      }
-
-      if (!matchesAccount) return false;
-
-      if (_selectedDateRange != null) {
-        return (tx.date.isAfter(_selectedDateRange!.start) ||
-                tx.date.isAtSameMomentAs(_selectedDateRange!.start)) &&
-            (tx.date.isBefore(_selectedDateRange!.end) ||
-                tx.date.isAtSameMomentAs(_selectedDateRange!.end));
-      }
-      return true;
-    }).toList();
+    final List<Transaction> allAccountTxs = accountHistoryRows(
+      txState.transactions,
+      account.id,
+      _selectedDateRange?.start,
+      _selectedDateRange?.end,
+    );
 
     // Specific payment transactions into this credit card
     final List<Transaction> paymentTxs = allAccountTxs.where((tx) {
-      final isTransferIn = tx.type == 'transfer' &&
-          tx.effectiveDestinationAccountId == account.id;
-      final isCcPaymentIn = tx.note != null &&
-          tx.note!.contains(
-              'Credit Card Payment to target account ID: ${account.id}');
-      return isTransferIn || isCcPaymentIn;
+      return tx.effectiveDestinationAccountId == account.id;
     }).toList();
 
     final displayedTxs =
@@ -113,9 +117,11 @@ class _AccountTransactionsPageState
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
+        flexibleSpace: const GlassBar(),
         title: Text(account.name),
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
@@ -123,34 +129,21 @@ class _AccountTransactionsPageState
           IconButton(
             icon: Icon(
               Icons.date_range,
-              color:
-                  _selectedDateRange != null ? const Color(0xFFE53935) : null,
+              color: _selectedDateRange != null ? palette.gold : null,
             ),
             tooltip: 'Filter by Date Range',
             onPressed: () async {
               final now = DateTime.now();
               final picked = await showDateRangePicker(
                 context: context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2030),
+                firstDate: InputRules.dateLimits(_selectedDateRange?.start).first,
+                lastDate: InputRules.dateLimits(_selectedDateRange?.end).last,
                 initialDateRange: _selectedDateRange ??
                     DateTimeRange(
                       start: DateTime(now.year, now.month, 1),
                       end: DateTime(now.year, now.month, now.day),
                     ),
-                builder: (context, child) {
-                  return Theme(
-                    data: Theme.of(context).copyWith(
-                      colorScheme: ColorScheme.dark(
-                        primary: const Color(0xFFE53935),
-                        onPrimary: Colors.white,
-                        surface:
-                            isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                      ),
-                    ),
-                    child: child!,
-                  );
-                },
+                builder: pickerTheme,
               );
               if (picked != null) {
                 setState(() {
@@ -174,110 +167,62 @@ class _AccountTransactionsPageState
         ],
       ),
       body: CustomScrollView(
+        clipBehavior: Clip.none, // so the hero is also painted behind the app bar
         slivers: [
           SliverToBoxAdapter(
-              child: Column(children: [
-            // Account Summary Card
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: GlassmorphismCard(
-                padding: const EdgeInsets.all(18.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          isCreditCard ? 'AVAILABLE CREDIT' : 'CURRENT BALANCE',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey,
-                            letterSpacing: 1.0,
-                            fontFamily: 'Inter',
-                          ),
-                        ),
-                        if (account.isArchived)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD4AF37)
-                                  .withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'ARCHIVED',
-                              style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFD4AF37)),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      isCreditCard
-                          ? CurrencyFormatter.format(
-                              account.availableCredit, currency)
-                          : CurrencyFormatter.format(account.balance, currency),
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: isCreditCard
-                            ? (account.availableCredit >= 0
-                                ? (isDark
-                                    ? Colors.white
-                                    : const Color(0xFF1A1A26))
-                                : const Color(0xFFE53935))
-                            : (account.balance >= 0
-                                ? (isDark
-                                    ? Colors.white
-                                    : const Color(0xFF1A1A26))
-                                : const Color(0xFFE53935)),
-                        fontFamily: 'Inter',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PageHero(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(isCreditCard ? 'AVAILABLE CREDIT' : 'CURRENT BALANCE', style: text.labelMedium),
                       ),
-                    ),
-                    if (isCreditCard) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 16,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            'Total outstanding: ${CurrencyFormatter.format(account.pendingPayment, currency)}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: account.pendingPayment > 0
-                                  ? const Color(0xFFE53935)
-                                  : Colors.green,
-                            ),
-                          ),
-                          Text(
-                            'Limit: ${CurrencyFormatter.format(account.limitAmount ?? 0, currency)}',
-                            style: const TextStyle(
-                                fontSize: 12, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                      if (account.minimumDue != null &&
-                          account.minimumDue! > 0) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Minimum Due: ${CurrencyFormatter.format(account.minimumDue!, currency)}',
-                          style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFD4AF37)),
-                        ),
+                      if (account.isArchived) ...const [
+                        SizedBox(width: 8),
+                        StatusPill('ARCHIVED', color: AppColors.gold),
                       ],
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      CurrencyFormatter.format(lead, currency),
+                      style: text.displayMedium?.copyWith(color: lead < 0 ? palette.expense : null),
+                    ),
+                  ),
+                  if (isCreditCard) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          'Total outstanding: ${CurrencyFormatter.format(account.pendingPayment, currency)}',
+                          style: text.labelMedium?.copyWith(
+                            color: account.pendingPayment > 0 ? palette.expense : palette.income,
+                          ),
+                        ),
+                        Text(
+                          'Limit: ${CurrencyFormatter.format(account.limitAmount ?? 0, currency)}',
+                          style: text.bodySmall,
+                        ),
+                      ],
+                    ),
+                    if (account.minimumDue != null &&
+                        account.minimumDue! > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Minimum Due: ${CurrencyFormatter.format(account.minimumDue!, currency)}',
+                        style: text.labelMedium?.copyWith(color: palette.gold),
+                      ),
+                    ],
                   ],
-                ),
+                ],
               ),
             ),
 
@@ -293,69 +238,37 @@ class _AccountTransactionsPageState
 
             if (isCreditCard)
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: Center(
-                          child: Text('All Activity (${allAccountTxs.length})',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold)),
-                        ),
-                        selected: _selectedViewTab == 0,
-                        onSelected: (val) {
-                          if (val) setState(() => _selectedViewTab = 0);
-                        },
-                        selectedColor:
-                            const Color(0xFFE53935).withValues(alpha: 0.15),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: Center(
-                          child: Text('Payment History (${paymentTxs.length})',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold)),
-                        ),
-                        selected: _selectedViewTab == 1,
-                        onSelected: (val) {
-                          if (val) setState(() => _selectedViewTab = 1);
-                        },
-                        selectedColor: Colors.green.withValues(alpha: 0.15),
-                        labelStyle: TextStyle(
-                            color: _selectedViewTab == 1 ? Colors.green : null),
-                      ),
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: SegmentTrack([
+                  (
+                    label: 'All Activity (${allAccountTxs.length})',
+                    selected: _selectedViewTab == 0,
+                    onTap: () => setState(() => _selectedViewTab = 0),
+                    color: null,
+                  ),
+                  (
+                    label: 'Payment History (${paymentTxs.length})',
+                    selected: _selectedViewTab == 1,
+                    onTap: () => setState(() => _selectedViewTab = 1),
+                    color: null,
+                  ),
+                ]),
               ),
 
             if (_selectedDateRange != null)
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+                padding: const EdgeInsets.fromLTRB(16, 0, 4, 8), // the button's label ends at 16
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Filtered: ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.end)}',
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey,
-                          fontFamily: 'Inter'),
+                    Expanded(
+                      child: Text(
+                        'Filtered: ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.end)}',
+                        style: text.bodySmall,
+                      ),
                     ),
                     TextButton(
-                      onPressed: () =>
-                          setState(() => _selectedDateRange = null),
-                      child: const Text('Clear Filter',
-                          style: TextStyle(
-                              color: Color(0xFFE53935),
-                              fontSize: 11,
-                              fontFamily: 'Inter')),
+                      onPressed: () => setState(() => _selectedDateRange = null),
+                      child: const Text('Clear Filter'),
                     ),
                   ],
                 ),
@@ -363,25 +276,21 @@ class _AccountTransactionsPageState
           ])),
           if (txState.isLoading || displayedTxs.isEmpty)
             SliverToBoxAdapter(
-                child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: txState.isLoading
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                                color: Color(0xFFE53935)))
-                        : Center(
-                            child: Text(
-                              isCreditCard && _selectedViewTab == 1
-                                  ? 'No bill payments recorded yet for this card.'
-                                  : 'No transactions logged for this account.',
-                              style: TextStyle(
-                                  color:
-                                      isDark ? Colors.white30 : Colors.black38),
-                            ),
-                          )))
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: txState.isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : EmptyState(
+                        isCreditCard && _selectedViewTab == 1
+                            ? 'No bill payments recorded yet for this card.'
+                            : 'No transactions logged for this account.',
+                        icon: Icons.receipt_long_outlined,
+                      ),
+              ),
+            )
           else
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               sliver: SliverList.builder(
                 itemCount: displayedTxs.length,
                 itemBuilder: (context, index) {
@@ -392,7 +301,7 @@ class _AccountTransactionsPageState
                       {'name': 'Other', 'color': '757575', 'icon': 'category'};
 
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 10.0),
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: TransactionListItem(
                       transaction: tx,
                       categoryName: cat['name'] as String,

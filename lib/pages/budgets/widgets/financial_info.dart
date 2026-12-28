@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 
 enum FinancialMetric {
   plannedIncome('Planned income',
@@ -14,7 +18,8 @@ enum FinancialMetric {
   remainingBudget('Remaining monthly budget',
       'Monthly spending budget minus eligible expenses recorded for this month.'),
   today('Available to spend today',
-      'Today’s base allowance plus same-month rollover, minus today’s eligible spending. A negative amount is a deficit.'),
+      'Today’s base allowance plus same-month rollover, minus today’s eligible spending, but never more than is left '
+          'of this month’s budget once spending recorded for later dates is counted. A negative amount is a deficit.'),
   base('Base daily allowance',
       'The share of the monthly spending budget assigned to this date before any rollover.'),
   rollover('Previous-day rollover',
@@ -66,43 +71,102 @@ class FinancialLabel extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(child: Text(label ?? metric.title, style: style)),
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.info_outline, size: 18),
-            color: Theme.of(context).colorScheme.primary,
-            tooltip: 'About ${metric.title.toLowerCase()}',
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                scrollable: true,
-                title: Text(metric.title),
-                content: Text(metric.description),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          Flexible(child: Text(label ?? metric.title, style: style ?? Theme.of(context).textTheme.labelMedium)),
+          _InfoButton(metric),
         ],
       );
 }
 
+/// Explains [metric]: a small mark close to what stands before it, in a touch target of 48.
+class _InfoButton extends StatelessWidget {
+  const _InfoButton(this.metric);
+
+  final FinancialMetric metric;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+        offset: const Offset(-8, 0),
+        child: IconButton(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: const Icon(Icons.info_outline, size: 16),
+          color: AppPalette.of(context).muted,
+          tooltip: 'About ${metric.title.toLowerCase()}',
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              scrollable: true,
+              title: Text(metric.title),
+              content: Text(metric.description),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+/// A figure under its label. The info button stands beside the figure, so a long label has the line to itself.
 class FinancialValue extends StatelessWidget {
-  const FinancialValue(this.metric, this.value, {super.key});
+  const FinancialValue(this.metric, this.value, {super.key, this.label, this.style});
   final FinancialMetric metric;
   final String value;
 
+  /// Shown instead of the metric's own title.
+  final String? label;
+
+  /// The figure's style, titleMedium by default.
+  final TextStyle? style;
+
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FinancialLabel(metric),
-          Text(value, style: Theme.of(context).textTheme.titleMedium),
-        ],
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final style = this.style ?? text.titleMedium!;
+    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The button makes the figure's row 48 high; the label moves down to 4 above the figure itself.
+        Transform.translate(
+          offset: Offset(0, math.max(0, 48 - line) / 2 - 4),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: Text(label ?? metric.title, style: text.labelMedium),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: style))),
+            _InfoButton(metric),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Figures in two even columns, or under each other where the screen is narrow or the text large.
+class FinancialGrid extends StatelessWidget {
+  const FinancialGrid(this.values, {super.key});
+
+  final List<Widget> values;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 270 && MediaQuery.textScalerOf(context).scale(14) <= 20 ? 2 : 1;
+          return Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end, // the figures share a line when one label needs two
+            children: [
+              // No gap: the info button of the first column ends in empty space.
+              for (final value in values) SizedBox(width: constraints.maxWidth / columns, child: value),
+            ],
+          );
+        },
       );
 }

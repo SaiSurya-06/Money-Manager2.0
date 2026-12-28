@@ -20,6 +20,18 @@ class CategoryDao {
   Future<int> updateCategory(Category category) async {
     try {
       final db = await _dbProvider.database;
+      final saved = await db.query('category', where: 'id = ?', whereArgs: [category.id]);
+      if (saved.isNotEmpty &&
+          saved.single['is_system'] == 1 &&
+          (saved.single['name'] != category.name ||
+              saved.single['type'] != category.type ||
+              category.isArchived ||
+              !category.isSystem)) {
+        throw StateError('Protected categories cannot be renamed, retyped or archived.');
+      }
+      if (saved.isNotEmpty && saved.single['type'] != category.type) {
+        await _refuseTypeThatBreaksEntries(db, category);
+      }
       return await db.update(
         'category',
         category.toMap(),
@@ -28,6 +40,27 @@ class CategoryDao {
       );
     } catch (e) {
       throw Exception('CategoryDao.updateCategory failed: $e');
+    }
+  }
+
+  /// An income category cannot take over expense entries or the reverse. 'both'
+  /// and person categories fit either direction.
+  Future<void> _refuseTypeThatBreaksEntries(DatabaseExecutor db, Category category) async {
+    if (category.type != 'income' && category.type != 'expense') return;
+    final clash = category.type == 'income' ? 'expense' : 'income';
+    final used = Sqflite.firstIntValue(await db.rawQuery(
+            'SELECT COUNT(*) FROM transaction_log '
+            'WHERE (category_id = ? OR subcategory_id = ?) AND type = ?',
+            [category.id, category.id, clash])) ??
+        0;
+    final budgets = category.type == 'income'
+        ? Sqflite.firstIntValue(await db.rawQuery(
+                'SELECT COUNT(*) FROM budget WHERE category_id = ?', [category.id])) ??
+            0
+        : 0;
+    if (used + budgets > 0) {
+      throw StateError('This category already holds $clash entries or budgets, so it cannot become '
+          '${category.type}. Create a new category instead.');
     }
   }
 
@@ -192,6 +225,14 @@ class CategoryDao {
 
     await txn.update('transaction_log', {'subcategory_id': null},
         where: 'subcategory_id = ?', whereArgs: [source.id]);
+    // Unconfirmed legacy transfers can still point here and would block removal.
+    final left = await txn.query('transaction_log',
+        where: 'category_id = ?', whereArgs: [source.id], limit: 1);
+    if (left.isNotEmpty) {
+      await txn.update('transaction_log',
+          {'category_id': await CategoryRules.ensureUncategorized(txn, 'expense')},
+          where: 'category_id = ?', whereArgs: [source.id]);
+    }
   }
 
   /// Makes an archived category selectable for new entries again.

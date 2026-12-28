@@ -1,3 +1,5 @@
+import 'planner.dart';
+
 class ExecutionPlan {
   final String intent; // 'search', 'compare', 'balance', 'budget', 'advice', 'forecast'
   final String responseType; // 'largest_transaction', 'comparison', 'budget_status', 'goal_progress', 'affordability', 'financial_review'
@@ -147,55 +149,98 @@ class ConversationMemory {
     shortMemory.clear();
   }
 
-  ExecutionPlan mergeNewPlan(ExecutionPlan newPlan) {
-    if (shortMemory.lastPlan == null) {
-      shortMemory.lastPlan = newPlan;
-      return newPlan;
-    }
+  static final _followUpCue = RegExp(
+      r'^\s*(and|also|what about|how about|only|just|same|compare\s+(?:it\s+|this\s+|that\s+)?(?:with|to|against))\b|\b(of those|of them)\b');
 
-    final isFollowUp = newPlan.intent == 'compare' || 
-                       newPlan.intent == 'advice' || 
-                       newPlan.intent == 'forecast' ||
-                       newPlan.intent == 'decision' ||
-                       (newPlan.merchant == null && newPlan.category == null && newPlan.minAmount == null && newPlan.maxAmount == null);
+  static final _comparesWithMonth = RegExp(
+      '^\\s*(?:and\\s+)?compared?\\s+(?:it\\s+|this\\s+|that\\s+)?(?:with|to|against)\\s+(?:${RulePlanner.monthNames})\\b',
+      caseSensitive: false);
+
+  /// Earlier filters apply only when [query] is worded as a follow-up.
+  ExecutionPlan mergeNewPlan(ExecutionPlan newPlan, {required String query}) {
+    final last = shortMemory.lastPlan;
+    final isFollowUp = last != null &&
+        newPlan.intent != 'decision' &&
+        _followUpCue.hasMatch(query.toLowerCase());
 
     if (!isFollowUp) {
       shortMemory.lastPlan = newPlan;
       return newPlan;
     }
 
-    final mergedMerchant = newPlan.merchant ?? shortMemory.lastPlan!.merchant;
-    final mergedCategory = newPlan.category ?? shortMemory.lastPlan!.category;
-    final mergedMinAmount = newPlan.minAmount ?? shortMemory.lastPlan!.minAmount;
-    final mergedMaxAmount = newPlan.maxAmount ?? shortMemory.lastPlan!.maxAmount;
-    final mergedTargetMonth = newPlan.targetMonth ?? shortMemory.lastPlan!.targetMonth;
-    final mergedTargetYear = newPlan.targetYear ?? shortMemory.lastPlan!.targetYear;
-    final mergedPaymentMethod = newPlan.paymentMethod ?? shortMemory.lastPlan!.paymentMethod;
-    final mergedTimeFilter = newPlan.timeFilter ?? shortMemory.lastPlan!.timeFilter;
-    final mergedTargetType = newPlan.targetType ?? shortMemory.lastPlan!.targetType;
-
-    final mergedCompMonth = newPlan.comparisonMonth ?? shortMemory.lastPlan!.comparisonMonth;
-    final mergedCompYear = newPlan.comparisonYear ?? shortMemory.lastPlan!.comparisonYear;
-
+    final newEntity = newPlan.merchant != null || newPlan.category != null;
+    // "Compare it with October" sets the month just answered against October, not this month.
+    final against = _comparesWithMonth.hasMatch(query) && last.targetMonth != null && last.targetYear != null
+        ? RulePlanner.monthTyped(query) == newPlan.targetMonth
+            ? DateTime(newPlan.targetYear!, newPlan.targetMonth!)
+            : newPlan.comparisonMonth == null || newPlan.comparisonYear == null
+                ? null
+                : DateTime(newPlan.comparisonYear!, newPlan.comparisonMonth!)
+        : null;
+    // "Compare with last month" asks about the month just answered, against the one before it.
+    final comparesLast = newPlan.intent == 'compare' &&
+        (against != null || !RulePlanner.namesMonth(query)) &&
+        last.targetMonth != null &&
+        last.targetYear != null;
+    final responseType = newPlan.responseType != 'financial_review' ? newPlan.responseType : last.responseType;
+    // After the latest entries of all dates, a follow-up of another kind ("and food?") takes its own month.
+    final leavesLatest = last.responseType == 'recent_transactions' &&
+        last.targetYear == null &&
+        !RulePlanner.readsDays(last.timeFilter) &&
+        responseType != 'recent_transactions';
+    // A follow-up year ("and in 2025?") does not replace the month of an answer about one month,
+    // and such an answer after a year answer ("and budget status?") takes its own month.
+    final keepPeriod = !leavesLatest &&
+        !(last.targetMonth == null && RulePlanner.monthAnswers.contains(responseType)) &&
+        (comparesLast ||
+            !RulePlanner.namesPeriod(query) ||
+            (newPlan.targetMonth == null && RulePlanner.monthAnswers.contains(responseType)));
+    final targetMonth = keepPeriod ? last.targetMonth : newPlan.targetMonth;
+    final targetYear = keepPeriod ? last.targetYear : newPlan.targetYear;
+    // A comparison follow-up with no second month ("and last month?") keeps the same pair when
+    // the period is kept, and otherwise compares its month with the one before.
+    final before = comparesLast && against != null && against != DateTime(last.targetYear!, last.targetMonth!)
+        ? against
+        : comparesLast
+        // "Compare with this month" sets the month just answered against this one.
+        ? RulePlanner.plain(query).contains('this month') &&
+                newPlan.targetMonth != null && newPlan.targetYear != null &&
+                (newPlan.targetMonth, newPlan.targetYear) != (last.targetMonth, last.targetYear)
+            ? DateTime(newPlan.targetYear!, newPlan.targetMonth!)
+            : DateTime(last.targetYear!, last.targetMonth! - 1)
+        : responseType == 'comparison' && newPlan.comparisonMonth == null && targetMonth != null && targetYear != null
+            ? (keepPeriod && last.comparisonMonth != null && last.comparisonYear != null
+                ? DateTime(last.comparisonYear!, last.comparisonMonth!)
+                : DateTime(targetYear, targetMonth - 1))
+            : null;
+    // An answer about all of the user's money ("and my income?") takes no earlier filter, only the
+    // period: the planner clears the filters for it, and a cleared filter is not one left unsaid.
+    final whole = const {'income_summary', 'savings_rate', 'bills_due', 'subscription_summary'}
+        .contains(newPlan.responseType);
     final merged = ExecutionPlan(
-      intent: newPlan.intent != 'search' ? newPlan.intent : shortMemory.lastPlan!.intent,
-      responseType: newPlan.responseType != 'financial_review' ? newPlan.responseType : shortMemory.lastPlan!.responseType,
-      merchant: mergedMerchant,
-      category: mergedCategory,
-      minAmount: mergedMinAmount,
-      maxAmount: mergedMaxAmount,
-      targetMonth: mergedTargetMonth,
-      targetYear: mergedTargetYear,
-      comparisonMonth: mergedCompMonth,
-      comparisonYear: mergedCompYear,
-      paymentMethod: mergedPaymentMethod,
-      timeFilter: mergedTimeFilter,
-      targetType: mergedTargetType,
-      requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : shortMemory.lastPlan!.requiredTools,
-      requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : shortMemory.lastPlan!.requiredStrategies,
-      needsForecast: newPlan.needsForecast || shortMemory.lastPlan!.needsForecast,
-      needsDecision: newPlan.needsDecision || shortMemory.lastPlan!.needsDecision,
-      needsCoaching: newPlan.needsCoaching || shortMemory.lastPlan!.needsCoaching,
+      intent: newPlan.intent != 'search' ? newPlan.intent : last.intent,
+      responseType: responseType,
+      merchant: whole || newEntity ? newPlan.merchant : last.merchant,
+      category: whole || newEntity ? newPlan.category : last.category,
+      minAmount: whole ? newPlan.minAmount : newPlan.minAmount ?? last.minAmount,
+      maxAmount: whole ? newPlan.maxAmount : newPlan.maxAmount ?? last.maxAmount,
+      targetMonth: targetMonth,
+      targetYear: targetYear,
+      comparisonMonth: before?.month ?? newPlan.comparisonMonth,
+      comparisonYear: before?.year ?? newPlan.comparisonYear,
+      paymentMethod: whole ? newPlan.paymentMethod : newPlan.paymentMethod ?? last.paymentMethod,
+      // A day or week is the period itself, so it goes when the follow-up takes another period. Any
+      // other time filter ("weekend") is a filter, which an answer about all money does not take.
+      timeFilter: newPlan.timeFilter ??
+          ((keepPeriod && RulePlanner.readsDays(last.timeFilter)) || (!whole && !RulePlanner.readsDays(last.timeFilter))
+              ? last.timeFilter
+              : null),
+      targetType: whole ? newPlan.targetType : newPlan.targetType ?? last.targetType,
+      requiredTools: newPlan.requiredTools.isNotEmpty ? newPlan.requiredTools : last.requiredTools,
+      requiredStrategies: newPlan.requiredStrategies.isNotEmpty ? newPlan.requiredStrategies : last.requiredStrategies,
+      needsForecast: newPlan.needsForecast || last.needsForecast,
+      needsDecision: newPlan.needsDecision,
+      needsCoaching: newPlan.needsCoaching || last.needsCoaching,
       confidence: newPlan.confidence,
     );
 

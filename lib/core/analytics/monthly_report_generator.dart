@@ -1,9 +1,11 @@
 import 'package:intl/intl.dart';
 import '../database/database.dart';
+import '../finance/ledger_rules.dart';
 import '../../models/transaction.dart';
 import '../../providers/analytics_provider.dart';
 import 'ai_analyst.dart';
 import '../utils/currency_formatter.dart';
+import '../utils/date_helpers.dart';
 
 class MonthlyReport {
   final String month; // Format: "yyyy-MM"
@@ -62,12 +64,20 @@ class MonthlyReportGenerator {
     }
   }
 
+  /// The month a report opens on: the newest of [months] (newest first) that is not after
+  /// [now], so an entry dated ahead does not open a future month.
+  static String openingMonth(List<String> months, DateTime now) {
+    final current = DateFormat('yyyy-MM').format(now);
+    return months.firstWhere((m) => m.compareTo(current) <= 0, orElse: () => months.first);
+  }
+
   /// Generate a detailed report for a specific month
   static Future<MonthlyReport> generateReportForMonth(
     String monthStr,
     List<Transaction> allTransactions,
-    String currency,
-  ) async {
+    String currency, {
+    DateTime? now,
+  }) async {
     final db = await AppDatabase.instance.database;
 
     // Parse the target month
@@ -79,22 +89,24 @@ class MonthlyReportGenerator {
     final dateGenerated = DateTime(year, month + 1, 1);
 
     // 1. Calculate Income, Expense, and Savings
-    final List<Map<String, dynamic>> totalsQuery = await db.rawQuery('''
-      SELECT type, SUM(amount) as total
-      FROM transaction_log
-      WHERE strftime('%Y-%m', date) = ?
-      GROUP BY type
-    ''', [monthStr]);
-
-    double income = 0.0;
-    double expense = 0.0;
-    for (var row in totalsQuery) {
-      if (row['type'] == 'income') {
-        income = (row['total'] as num).toDouble();
-      } else if (row['type'] == 'expense') {
-        expense = (row['total'] as num).toDouble();
-      }
+    // One pass over the report month and the five before it, in paise; a month with no
+    // entries has no row.
+    final monthTotals = <String, Map<String, int>>{};
+    for (final row in await db.rawQuery('''
+      SELECT substr(r.date, 1, 7) AS month, r.type, SUM(r.amount_minor) AS total
+      FROM ${LedgerRules.totalRows} r
+      WHERE r.is_internal = 0 AND r.date >= ? AND r.date < ?
+      GROUP BY month, r.type
+    ''', [
+      DateHelpers.monthRange(DateFormat('yyyy-MM').format(DateTime(year, month - 5))).first,
+      DateHelpers.monthRange(monthStr).last,
+    ])) {
+      (monthTotals[row['month'] as String] ??= {})[row['type'] as String] = (row['total'] as num).toInt();
     }
+    double total(String yyyyMM, String type) => (monthTotals[yyyyMM]?[type] ?? 0) / 100.0;
+
+    final double income = total(monthStr, 'income');
+    final double expense = total(monthStr, 'expense');
 
     final double savings = income - expense;
     final double savingsRate = income > 0 ? (savings / income) * 100 : 0.0;
@@ -102,11 +114,11 @@ class MonthlyReportGenerator {
     // 2. Fetch Budgets and Category Spendings for this month
     final List<Map<String, dynamic>> budgetsQuery = await db.rawQuery('''
       SELECT b.limit_amount, c.name, c.id as category_id,
-        (SELECT SUM(amount) FROM transaction_log WHERE type = 'expense' AND category_id = c.id AND strftime('%Y-%m', date) = ?) as spent
+        (SELECT SUM(r.amount_minor) / 100.0 FROM ${LedgerRules.categoryRows} r WHERE ${LedgerRules.spending('r')} AND r.is_budget_included = 1 AND r.category_id = c.id AND r.date >= ? AND r.date < ?) as spent
       FROM budget b
       INNER JOIN category c ON b.category_id = c.id
       WHERE b.month = ?
-    ''', [monthStr, monthStr]);
+    ''', [...DateHelpers.monthRange(monthStr), monthStr]);
 
     int totalBudgets = budgetsQuery.length;
     int budgetsExceeded = 0;
@@ -145,7 +157,8 @@ class MonthlyReportGenerator {
     }
 
     // Generate anomalies based on the history up to the end of the report month
-    final allAnomalies = AiAnalyst.detectAnomalies(priorTransactions, categoryNamesMap);
+    final allAnomalies = AiAnalyst.detectAnomalies(
+        priorTransactions, categoryNamesMap, currency, DateTime(year, month, 1));
     // Filter to only anomalies occurring in the report month
     final monthStartStr = '$monthStr-01';
     final monthStart = DateTime.parse(monthStartStr);
@@ -161,50 +174,52 @@ class MonthlyReportGenerator {
       final target = DateTime(year, month - i, 1);
       final targetStr = DateFormat('yyyy-MM').format(target);
       final label = DateFormat('MMM').format(target);
-
-      final List<Map<String, dynamic>> rowSum = await db.rawQuery('''
-        SELECT type, SUM(amount) as total
-        FROM transaction_log
-        WHERE strftime('%Y-%m', date) = ?
-        GROUP BY type
-      ''', [targetStr]);
-
-      double inc = 0.0;
-      double exp = 0.0;
-      for (var row in rowSum) {
-        if (row['type'] == 'income') {
-          inc = (row['total'] as num).toDouble();
-        } else if (row['type'] == 'expense') {
-          exp = (row['total'] as num).toDouble();
-        }
-      }
-      history.add(MonthlyComparison(month: label, income: inc, expense: exp));
+      history.add(MonthlyComparison(
+          month: label, income: total(targetStr, 'income'), expense: total(targetStr, 'expense')));
     }
     final List<Map<String, dynamic>> monthlyCategoryHistory = await db.rawQuery('''
-      SELECT category_id, strftime('%Y-%m', date) as month, SUM(amount) as total
-      FROM transaction_log
-      WHERE type = 'expense' AND strftime('%Y-%m', date) < ?
-      GROUP BY category_id, month
-    ''', [monthStr]);
+      SELECT r.category_id, strftime('%Y-%m', r.date) as month, SUM(r.amount_minor) / 100.0 as total
+      FROM ${LedgerRules.categoryRows} r
+      WHERE ${LedgerRules.spending('r')} AND r.date < ?
+      GROUP BY r.category_id, month
+      ORDER BY month
+    ''', [DateHelpers.monthRange(monthStr).first]);
 
-    final Map<String, List<double>> categoryMonthlyHistories = {};
+    final byCategory = <int, Map<String, double>>{};
     for (var row in monthlyCategoryHistory) {
-      final catId = row['category_id'] as int;
-      final catName = categoryNamesMap[catId] ?? 'Category';
-      final total = (row['total'] as num).toDouble();
-      categoryMonthlyHistories.putIfAbsent(catName, () => []).add(total);
+      (byCategory[row['category_id'] as int] ??= {})[row['month'] as String] =
+          (row['total'] as num).toDouble();
     }
+    final earlierMonths = AiAnalyst.completedMonths(
+        byCategory.values.expand((months) => months.keys), monthStr);
+    final Map<String, List<double>> categoryMonthlyHistories = {
+      for (final e in byCategory.entries)
+        categoryNamesMap[e.key] ?? 'Category': [
+          for (final m in earlierMonths) e.value[m] ?? 0.0
+        ],
+    };
 
-    final forecast = AiAnalyst.calculateForecast(history, expense, categoryMonthlyHistories);
+    // A month that is still running is not comparable with finished ones.
+    final running = monthStr == DateFormat('yyyy-MM').format(now ?? DateTime.now());
+    final completed = running ? history.sublist(0, history.length - 1) : history;
+    final firstActive = completed.indexWhere((m) => m.income != 0 || m.expense != 0);
+    final active = firstActive < 0 ? <MonthlyComparison>[] : completed.sublist(firstActive);
+    final forecast = AiAnalyst.calculateForecast(active, categoryMonthlyHistories);
+    final usualIncome = active.isEmpty ? 0.0 : active.fold(0.0, (sum, m) => sum + m.income) / active.length;
 
     // 5. Generate AI Suggestions / Recommendations
     final List<String> suggestions = [];
 
     // Rule A: Savings Rate Recommendation
-    if (savingsRate < 0) {
+    // Spending with no income is a deficit too; the rate is undefined there (Audit v2 #55).
+    if (running && income < usualIncome && expense <= usualIncome) {
+      // Before payday: the usual income has not come in and spending has not passed it yet.
+    } else if (savings < 0) {
       suggestions.add(
         '⚠️ CRITICAL DEFICIT: Your spending exceeded income. We recommend cutting all non-essential dining/entertainment immediately and using cash envelopes to restrict outflow.'
       );
+    } else if (income <= 0) {
+      // Nothing earned and nothing spent: no savings advice to give.
     } else if (savingsRate < 10) {
       suggestions.add(
         '🚨 LOW SAVINGS: Your savings rate of ${savingsRate.toStringAsFixed(1)}% is below the recommended 10% baseline. Setup a recurring auto-saving transfer of 10% on the 1st of next month.'
@@ -246,11 +261,11 @@ class MonthlyReportGenerator {
     // Rule D: Trend Projections
     if (forecast.trendDirection == 'upward') {
       suggestions.add(
-        '🔮 AI FORECAST ALERT: Our linear regression model projects an upward spending pressure for next month (+${forecast.changePercentage.toStringAsFixed(1)}%). We suggest reducing utility and leisure limits by 10% to prevent overruns.'
+        '🔮 FORECAST ALERT: Our spending forecast projects an upward spending pressure for next month (+${forecast.changePercentage.toStringAsFixed(1)}%). We suggest reducing utility and leisure limits by 10% to prevent overruns.'
       );
     } else if (forecast.trendDirection == 'downward') {
       suggestions.add(
-        '🔮 AI FORECAST STABLE: Regression forecast indicates downward spending momentum. Keep maintaining this velocity to accelerate your savings goal dates.'
+        '🔮 FORECAST: The spending forecast indicates downward spending momentum. Keep maintaining this velocity to accelerate your savings goal dates.'
       );
     }
 

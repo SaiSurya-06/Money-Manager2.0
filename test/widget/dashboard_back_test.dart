@@ -15,7 +15,7 @@ void main() {
         .handleAppLifecycleStateChanged(AppLifecycleState.detached));
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    const activityChannel = MethodChannel('com.example.money_manager/activity');
+    const activityChannel = MethodChannel('com.saisurya.moneymanager/activity');
     messenger.setMockMethodCallHandler(activityChannel, (call) async {
       activityCalls.add(call.method);
       return null;

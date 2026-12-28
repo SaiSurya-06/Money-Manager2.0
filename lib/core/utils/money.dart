@@ -101,7 +101,8 @@ class Money implements Comparable<Money> {
     final exp = getExponent(currency);
     final symbol = getSymbol(currency);
     final format = NumberFormat.currency(
-      locale: locale,
+      // Rupees group as 1,39,000 everywhere, not only where a caller asks for it.
+      locale: locale ?? (currency.toUpperCase() == 'INR' ? 'en_IN' : null),
       symbol: symbol,
       decimalDigits: exp,
     );
@@ -165,7 +166,7 @@ class Money implements Comparable<Money> {
   /// Divides this money by a scalar [divisor] with exact deterministic rounding.
   Money operator /(num divisor) {
     if (divisor == 0) {
-      throw const IntegerDivisionByZeroException();
+      throw UnsupportedError('Cannot divide money by zero');
     }
     final sign = (minorUnits < 0) ^ (divisor < 0) ? -1 : 1;
     final absMinor = minorUnits.abs();

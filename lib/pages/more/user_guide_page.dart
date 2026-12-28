@@ -1,13 +1,27 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
-import '../../widgets/common/premium_background.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../categories/categories_page.dart';
 import '../savings/savings_goals_page.dart';
 import '../debts/debts_page.dart';
+import '../../core/utils/motion.dart';
+import '../../theme/app_theme.dart';
+
+const _guideTabs = {'/dashboard', '/transactions', '/accounts', '/budgets', '/partners', '/settings'};
+
+/// Tabs replace each other; every other screen is pushed so Back returns to the guide (#90).
+@visibleForTesting
+void openGuideRoute(BuildContext context, String route) {
+  final router = GoRouter.of(context);
+  _guideTabs.contains(route) ? router.go(route) : router.push(route);
+}
 
 class UserGuidePage extends StatefulWidget {
   const UserGuidePage({super.key});
@@ -45,10 +59,10 @@ class _UserGuidePageState extends State<UserGuidePage> {
   Future<void> _loadGuideData() async {
     try {
       final jsonString = await rootBundle.loadString('assets/user_guide.json');
-      final List<dynamic> jsonList = jsonDecode(jsonString);
+      final List<dynamic> jsonList = jsonDecode(jsonString) as List<dynamic>;
       setState(() {
         _guideItems = jsonList.map((item) {
-          final map = Map<String, dynamic>.from(item);
+          final map = Map<String, dynamic>.from(item as Map);
           // Parse hex color string to Color
           final colorHex = map['color'] as String;
           map['color'] = Color(int.parse(colorHex));
@@ -105,122 +119,93 @@ class _UserGuidePageState extends State<UserGuidePage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0D0D0D) : const Color(0xFFF8F9FA);
-    final cardBg = isDark ? const Color(0xFF161625) : Colors.white;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     // Filter items based on category and search query
     final filteredItems = _guideItems.where((item) {
       final matchesCategory = _selectedCategory == 'All' || item['category'] == _selectedCategory;
-      final matchesSearch = item['title'].toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          item['summary'].toLowerCase().contains(_searchQuery.toLowerCase()) ||
+      final matchesSearch = (item['title'] as String).toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          (item['summary'] as String).toLowerCase().contains(_searchQuery.toLowerCase()) ||
           (item['steps'] as List<dynamic>).any((step) => (step as String).toLowerCase().contains(_searchQuery.toLowerCase()));
       return matchesCategory && matchesSearch;
     }).toList();
 
+    // On a low screen the keyboard would cover the search field, so the name moves into the app bar.
+    final low = StandingHero.scrolls(context);
+
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: bg,
-        elevation: 0,
+        title: low ? const Text('User Guide & Help') : null,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: textColor),
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          'User Guide & Help',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-            color: textColor,
-          ),
-        ),
       ),
-      body: PremiumBackground(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 750),
-          curve: Curves.easeOutQuart,
-          builder: (context, value, child) {
-            return Transform.translate(
-              offset: Offset(0, 30 * (1 - value)),
-              child: Opacity(
-                opacity: value,
-                child: child,
-              ),
-            );
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      body: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: entranceDuration(context),
+        curve: Curves.easeOutQuart,
+        builder: (context, value, child) => Opacity(opacity: value, child: child),
+        child: StandingHero(
+          hero: PageHero(
+            padding: EdgeInsets.fromLTRB(0, low ? 0 : 8, 0, 8), // the chips scroll to the screen's edges
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: low ? null : const PageName('User Guide & Help'),
+                ),
+                SizedBox(height: low ? 0 : 16),
 
                 // Search Bar
-                Container(
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
-                      )
-                    ],
-                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: TextField(
                     controller: _searchController,
-                    style: TextStyle(color: textColor, fontSize: 14),
                     decoration: InputDecoration(
                       hintText: 'Search help articles...',
-                      hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38),
-                      prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                      prefixIcon: const Icon(Icons.search),
                       suffixIcon: _searchQuery.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
+                              tooltip: 'Clear',
+                              icon: const Icon(Icons.clear),
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _searchQuery = '');
                               },
                             )
                           : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
                     onChanged: (val) {
                       setState(() => _searchQuery = val);
                     },
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
 
                 // Category chips
                 SizedBox(
-                  height: 38,
+                  height: math.max(48.0, MediaQuery.textScalerOf(context).scale(20) + 16),
                   child: ListView.builder(
                     scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: _categories.length,
                     itemBuilder: (context, idx) {
                       final cat = _categories[idx];
                       final isSelected = _selectedCategory == cat;
                       return Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
+                        padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(
-                            cat,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                            ),
-                          ),
+                          label: Text(cat),
+                          // 'All' is narrower than its touch target and would stand off the page's edge.
+                          labelPadding: idx == 0 ? const EdgeInsets.symmetric(horizontal: 11) : null,
+                          showCheckmark: false,
                           selected: isSelected,
-                          selectedColor: const Color(0xFFE53935),
-                          backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.04),
                           onSelected: (selected) {
                             if (selected) {
                               setState(() => _selectedCategory = cat);
@@ -231,171 +216,104 @@ class _UserGuidePageState extends State<UserGuidePage> {
                     },
                   ),
                 ),
-                const SizedBox(height: 16),
-
-                // Guide Items List
-                Expanded(
-                  child: _isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (filteredItems.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 40),
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.search_off, size: 48, color: Colors.grey.withValues(alpha: 0.5)),
-                                        const SizedBox(height: 12),
-                                        const Text(
-                                          'No matching guide articles found.',
-                                          style: TextStyle(color: Colors.grey, fontSize: 13),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              else
-                                ...filteredItems.map((item) {
-                                  final routeStr = item['route'] as String?;
-                                  final hasRoute = routeStr != null && routeStr.isNotEmpty;
-                                  return Container(
-                                    margin: const EdgeInsets.only(bottom: 12),
-                                    child: GlassmorphismCard(
-                                      padding: EdgeInsets.zero,
-                                      child: ExpansionTile(
-                                        title: Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                color: (item['color'] as Color).withValues(alpha: 0.12),
-                                                borderRadius: BorderRadius.circular(10),
-                                              ),
-                                              child: Icon(
-                                                item['icon'] as IconData,
-                                                color: item['color'] as Color,
-                                                size: 18,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                item['title'] as String,
-                                                style: TextStyle(
-                                                  fontFamily: 'Inter',
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 14,
-                                                  color: textColor,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        subtitle: Padding(
-                                          padding: const EdgeInsets.only(left: 38.0, top: 4.0),
-                                          child: Text(
-                                            item['summary'] as String,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: isDark ? Colors.white54 : Colors.black45,
-                                            ),
-                                          ),
-                                        ),
-                                        children: [
-                                          Padding(
-                                            padding: const EdgeInsets.only(left: 16.0, right: 16.0, bottom: 16.0, top: 8.0),
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                ...(item['steps'] as List<dynamic>).map((step) {
-                                                  return Padding(
-                                                    padding: const EdgeInsets.only(bottom: 8.0),
-                                                    child: Row(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Container(
-                                                          margin: const EdgeInsets.only(top: 5),
-                                                          width: 6,
-                                                          height: 6,
-                                                          decoration: BoxDecoration(
-                                                            color: item['color'] as Color,
-                                                            shape: BoxShape.circle,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 10),
-                                                        Expanded(
-                                                          child: Text(
-                                                            step as String,
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              height: 1.4,
-                                                              color: isDark ? Colors.white70 : Colors.black87,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  );
-                                                }),
-                                                if (hasRoute) ...[
-                                                  const SizedBox(height: 12),
-                                                  Center(
-                                                    child: ElevatedButton.icon(
-                                                      style: ElevatedButton.styleFrom(
-                                                        backgroundColor: item['color'] as Color,
-                                                        foregroundColor: Colors.white,
-                                                        shape: RoundedRectangleBorder(
-                                                          borderRadius: BorderRadius.circular(12),
-                                                        ),
-                                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                                      ),
-                                                      onPressed: () {
-                                                        if (routeStr.startsWith('/')) {
-                                                          GoRouter.of(context).go(routeStr);
-                                                        } else {
-                                                          if (routeStr == 'savings-goals') {
-                                                            Navigator.push(
-                                                              context,
-                                                              MaterialPageRoute(builder: (context) => const SavingsGoalsPage()),
-                                                            );
-                                                          } else if (routeStr == 'categories') {
-                                                            Navigator.push(
-                                                              context,
-                                                              MaterialPageRoute(builder: (context) => const CategoriesPage()),
-                                                            );
-                                                          } else if (routeStr == 'debt-tracker') {
-                                                            Navigator.push(
-                                                              context,
-                                                              MaterialPageRoute(builder: (context) => const DebtsPage()),
-                                                            );
-                                                          }
-                                                        }
-                                                      },
-                                                      icon: const Icon(Icons.open_in_new, size: 16),
-                                                      label: Text('Go to ${item['category']}'),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                }),
-
-                              const SizedBox(height: 32),
-                            ],
-                          ),
-                        ),
-                ),
               ],
             ),
+          ),
+          child: Column(
+            children: [
+              const ScrollHairline(),
+
+              // Guide Items List
+              Expanded(
+                child: _isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 8,
+                          children: [
+                            if (filteredItems.isEmpty)
+                              const EmptyState('No matching guide articles found.', icon: Icons.search_off)
+                            else
+                              ...filteredItems.map((item) {
+                                final routeStr = item['route'] as String?;
+                                final hasRoute = routeStr != null && routeStr.isNotEmpty;
+                                return GlassmorphismCard(
+                                  padding: EdgeInsets.zero,
+                                  child: ExpansionTile(
+                                    leading: IconTile(item['icon'] as IconData),
+                                    // The tile already shows a symbol, so the emoji in front of the title stays out.
+                                    title: Text((item['title'] as String).replaceFirst(RegExp(r'^\W+'), ''), style: text.titleSmall),
+                                    subtitle: Text(item['summary'] as String, style: text.bodySmall),
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4, bottom: 12),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            ...(item['steps'] as List<dynamic>).map((step) {
+                                              return Padding(
+                                                padding: const EdgeInsets.only(bottom: 8),
+                                                child: Row(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Container(
+                                                      margin: const EdgeInsets.only(top: 8),
+                                                      width: 4,
+                                                      height: 4,
+                                                      decoration: BoxDecoration(
+                                                        color: palette.muted,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 12),
+                                                    Expanded(child: Text(step as String, style: text.bodyMedium)),
+                                                  ],
+                                                ),
+                                              );
+                                            }),
+                                            if (hasRoute) ...[
+                                              const SizedBox(height: 8),
+                                              OutlinedButton.icon(
+                                                onPressed: () {
+                                                  if (routeStr.startsWith('/')) {
+                                                    openGuideRoute(context, routeStr);
+                                                  } else {
+                                                    if (routeStr == 'savings-goals') {
+                                                      Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute<void>(builder: (context) => const SavingsGoalsPage()),
+                                                      );
+                                                    } else if (routeStr == 'categories') {
+                                                      Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute<void>(builder: (context) => const CategoriesPage()),
+                                                      );
+                                                    } else if (routeStr == 'debt-tracker') {
+                                                      Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute<void>(builder: (context) => const DebtsPage()),
+                                                      );
+                                                    }
+                                                  }
+                                                },
+                                                icon: const Icon(Icons.open_in_new, size: 16),
+                                                label: Text('Go to ${item['category']}'),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       ),

@@ -49,15 +49,11 @@ class EvaluationEngine implements FinancialEngine {
     String clarificationPrompt = "";
     String reasoningStrength = "High";
 
-    if (coverage < 50.0 && rawData.transactions.isNotEmpty) {
-      needsClarification = true;
-      clarificationPrompt = "I found some records, but over 50% of your transactions are uncategorized (e.g. Swiggy or Uber). Should I dynamically categorize Swiggy/Zomato to 'Food' and Uber/Ola to 'Transport' to improve details?";
-      reasoningStrength = "Medium";
-    }
+    if (coverage < 50.0 && rawData.transactions.isNotEmpty) reasoningStrength = "Medium";
 
     if (plan.confidence < 0.7) {
       needsClarification = true;
-      clarificationPrompt = "I'm not fully sure of the merchant or category. Did you mean groceries, food delivery, or recent ATM cash withdrawals?";
+      clarificationPrompt = "I'm not sure what you're asking about. Try naming a month, a category or a merchant.";
       reasoningStrength = "Low";
     }
 

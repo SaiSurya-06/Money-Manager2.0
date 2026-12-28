@@ -1,5 +1,6 @@
 import '../capability.dart';
 import '../models/financial_risk.dart';
+import '../month_end_projection.dart';
 
 class RiskAnalyzer implements Capability<FinancialRisk> {
   @override
@@ -21,10 +22,9 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
 
   @override
   Future<FinancialRisk> execute(OrchestratorContext context) async {
-    final incomeAnalysis = context.incomeAnalysis;
     final expenseAnalysis = context.expenseAnalysis;
 
-    final double monthlyIncome = incomeAnalysis?.totalIncome ?? 0.0;
+    final double monthlyIncome = context.ratedIncome;
     final double monthlyExpense = expenseAnalysis?.totalExpense ?? 0.0;
 
     // 1. Calculate Total Balance (excluding Credit Card debt)
@@ -32,25 +32,32 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
         .where((acc) => acc.type != 'Credit Card')
         .fold(0.0, (sum, acc) => sum + acc.balance);
 
-    // 2. Cash Runway (in months)
-    final double runway = monthlyExpense > 0 ? totalBalance / monthlyExpense : 12.0;
+    // 2. Cash Runway (in months), against a whole month of spending: so far plus what earlier
+    // months spent on the days still to come. With no earlier month, against the spending so
+    // far, so a new user's day-1 rent is not read as a month 31 times over (A3).
+    final int? usualMinor = monthEndSpendMinor(spendingRows(context.snapshot.transactions), context.snapshot.selectedDate);
+    final double monthSpend = usualMinor != null ? usualMinor / 100 : monthlyExpense;
+    final double? runway = monthSpend > 0 ? totalBalance / monthSpend : null;
 
-    // 3. DTI
-    final double debtPayments = context.snapshot.debts.fold(0.0, (sum, d) => sum + d.monthlyPayment);
+    // 3. DTI, on the usual income before payday (A3)
+    final double debtPayments = context.snapshot.debts
+        .where((d) => d.withLinkedBalance(context.snapshot.accounts).balanceMinorUnits > 0) // a paid-off debt keeps its row and EMI (A6); a linked one is paid off with its account (FR-2)
+        .fold(0.0, (sum, d) => sum + d.monthlyPayment);
     final double dti = monthlyIncome > 0 ? debtPayments / monthlyIncome : (debtPayments > 0 ? 1.0 : 0.0);
 
-    // 4. Overspending Probability (using budget limits vs actuals)
+    // 4. Overspending Probability (using budget limits vs what their own categories spent, A7)
     final double limits = context.totalBudgetLimits ?? 0.0;
+    final double budgetedSpent = context.budgetedSpent ?? monthlyExpense;
     double overspendProb = 0.0;
     if (limits > 0) {
-      if (monthlyExpense > limits) {
+      if (budgetedSpent > limits) {
         overspendProb = 1.0;
       } else {
         // Extrapolate daily burn rate to month end
         final now = context.snapshot.selectedDate;
         final totalDays = DateTime(now.year, now.month + 1, 0).day;
         final elapsedDays = now.day > 0 ? now.day : 1;
-        final projected = (monthlyExpense / elapsedDays) * totalDays;
+        final projected = (budgetedSpent / elapsedDays) * totalDays;
         
         if (projected > limits) {
           overspendProb = ((projected - limits) / limits * 2.0).clamp(0.1, 0.95);
@@ -66,7 +73,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
       collapseProb = 1.0;
     } else {
       // Remaining budget to spend vs cash on hand
-      final double remainingBudget = limits > monthlyExpense ? limits - monthlyExpense : 0.0;
+      final double remainingBudget = limits > budgetedSpent ? limits - budgetedSpent : 0.0;
       if (remainingBudget > totalBalance) {
         collapseProb = ((remainingBudget - totalBalance) / totalBalance).clamp(0.2, 0.95);
       }
@@ -76,7 +83,9 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     final List<String> factors = [];
     String level = 'Low';
 
-    if (runway < 1.0) {
+    if (runway == null) {
+      // Nothing to divide by: no runway claim either way.
+    } else if (runway < 1.0) {
       factors.add('Runway: Emergency reserves cover less than 1 month of spending.');
       level = 'High';
     } else if (runway < 3.0) {
@@ -107,7 +116,7 @@ class RiskAnalyzer implements Capability<FinancialRisk> {
     }
 
     final reason = 'Financial risk is evaluated as $level. '
-        'Your cash runway is ${runway.toStringAsFixed(1)} months, '
+        '${runway == null ? 'No spending is recorded this month, so cash runway is unknown' : 'Your cash runway is ${runway.toStringAsFixed(1)} months'}, '
         'and Debt-To-Income ratio is ${(dti * 100).toStringAsFixed(0)}%.';
 
     return FinancialRisk(

@@ -1,509 +1,599 @@
 // lib/theme/app_theme.dart
-// GENERATED — edit AppColors to adjust master design tokens.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// ─── COLOR TOKENS ──────────────────────────────────────────────────────────
+import '../widgets/common/premium_background.dart';
+
+/// Fixed colours. For anything that differs between the dark and light theme use [AppPalette].
 abstract class AppColors {
   // Dark palette
   static const darkBackground   = Color(0xFF0B0B10);
-  static const darkSurface      = Color(0xFF141420);
-  static const darkSurfaceVar   = Color(0xFF1C1C2E);
-  static const darkDivider      = Color(0xFF2A2A3E);
   static const darkOnSurface    = Color(0xFFEAEAF0);
-  static const darkOnSurfaceMut = Color(0xFF9090A8);
 
   // Light palette
-  static const lightBackground  = Color(0xFFFFFFFF);
-  static const lightSurface     = Color(0xFFF8F9FA);
-  static const lightSurfaceVar  = Color(0xFFEDEEF2);
-  static const lightDivider     = Color(0xFFD8D9E2);
+  static const lightBackground  = Color(0xFFF4F4F8);
   static const lightOnSurface   = Color(0xFF0D0D1A);
-  static const lightOnSurfaceMut= Color(0xFF5A5A72);
+  static const lightOnSurfaceMut = Color(0xFF5A5A72);
 
   // Semantic — shared
   static const gold             = Color(0xFFD4AF37); // primary gold token
-  static const goldHighlightDk  = Color(0xFFFFD700); // dark-mode highlights only
-  static const goldHighlightLt  = Color(0xFFB8960C); // light-mode (contrast-safe)
   static const expense          = Color(0xFFE53935);
   static const expenseDark      = Color(0xFFC62828); // small text on light bg
   static const income           = Color(0xFF00E676); // dark mode
-  static const incomeLight      = Color(0xFF2ECC71); // light mode
-  static const incomeLightText  = Color(0xFF1A8A4A); // body text on white
   static const error            = Color(0xFFCF6679); // Material error (not expense)
   static const shimmerBase      = Color(0xFF1C1C2E); // dark shimmer
   static const shimmerHighlight = Color(0xFF2E2E45); // dark shimmer highlight
   static const shimmerBaseLt    = Color(0xFFE8E9EF); // light shimmer
   static const shimmerHighLt    = Color(0xFFF4F5F8); // light shimmer highlight
+  static const dialogDark       = Color(0xFF1E1E2E); // dialogs and sheets, dark mode
+  static const inkDark          = Color(0xFF1A1A26); // dark text on light surfaces
+  static const mutedText        = Color(0xFF6C6C7D);
 }
 
-/// ─── TYPOGRAPHY ────────────────────────────────────────────────────────────
-class AppTypography {
-  static const _base = TextStyle(fontFamily: 'Roboto', letterSpacing: 0.15);
+/// Colours by meaning, for the current theme. Text colours here pass 4.5:1 on the page and on glass.
+class AppPalette {
+  const AppPalette._({
+    required this.dark,
+    required this.ink,
+    required this.muted,
+    required this.gold,
+    required this.income,
+    required this.expense,
+    required this.incomeMark,
+    required this.expenseMark,
+    required this.canvas,
+    required this.raised,
+    required this.well,
+    required this.line,
+    required this.glass,
+    required this.lamp,
+    required this.cool,
+  });
 
-  static final displayLarge  = _base.copyWith(fontSize: 57, fontWeight: FontWeight.w300, letterSpacing: -0.25);
-  static final displayMedium = _base.copyWith(fontSize: 45, fontWeight: FontWeight.w300);
-  static final headlineLarge = _base.copyWith(fontSize: 32, fontWeight: FontWeight.w600);
-  static final headlineMedium= _base.copyWith(fontSize: 28, fontWeight: FontWeight.w600);
-  static final headlineSmall = _base.copyWith(fontSize: 24, fontWeight: FontWeight.w600);
-  static final titleLarge    = _base.copyWith(fontSize: 22, fontWeight: FontWeight.w500);
-  static final titleMedium   = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w500, letterSpacing: 0.15);
-  static final titleSmall    = _base.copyWith(fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 0.1);
-  static final bodyLarge     = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w400);
-  static final bodyMedium    = _base.copyWith(fontSize: 14, fontWeight: FontWeight.w400, letterSpacing: 0.25);
-  static final bodySmall     = _base.copyWith(fontSize: 12, fontWeight: FontWeight.w400, letterSpacing: 0.4);
-  static final labelLarge    = _base.copyWith(fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 0.1);
-  static final labelMedium   = _base.copyWith(fontSize: 12, fontWeight: FontWeight.w500, letterSpacing: 0.5);
-  static final labelSmall    = _base.copyWith(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.5);
+  static AppPalette of(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? _dark : _light;
 
-  // Financial-specific
-  static final netWorthValue = _base.copyWith(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.5);
-  static final transactionAmount = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w600);
-  static final currencySymbol = _base.copyWith(fontSize: 14, fontWeight: FontWeight.w400);
+  final bool dark;
+
+  /// Main text, and secondary text.
+  final Color ink, muted;
+
+  /// Gold as text or an icon: what is selected or can be tapped. Buttons are filled with [AppColors.gold].
+  final Color gold;
+
+  /// Money in or under budget. Money out, over budget, errors and delete.
+  final Color income, expense;
+
+  /// The same two as bars, lines and slices of a chart. Their lightness differs too, so they stay apart for someone
+  /// who does not see red and green as different.
+  final Color incomeMark, expenseMark;
+
+  /// The page itself, and what floats above it (dialogs, menus).
+  final Color canvas, raised;
+
+  /// Something pressed into the glass (fields, bar tracks), and a hairline.
+  final Color well, line;
+
+  /// The fill of a glass surface, from the lit corner to the far one.
+  final List<Color> glass;
+
+  /// The light in the room: a warm lamp and cool daylight.
+  final Color lamp, cool;
+
+  /// The phone's own bars: no colour of theirs, and icons that read on the page.
+  SystemUiOverlayStyle get systemBars => (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: canvas,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      );
+
+  /// [color] as text or an icon: a colour someone picked, or one made for the other theme, moved towards the ink
+  /// until it reads at 4.5:1 on the page and on what floats above it. [tint] is how much of that colour already lies
+  /// under it. Small text on a card needs [pane] as its [ground]; an icon there reads without, and keeps more colour.
+  Color legible(Color color, {double tint = 0, Color? ground}) {
+    // Of page and raised, the one that is closer to the ink.
+    final surface = Color.alphaBlend(color.withValues(alpha: tint), ground ?? (dark ? raised : canvas));
+    double contrast(Color c) {
+      final a = c.computeLuminance() + 0.05, b = surface.computeLuminance() + 0.05;
+      return a > b ? a / b : b / a;
+    }
+
+    var result = color;
+    for (var step = 1; step <= 10 && contrast(result) < 4.5; step++) {
+      result = Color.lerp(color, ink, step / 10)!;
+    }
+    return result;
+  }
+
+  /// A card where its glass is lightest.
+  Color get pane => Color.alphaBlend(glass.first, raised);
+
+  /// The ground of a field or a track. In the light it is opaque: seen through, the gold light of a hero turns it tan.
+  Color get field => dark ? well : Color.alphaBlend(well, raised);
+
+  /// Gold under what is chosen, and under an icon without a colour of its own.
+  Color get goldTint => AppColors.gold.withValues(alpha: dark ? 0.18 : 0.28);
+
+  /// The outline of the chosen one among several, so that it is not told by its hue alone.
+  Color chosen([Color? color]) => (color ?? gold).withValues(alpha: dark ? 0.6 : 0.8);
+
+  /// The parts of a whole, from the largest to the smallest: one gold in five steps, each still apart from the next
+  /// and from the card.
+  List<Color> get goldSteps => dark
+      ? [for (final alpha in const [1.0, 0.74, 0.54, 0.4, 0.29]) gold.withValues(alpha: alpha)]
+      : const [Color(0xFF7D5F05), Color(0xFF9F7D17), Color(0xFFC09B2E), Color(0xFFD8BC5E), Color(0xFFE2CC8C)];
+
+  /// The soft shadow under a pane. On the dark page there is nothing for it to darken.
+  List<BoxShadow>? get shadow =>
+      dark ? null : const [BoxShadow(color: Color(0x0F0D0D1A), blurRadius: 24, offset: Offset(0, 8))];
+
+  /// The palette's shade for a state that a shared rule (healthScoreBand, safeTodayNote) names with a stock colour.
+  Color state(Color? color) => switch (color) {
+        Colors.greenAccent || Colors.tealAccent || Colors.green => income,
+        Colors.orangeAccent => gold,
+        AppColors.expense => expense,
+        null => ink,
+        _ => muted,
+      };
+
+  static const _dark = AppPalette._(
+    dark: true,
+    ink: AppColors.darkOnSurface,
+    muted: Color(0xFFB8B8CB), // 4.5:1 even where the lamp of a hero is brightest
+    gold: AppColors.gold,
+    income: Color(0xFF3DDC97),
+    expense: Color(0xFFFF7B73),
+    incomeMark: Color(0xFF35B57E),
+    expenseMark: Color(0xFFD13F37),
+    canvas: AppColors.darkBackground,
+    raised: Color(0xFF1C1C26),
+    well: Color(0x4D000000),
+    line: Color(0x1AFFFFFF),
+    glass: [Color(0x17FFFFFF), Color(0x0AFFFFFF)],
+    lamp: Color(0xFFE8A93A),
+    cool: Color(0xFF5B6AA8),
+  );
+
+  static const _light = AppPalette._(
+    dark: false,
+    ink: AppColors.lightOnSurface,
+    muted: AppColors.lightOnSurfaceMut,
+    gold: Color(0xFF735700),
+    income: Color(0xFF116535), // 4.5:1 on the engraving of a hero too
+    expense: AppColors.expenseDark,
+    incomeMark: Color(0xFF2E9E68),
+    expenseMark: Color(0xFFB3261E),
+    canvas: AppColors.lightBackground,
+    raised: Color(0xFFFFFFFF),
+    well: Color(0x0D0D0D1A),
+    line: Color(0x1A0D0D1A),
+    glass: [Color(0xE6FFFFFF), Color(0x99FFFFFF)],
+    lamp: Color(0xFFF5C65A),
+    cool: Color(0xFFB9C2EE),
+  );
 }
 
-/// ─── THEME DATA ────────────────────────────────────────────────────────────
+/// The rim of every glass surface. It catches the lamp at the top left and fades towards the far corner.
+class GlassEdge extends ShapeBorder {
+  const GlassEdge(this.radius, {required this.dark});
+
+  final BorderRadius radius;
+  final bool dark;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => Path()..addRRect(radius.toRRect(rect));
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => getOuterPath(rect);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    canvas.drawRRect(
+      radius.toRRect(rect).deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0x57FFE9BF), Color(0x1FFFFFFF), Color(0x0FFFFFFF)]
+              : const [Color(0x00FFFFFF), Color(0x140D0D1A), Color(0x1F0D0D1A)],
+          stops: const [0, 0.4, 1],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  ShapeBorder scale(double t) => GlassEdge(radius * t, dark: dark);
+
+  @override
+  bool operator ==(Object other) => other is GlassEdge && other.radius == radius && other.dark == dark;
+
+  @override
+  int get hashCode => Object.hash(radius, dark);
+}
+
+/// Gives every page its own lit canvas. The light belongs to the page, so nothing shows through while one page
+/// replaces another; pages only make their Scaffold transparent.
+class _LitPageTransitions extends PageTransitionsBuilder {
+  const _LitPageTransitions(this.base);
+
+  final PageTransitionsBuilder base;
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition => base.delegatedTransition;
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
+          Animation<double> secondaryAnimation, Widget child) =>
+      base.buildTransitions(route, context, animation, secondaryAnimation, PremiumBackground(child: child));
+}
+
+/// The type scale: 11 12 14 16 20 24 32 40 48, each on a line height that is a multiple of 4.
+/// Pages use these through Theme.of(context).textTheme. 11 is for chart axes, calendar cells and badges only.
+TextTheme _typeScale(Color ink, Color muted) {
+  TextStyle s(double size, double line, FontWeight weight, {double tracking = 0, Color? color}) => TextStyle(
+        fontSize: size,
+        height: line / size,
+        fontWeight: weight,
+        letterSpacing: tracking,
+        leadingDistribution: TextLeadingDistribution.even,
+        color: color ?? ink,
+      );
+  const bold = FontWeight.w600, medium = FontWeight.w500, regular = FontWeight.w400;
+  return TextTheme(
+    displayLarge: s(48, 56, bold, tracking: -1),
+    displayMedium: s(40, 48, bold, tracking: -0.5), // the one lead figure of a page
+    displaySmall: s(32, 40, bold, tracking: -0.5),
+    headlineLarge: s(32, 40, bold, tracking: -0.5),
+    headlineMedium: s(24, 32, bold, tracking: -0.25),
+    headlineSmall: s(20, 28, bold),
+    titleLarge: s(20, 28, bold),
+    titleMedium: s(16, 24, bold),
+    titleSmall: s(14, 20, bold),
+    bodyLarge: s(16, 24, regular),
+    bodyMedium: s(14, 20, regular),
+    bodySmall: s(12, 16, regular, color: muted),
+    labelLarge: s(14, 20, medium),
+    labelMedium: s(12, 16, medium, color: muted),
+    labelSmall: s(11, 16, medium, color: muted),
+  );
+}
+
+/// The value of a dropdown: bodyLarge on a tight line. A dropdown clips its value to a box one font size high, which
+/// cuts the tails off g and y once the phone's text is larger than normal.
+extension DropdownText on TextTheme {
+  TextStyle? get dropdown => bodyLarge?.copyWith(height: 1, leadingDistribution: TextLeadingDistribution.proportional);
+}
+
 class AppTheme {
-  static ThemeData get dark => _buildTheme(Brightness.dark);
-  static ThemeData get light => _buildTheme(Brightness.light);
+  static ThemeData get dark => _buildTheme(AppPalette._dark);
+  static ThemeData get light => _buildTheme(AppPalette._light);
 
   // Backwards compatibility getters
   static ThemeData get darkTheme => dark;
   static ThemeData get lightTheme => light;
 
-  static ThemeData _buildTheme(Brightness brightness) {
-    final isDark = brightness == Brightness.dark;
-
-    final background   = isDark ? AppColors.darkBackground   : AppColors.lightBackground;
-    final surface      = isDark ? AppColors.darkSurface      : AppColors.lightSurface;
-    final surfaceVar   = isDark ? AppColors.darkSurfaceVar   : AppColors.lightSurfaceVar;
-    final onSurface    = isDark ? AppColors.darkOnSurface    : AppColors.lightOnSurface;
-    final onSurfaceMut = isDark ? AppColors.darkOnSurfaceMut : AppColors.lightOnSurfaceMut;
-    final divider      = isDark ? AppColors.darkDivider      : AppColors.lightDivider;
-    final incomeColor  = isDark ? AppColors.income           : AppColors.incomeLight;
-    final goldHL       = isDark ? AppColors.goldHighlightDk  : AppColors.goldHighlightLt;
-
-    final colorScheme = ColorScheme(
-      brightness:           brightness,
-      primary:              AppColors.gold,
-      onPrimary:            AppColors.darkBackground,
-      primaryContainer:     isDark ? const Color(0xFF2A2410) : const Color(0xFFFFF8DC),
-      onPrimaryContainer:   isDark ? AppColors.goldHighlightDk : AppColors.goldHighlightLt,
-      secondary:            incomeColor,
-      onSecondary:          AppColors.darkBackground,
-      secondaryContainer:   isDark ? const Color(0xFF003320) : const Color(0xFFDCF5E8),
-      onSecondaryContainer: isDark ? AppColors.income : AppColors.incomeLightText,
-      error:                AppColors.error,
-      onError:              Colors.white,
-      errorContainer:       isDark ? const Color(0xFF370B1E) : const Color(0xFFFFDAD6),
-      onErrorContainer:     isDark ? const Color(0xFFFFB3BA) : const Color(0xFF410002),
-      surface:              surface,
-      onSurface:            onSurface,
-      surfaceContainerHighest: surfaceVar,
-      outline:              divider,
-      outlineVariant:       divider.withValues(alpha: 0.5),
-      scrim:                Colors.black87,
-      inverseSurface:       onSurface,
-      onInverseSurface:     surface,
-      inversePrimary:       AppColors.gold,
+  static ThemeData _buildTheme(AppPalette c) {
+    final text = _typeScale(c.ink, c.muted);
+    const onGold = AppColors.darkBackground;
+    RoundedRectangleBorder rounded(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+    GlassEdge glassEdge(double r) => GlassEdge(BorderRadius.circular(r), dark: c.dark);
+    OutlineInputBorder fieldBorder(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    WidgetStateProperty<T> selected<T>(T on, T off) =>
+        WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? on : off);
+    final filledButton = ElevatedButton.styleFrom(
+      backgroundColor: AppColors.gold,
+      foregroundColor: onGold,
+      disabledBackgroundColor: c.line,
+      disabledForegroundColor: c.muted,
+      iconColor: onGold, // without it Flutter paints icons in the primary colour: gold on gold
+      disabledIconColor: c.muted,
+      elevation: 0,
+      minimumSize: const Size(64, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      shape: rounded(12),
+      textStyle: text.titleSmall,
     );
 
     return ThemeData(
-      useMaterial3:    true,
-      brightness:      brightness,
-      colorScheme:     colorScheme,
-      scaffoldBackgroundColor: background,
-      canvasColor:     surface,
-      cardColor:       surface,
-      dividerColor:    divider,
+      useMaterial3: true,
+      brightness: c.dark ? Brightness.dark : Brightness.light,
+      colorScheme: ColorScheme(
+        brightness: c.dark ? Brightness.dark : Brightness.light,
+        primary: AppColors.gold,
+        onPrimary: onGold,
+        primaryContainer: c.dark ? const Color(0xFF332A12) : const Color(0xFFF7E9BE),
+        onPrimaryContainer: c.dark ? const Color(0xFFF3D98B) : c.gold,
+        secondary: AppColors.gold,
+        onSecondary: onGold,
+        secondaryContainer: c.dark ? const Color(0xFF332A12) : const Color(0xFFF7E9BE),
+        onSecondaryContainer: c.dark ? const Color(0xFFF3D98B) : c.gold,
+        error: c.expense,
+        onError: c.dark ? onGold : Colors.white,
+        errorContainer: c.dark ? const Color(0xFF3A1618) : const Color(0xFFFFDAD6),
+        onErrorContainer: c.dark ? const Color(0xFFFFB3AD) : const Color(0xFF410002),
+        surface: c.canvas,
+        onSurface: c.ink,
+        onSurfaceVariant: c.muted,
+        surfaceContainerHighest: c.raised,
+        surfaceContainerHigh: c.raised,
+        surfaceContainer: c.raised,
+        surfaceContainerLow: c.raised,
+        outline: c.line,
+        outlineVariant: c.line,
+        scrim: Colors.black,
+        inverseSurface: c.ink,
+        onInverseSurface: c.canvas,
+        inversePrimary: AppColors.gold,
+      ),
+      textTheme: text,
+      // Stays opaque: the privacy cover hides balances with it.
+      scaffoldBackgroundColor: c.canvas,
+      canvasColor: c.raised,
+      cardColor: c.raised,
+      dividerColor: c.line,
+      hintColor: c.muted,
+      splashColor: AppColors.gold.withValues(alpha: 0.10),
+      highlightColor: AppColors.gold.withValues(alpha: 0.06),
+      iconTheme: IconThemeData(color: c.ink, size: 24),
+      pageTransitionsTheme: PageTransitionsTheme(builders: {
+        for (final platform in TargetPlatform.values)
+          platform: _LitPageTransitions(
+              const PageTransitionsTheme().builders[platform] ?? const ZoomPageTransitionsBuilder()),
+      }),
 
-      // ── AppBar ──────────────────────────────────────────────────────────
+      // Bars
       appBarTheme: AppBarTheme(
-        backgroundColor:    background,
-        foregroundColor:    onSurface,
-        surfaceTintColor:   Colors.transparent,
-        elevation:          0,
-        scrolledUnderElevation: 1,
-        shadowColor:        divider,
-        titleTextStyle:     AppTypography.titleLarge.copyWith(color: onSurface),
-        iconTheme:          IconThemeData(color: onSurface),
-        actionsIconTheme:   IconThemeData(color: onSurface),
-        systemOverlayStyle: isDark
-            ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent)
-            : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+        backgroundColor: Colors.transparent,
+        foregroundColor: c.ink,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: text.titleLarge,
+        systemOverlayStyle: c.systemBars,
       ),
-
-      // ── Navigation Bar (bottom) ─────────────────────────────────────────
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor:          surface,
-        indicatorColor:           AppColors.gold.withValues(alpha: 0.15),
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return const IconThemeData(color: AppColors.gold, size: 24);
-          }
-          return IconThemeData(color: onSurfaceMut, size: 24);
-        }),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return AppTypography.labelMedium.copyWith(color: AppColors.gold);
-          }
-          return AppTypography.labelMedium.copyWith(color: onSurfaceMut);
-        }),
-        elevation: 4,
-        shadowColor: Colors.black45,
-        overlayColor: WidgetStateProperty.all(AppColors.gold.withValues(alpha: 0.08)),
-      ),
-
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor:      surface,
-        selectedItemColor:    AppColors.gold,
-        unselectedItemColor:  onSurfaceMut,
-        selectedIconTheme:    const IconThemeData(color: AppColors.gold, size: 24),
-        unselectedIconTheme:  IconThemeData(color: onSurfaceMut, size: 24),
-        selectedLabelStyle:   AppTypography.labelMedium.copyWith(color: AppColors.gold, fontWeight: FontWeight.bold),
-        unselectedLabelStyle: AppTypography.labelMedium.copyWith(color: onSurfaceMut),
+        backgroundColor: Colors.transparent,
+        selectedItemColor: c.gold,
+        unselectedItemColor: c.muted,
+        selectedLabelStyle: text.labelMedium!.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: text.labelMedium,
         showUnselectedLabels: true,
-        type:                 BottomNavigationBarType.fixed,
-        elevation:            8,
-      ),
-
-      // ── Navigation Rail ─────────────────────────────────────────────────
-      navigationRailTheme: NavigationRailThemeData(
-        backgroundColor:   surface,
-        indicatorColor:    AppColors.gold.withValues(alpha: 0.15),
-        selectedIconTheme: const IconThemeData(color: AppColors.gold, size: 24),
-        unselectedIconTheme: IconThemeData(color: onSurfaceMut, size: 24),
-        selectedLabelTextStyle: AppTypography.labelMedium.copyWith(color: AppColors.gold),
-        unselectedLabelTextStyle: AppTypography.labelMedium.copyWith(color: onSurfaceMut),
+        type: BottomNavigationBarType.fixed,
         elevation: 0,
       ),
-
-      // ── Card ────────────────────────────────────────────────────────────
-      cardTheme: CardThemeData(
-        color:        surface,
-        elevation:    isDark ? 0 : 1,
-        shadowColor:  Colors.black26,
-        surfaceTintColor: Colors.transparent,
-        shape:        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side:         BorderSide(color: divider, width: 1),
-        ),
-        margin:       const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      ),
-
-      // ── Elevated Button ─────────────────────────────────────────────────
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor:    AppColors.gold,
-          foregroundColor:    AppColors.darkBackground,
-          disabledBackgroundColor: divider,
-          disabledForegroundColor: onSurfaceMut,
-          elevation:          0,
-          shape:              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding:            const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          textStyle:          AppTypography.labelLarge,
-        ),
-      ),
-
-      // ── Outlined Button ─────────────────────────────────────────────────
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor:  onSurface,
-          side:             BorderSide(color: divider, width: 1),
-          shape:            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding:          const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          textStyle:        AppTypography.labelLarge,
-        ),
-      ),
-
-      // ── Text Button ─────────────────────────────────────────────────────
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.gold,
-          textStyle:       AppTypography.labelLarge,
-          shape:           RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-      ),
-
-      // ── FAB ─────────────────────────────────────────────────────────────
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor:  AppColors.gold,
-        foregroundColor:  AppColors.darkBackground,
-        elevation:        4,
-        shape:            RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side:         BorderSide(color: goldHL.withValues(alpha: 0.4), width: 1),
-        ),
-        extendedTextStyle: AppTypography.labelLarge.copyWith(color: AppColors.darkBackground),
-      ),
-
-      // ── Input Decoration ────────────────────────────────────────────────
-      inputDecorationTheme: InputDecorationTheme(
-        filled:          true,
-        fillColor:       surfaceVar,
-        contentPadding:  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border:          OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:   BorderSide(color: divider),
-        ),
-        enabledBorder:   OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:   BorderSide(color: divider),
-        ),
-        focusedBorder:   OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:   const BorderSide(color: AppColors.gold, width: 2),
-        ),
-        errorBorder:     OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:   const BorderSide(color: AppColors.expense, width: 1),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:   const BorderSide(color: AppColors.expense, width: 2),
-        ),
-        hintStyle:       AppTypography.bodyMedium.copyWith(color: onSurfaceMut),
-        labelStyle:      AppTypography.bodyMedium.copyWith(color: onSurfaceMut),
-        floatingLabelStyle: AppTypography.labelMedium.copyWith(color: AppColors.gold),
-        prefixIconColor: onSurfaceMut,
-        suffixIconColor: onSurfaceMut,
-        errorStyle:      AppTypography.bodySmall.copyWith(color: AppColors.expense),
-      ),
-
-      // ── Chip ────────────────────────────────────────────────────────────
-      chipTheme: ChipThemeData(
-        backgroundColor:   surfaceVar,
-        selectedColor:     AppColors.gold.withValues(alpha: 0.18),
-        disabledColor:     divider,
-        labelStyle:        AppTypography.labelMedium.copyWith(color: onSurface),
-        secondaryLabelStyle: AppTypography.labelMedium.copyWith(color: AppColors.gold),
-        side:              BorderSide(color: divider),
-        shape:             RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        padding:           const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        iconTheme:         IconThemeData(color: onSurfaceMut, size: 16),
-        selectedShadowColor: Colors.transparent,
-        checkmarkColor:    AppColors.gold,
-      ),
-
-      // ── Switch ──────────────────────────────────────────────────────────
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.gold;
-          return onSurfaceMut;
-        }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.gold.withValues(alpha: 0.3);
-          return divider;
-        }),
-      ),
-
-      // ── Slider ──────────────────────────────────────────────────────────
-      sliderTheme: SliderThemeData(
-        activeTrackColor:   AppColors.gold,
-        inactiveTrackColor: divider,
-        thumbColor:         AppColors.gold,
-        overlayColor:       AppColors.gold.withValues(alpha: 0.12),
-        valueIndicatorColor: surface,
-        valueIndicatorTextStyle: AppTypography.labelSmall.copyWith(color: onSurface),
-      ),
-
-      // ── Dialog ──────────────────────────────────────────────────────────
-      dialogTheme: DialogThemeData(
-        backgroundColor:  surface,
-        surfaceTintColor: Colors.transparent,
-        elevation:        8,
-        shadowColor:      Colors.black54,
-        shape:            RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        titleTextStyle:   AppTypography.headlineSmall.copyWith(color: onSurface),
-        contentTextStyle: AppTypography.bodyMedium.copyWith(color: onSurface),
-      ),
-
-      // ── Bottom Sheet ────────────────────────────────────────────────────
-      bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor:  surface,
-        modalBackgroundColor: surface,
-        surfaceTintColor: Colors.transparent,
-        elevation:        8,
-        modalElevation:   16,
-        shape:            const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        showDragHandle:   true,
-        dragHandleColor:  divider,
-      ),
-
-      // ── Drawer ──────────────────────────────────────────────────────────
-      drawerTheme: DrawerThemeData(
-        backgroundColor: surface,
-        surfaceTintColor: Colors.transparent,
-        elevation:       0,
-        shape:           const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
-        ),
-      ),
-
-      // ── List Tile ───────────────────────────────────────────────────────
-      listTileTheme: ListTileThemeData(
-        tileColor:       Colors.transparent,
-        selectedTileColor: AppColors.gold.withValues(alpha: 0.08),
-        selectedColor:   AppColors.gold,
-        iconColor:       onSurfaceMut,
-        textColor:       onSurface,
-        contentPadding:  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        shape:           RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        titleTextStyle:  AppTypography.bodyMedium.copyWith(color: onSurface),
-        subtitleTextStyle: AppTypography.bodySmall.copyWith(color: onSurfaceMut),
-      ),
-
-      // ── Tab Bar ─────────────────────────────────────────────────────────
       tabBarTheme: TabBarThemeData(
-        labelColor:         AppColors.gold,
-        unselectedLabelColor: onSurfaceMut,
-        labelStyle:         AppTypography.labelLarge,
-        unselectedLabelStyle: AppTypography.labelLarge,
-        indicator:          UnderlineTabIndicator(
+        labelColor: c.gold,
+        unselectedLabelColor: c.muted,
+        labelStyle: text.titleSmall,
+        unselectedLabelStyle: text.labelLarge,
+        indicator: UnderlineTabIndicator(
           borderSide: const BorderSide(color: AppColors.gold, width: 2),
           borderRadius: BorderRadius.circular(2),
         ),
-        indicatorSize:      TabBarIndicatorSize.label,
-        dividerColor:       divider,
-        overlayColor:       WidgetStateProperty.all(AppColors.gold.withValues(alpha: 0.06)),
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: c.line,
       ),
 
-      // ── Divider ─────────────────────────────────────────────────────────
-      dividerTheme: DividerThemeData(
-        color:    divider,
-        thickness: 1,
-        space:    1,
-      ),
-
-      // ── Progress Indicator ───────────────────────────────────────────────
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color:              AppColors.gold,
-        linearTrackColor:   divider,
-        circularTrackColor: divider,
-      ),
-
-      // ── Icon ────────────────────────────────────────────────────────────
-      iconTheme: IconThemeData(color: onSurface, size: 24),
-      primaryIconTheme: const IconThemeData(color: AppColors.gold, size: 24),
-
-      // ── SnackBar ────────────────────────────────────────────────────────
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor:    isDark ? const Color(0xFF2A2A3E) : const Color(0xFF1A1A2E),
-        contentTextStyle:   AppTypography.bodyMedium.copyWith(color: Colors.white),
-        actionTextColor:    AppColors.gold,
-        shape:              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        behavior:           SnackBarBehavior.floating,
-        elevation:          4,
-      ),
-
-      // ── Tooltip ─────────────────────────────────────────────────────────
-      tooltipTheme: TooltipThemeData(
-        decoration: BoxDecoration(
-          color:        isDark ? const Color(0xFF2E2E45) : const Color(0xFF2A2A3E),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        textStyle: AppTypography.bodySmall.copyWith(color: Colors.white),
-        padding:   const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      ),
-
-      // ── Popup Menu ──────────────────────────────────────────────────────
-      popupMenuTheme: PopupMenuThemeData(
-        color:        surface,
+      // Surfaces
+      cardTheme: CardThemeData(
+        color: c.glass.first,
+        elevation: 0,
         surfaceTintColor: Colors.transparent,
-        elevation:    4,
-        shadowColor:  Colors.black45,
-        shape:        RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle:    AppTypography.bodyMedium.copyWith(color: onSurface),
-        labelTextStyle: WidgetStateProperty.all(
-          AppTypography.bodyMedium.copyWith(color: onSurface),
-        ),
+        shape: glassEdge(16),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
-
-      // ── Date/Time Picker ─────────────────────────────────────────────────
-      datePickerTheme: DatePickerThemeData(
-        backgroundColor:      surface,
-        surfaceTintColor:     Colors.transparent,
-        headerBackgroundColor: background,
-        headerForegroundColor: onSurface,
-        dayForegroundColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.darkBackground;
-          return onSurface;
-        }),
-        dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.gold;
-          return Colors.transparent;
-        }),
-        todayForegroundColor: WidgetStateProperty.all(AppColors.gold),
-        todayBorder:          const BorderSide(color: AppColors.gold, width: 1),
-        shape:                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.raised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 24,
+        shadowColor: Colors.black54,
+        insetPadding: const EdgeInsets.all(24),
+        shape: glassEdge(24),
+        titleTextStyle: text.headlineSmall,
+        contentTextStyle: text.bodyMedium,
       ),
-
-      // ── Time Picker ──────────────────────────────────────────────────────
-      timePickerTheme: TimePickerThemeData(
-        backgroundColor: surface,
-        hourMinuteColor: surfaceVar,
-        hourMinuteTextColor: onSurface,
-        dialBackgroundColor: surfaceVar,
-        dialHandColor:   AppColors.gold,
-        dialTextColor:   onSurface,
-        dayPeriodBorderSide: BorderSide(color: divider),
-        dayPeriodColor: AppColors.gold.withValues(alpha: 0.2),
-        dayPeriodTextColor: AppColors.gold,
-        shape:           RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.raised,
+        surfaceTintColor: Colors.transparent,
+        shape: GlassEdge(const BorderRadius.vertical(top: Radius.circular(24)), dark: c.dark),
+        showDragHandle: true,
+        dragHandleColor: c.muted.withValues(alpha: 0.5),
       ),
-
-      // ── Search Bar ───────────────────────────────────────────────────────
-      searchBarTheme: SearchBarThemeData(
-        backgroundColor: WidgetStateProperty.all(surfaceVar),
-        shadowColor:     WidgetStateProperty.all(Colors.transparent),
-        shape:           WidgetStateProperty.all(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        ),
-        textStyle:       WidgetStateProperty.all(AppTypography.bodyMedium.copyWith(color: onSurface)),
-        hintStyle:       WidgetStateProperty.all(AppTypography.bodyMedium.copyWith(color: onSurfaceMut)),
-        padding:         WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 16)),
+      drawerTheme: DrawerThemeData(
+        shape: GlassEdge(const BorderRadius.horizontal(right: Radius.circular(24)), dark: c.dark),
       ),
-
-      // ── Expansion Tile ───────────────────────────────────────────────────
+      popupMenuTheme: PopupMenuThemeData(
+        color: c.raised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shape: glassEdge(16),
+        textStyle: text.bodyMedium,
+        labelTextStyle: WidgetStatePropertyAll(text.bodyMedium),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: const Color(0xFF262633),
+        contentTextStyle: text.bodyMedium!.copyWith(color: Colors.white),
+        actionTextColor: const Color(0xFFF3D98B),
+        shape: rounded(12),
+        behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.all(16),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(color: const Color(0xFF262633), borderRadius: BorderRadius.circular(8)),
+        textStyle: text.bodySmall!.copyWith(color: Colors.white),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+      dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
+      // Without this Android paints scrollbars in the highlight colour, which is gold here.
+      scrollbarTheme: ScrollbarThemeData(
+        thumbColor: WidgetStatePropertyAll(c.muted.withValues(alpha: 0.5)),
+        thickness: const WidgetStatePropertyAll(4),
+        radius: const Radius.circular(4),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: c.muted,
+        selectedColor: c.gold,
+        selectedTileColor: c.goldTint,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        shape: rounded(12),
+        titleTextStyle: text.titleSmall,
+        subtitleTextStyle: text.bodySmall,
+      ),
       expansionTileTheme: ExpansionTileThemeData(
-        backgroundColor:      Colors.transparent,
-        collapsedBackgroundColor: Colors.transparent,
-        iconColor:            AppColors.gold,
-        collapsedIconColor:   onSurfaceMut,
-        textColor:            AppColors.gold,
-        collapsedTextColor:   onSurface,
-        childrenPadding:      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        tilePadding:          const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        shape:                const Border(),
-        collapsedShape:       const Border(),
+        iconColor: c.gold,
+        collapsedIconColor: c.muted,
+        textColor: c.gold,
+        collapsedTextColor: c.ink,
+        childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        shape: const Border(),
+        collapsedShape: const Border(),
       ),
 
-      // ── Text Selection ───────────────────────────────────────────────────
+      // Buttons
+      elevatedButtonTheme: ElevatedButtonThemeData(style: filledButton),
+      filledButtonTheme: FilledButtonThemeData(style: filledButton),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: c.ink,
+          iconColor: c.gold,
+          backgroundColor: c.glass.last,
+          side: BorderSide(color: c.line),
+          minimumSize: const Size(64, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          shape: rounded(12),
+          textStyle: text.titleSmall,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: c.gold,
+          iconColor: c.gold,
+          minimumSize: const Size(48, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          textStyle: text.titleSmall,
+          shape: rounded(12),
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: AppColors.gold,
+        foregroundColor: onGold,
+        elevation: 4,
+        shape: rounded(16),
+        extendedTextStyle: text.titleSmall!.copyWith(color: onGold),
+      ),
+
+      // Choices and fields
+      chipTheme: ChipThemeData(
+        backgroundColor: c.well,
+        selectedColor: c.goldTint,
+        disabledColor: c.line,
+        labelStyle: text.labelLarge!.copyWith(
+            color: WidgetStateColor.resolveWith((states) => states.contains(WidgetState.selected) ? c.gold : c.ink)),
+        secondaryLabelStyle: text.labelLarge!.copyWith(color: c.gold),
+        side: WidgetStateBorderSide.resolveWith(
+            (states) => BorderSide(color: states.contains(WidgetState.selected) ? c.chosen() : c.line)),
+        shape: const StadiumBorder(),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        iconTheme: IconThemeData(color: c.muted, size: 16),
+        checkmarkColor: c.gold,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: selected(onGold, c.muted),
+        trackColor: selected(AppColors.gold, c.well),
+        trackOutlineColor: selected(Colors.transparent, c.line),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: selected(AppColors.gold, Colors.transparent),
+        checkColor: const WidgetStatePropertyAll(onGold),
+        side: BorderSide(color: c.muted, width: 2),
+        shape: rounded(4),
+      ),
+      radioTheme: RadioThemeData(fillColor: selected(c.gold, c.muted)),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: AppColors.gold,
+        inactiveTrackColor: c.line,
+        thumbColor: AppColors.gold,
+        overlayColor: AppColors.gold.withValues(alpha: 0.12),
+        valueIndicatorColor: c.raised,
+        valueIndicatorTextStyle: text.labelSmall!.copyWith(color: c.ink),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: c.field,
+        contentPadding: const EdgeInsets.all(16),
+        border: fieldBorder(c.line),
+        enabledBorder: fieldBorder(c.line),
+        disabledBorder: fieldBorder(c.line),
+        focusedBorder: fieldBorder(AppColors.gold, 2),
+        errorBorder: fieldBorder(c.expense),
+        focusedErrorBorder: fieldBorder(c.expense, 2),
+        errorMaxLines: 3,
+        hintStyle: text.bodyLarge!.copyWith(color: c.muted),
+        labelStyle: text.bodyLarge!.copyWith(color: c.muted),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) => text.bodyLarge!.copyWith(
+            color: states.contains(WidgetState.error)
+                ? c.expense
+                : states.contains(WidgetState.focused)
+                    ? c.gold
+                    : c.muted)),
+        prefixIconColor: c.muted,
+        suffixIconColor: c.muted,
+        helperStyle: text.bodySmall,
+        errorStyle: text.bodySmall!.copyWith(color: c.expense),
+      ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor:         AppColors.gold,
-        selectionColor:      AppColors.gold.withValues(alpha: 0.3),
+        cursorColor: AppColors.gold,
+        selectionColor: AppColors.gold.withValues(alpha: 0.3),
         selectionHandleColor: AppColors.gold,
       ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: AppColors.gold,
+        linearTrackColor: c.line,
+        circularTrackColor: c.line,
+        linearMinHeight: 8,
+        refreshBackgroundColor: c.raised,
+      ),
 
-      // ── Typography ───────────────────────────────────────────────────────
-      textTheme: TextTheme(
-        displayLarge:   AppTypography.displayLarge.copyWith(color: onSurface),
-        displayMedium:  AppTypography.displayMedium.copyWith(color: onSurface),
-        headlineLarge:  AppTypography.headlineLarge.copyWith(color: onSurface),
-        headlineMedium: AppTypography.headlineMedium.copyWith(color: onSurface),
-        headlineSmall:  AppTypography.headlineSmall.copyWith(color: onSurface),
-        titleLarge:     AppTypography.titleLarge.copyWith(color: onSurface),
-        titleMedium:    AppTypography.titleMedium.copyWith(color: onSurface),
-        titleSmall:     AppTypography.titleSmall.copyWith(color: onSurface),
-        bodyLarge:      AppTypography.bodyLarge.copyWith(color: onSurface),
-        bodyMedium:     AppTypography.bodyMedium.copyWith(color: onSurface),
-        bodySmall:      AppTypography.bodySmall.copyWith(color: onSurfaceMut),
-        labelLarge:     AppTypography.labelLarge.copyWith(color: onSurface),
-        labelMedium:    AppTypography.labelMedium.copyWith(color: onSurfaceMut),
-        labelSmall:     AppTypography.labelSmall.copyWith(color: onSurfaceMut),
+      // Pickers
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: c.raised,
+        rangePickerBackgroundColor: c.raised,
+        surfaceTintColor: Colors.transparent,
+        headerForegroundColor: c.ink,
+        shape: glassEdge(24),
+        dayForegroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected)
+            ? onGold
+            : states.contains(WidgetState.disabled)
+                ? c.muted.withValues(alpha: 0.5)
+                : c.ink),
+        dayBackgroundColor: selected(AppColors.gold, Colors.transparent),
+        todayForegroundColor: selected(onGold, c.gold),
+        todayBackgroundColor: selected(AppColors.gold, Colors.transparent),
+        todayBorder: const BorderSide(color: AppColors.gold),
+        rangeSelectionBackgroundColor: c.goldTint,
+      ),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: c.raised,
+        shape: glassEdge(24),
+        hourMinuteColor: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? c.goldTint : c.well),
+        dialBackgroundColor: c.well,
+        dialHandColor: AppColors.gold,
+        dayPeriodColor: c.goldTint,
+        dayPeriodTextColor: c.ink,
+        dayPeriodBorderSide: BorderSide(color: c.line),
       ),
     );
   }

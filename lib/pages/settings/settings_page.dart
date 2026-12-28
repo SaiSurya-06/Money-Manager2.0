@@ -1,12 +1,21 @@
-import 'package:sqflite/sqflite.dart' show deleteDatabase;
-import 'package:path/path.dart' show join;
-import 'package:path_provider/path_provider.dart' show getApplicationDocumentsDirectory;
+import '../../widgets/common/notifications_blocked_notice.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/transactions_provider.dart';
+import '../../providers/planning_state_provider.dart';
+import '../../providers/money_map_view_model.dart';
+import '../../providers/money_intelligence_provider.dart';
+import '../../providers/analytics_provider.dart';
+import '../../providers/diagnostic_provider.dart';
+import '../../core/ai/ai_connection_store.dart';
+import '../../core/ai/assistant_name.dart';
+import '../../core/constants/app_constants.dart';
+import '../../core/services/widget_privacy.dart';
+import '../../core/utils/app_logger.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/budgets_provider.dart';
 import '../../providers/debts_provider.dart';
@@ -14,12 +23,36 @@ import '../../providers/savings_goals_provider.dart';
 import '../../providers/transaction_templates_provider.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/utils/date_helpers.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/backup/backup_service.dart';
+import '../../core/services/data_eraser.dart';
+import '../../providers/partner_sync_provider.dart';
 import '../../core/localization/app_localizations.dart';
-import '../../core/database/database.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
 
+
+/// Changing the currency only changes the label shown on stored amounts (#84).
+@visibleForTesting
+Future<bool> confirmCurrencyChange(BuildContext context, String from, String to) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Change currency?'),
+      content: Text('Your amounts will be shown as $to instead of $from. They are not converted, '
+          'so 100 $from becomes 100 $to.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Change label')),
+      ],
+    ),
+  );
+  return ok == true;
+}
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -32,16 +65,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _nameController = TextEditingController();
   bool _isEditingName = false;
 
-  final List<String> _currencies = [
-    'USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'HKD',
-    'NZD', 'SEK', 'SGD', 'NOK', 'KRW', 'TRY', 'RUB', 'BRL', 'ZAR', 'MXN'
-  ];
+  final List<String> _currencies = AppConstants.supportedCurrencies;
+  bool _widgetHidden = false;
 
   @override
   void initState() {
     super.initState();
     final profile = ref.read(authProvider).profile;
     _nameController.text = profile?.name ?? '';
+    WidgetPrivacy.isHidden().then((hidden) {
+      if (mounted) setState(() => _widgetHidden = hidden);
+    });
   }
 
   @override
@@ -58,57 +92,63 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (newName.isEmpty) return;
 
     final updated = profile.copyWith(name: newName);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    setState(() => _isEditingName = false);
-    if (mounted) {
-      ToastNotification.show(context, 'Name updated successfully.');
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    if (!saved) {
+      ToastNotification.show(context, 'Could not save the name. Please try again.', isError: true);
+      return;
     }
+    setState(() => _isEditingName = false);
+    ToastNotification.show(context, 'Name updated successfully.');
   }
 
   Future<void> _updateCurrency(String val) async {
     final profile = ref.read(authProvider).profile;
     if (profile == null) return;
 
+    if (val == profile.preferredCurrency) return;
+    if (!await confirmCurrencyChange(context, profile.preferredCurrency, val)) return;
     final updated = profile.copyWith(preferredCurrency: val);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    if (mounted) {
-      ToastNotification.show(context, 'Currency updated to $val.');
-    }
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    ToastNotification.show(
+      context,
+      saved ? 'Currency updated to $val.' : 'Could not change the currency. Please try again.',
+      isError: !saved,
+    );
   }
 
-  void _showCurrencyPickerDialog(BuildContext context, String currentCurrency) {
-    showDialog(
+  /// The picker closes first, so the confirmation is the only dialog left on screen (audit v2 No. 10).
+  Future<void> _showCurrencyPickerDialog(BuildContext context, String currentCurrency) async {
+    final picked = await showDialog<String>(
       context: context,
-      builder: (context) {
-        return _CurrencyPickerDialog(
-          currencies: _currencies,
-          initialCurrency: currentCurrency,
-          onSelected: (val) {
-            _updateCurrency(val);
-          },
-        );
-      },
+      builder: (context) => _CurrencyPickerDialog(
+        currencies: _currencies,
+        initialCurrency: currentCurrency,
+      ),
     );
+    if (picked != null && mounted) await _updateCurrency(picked);
   }
 
   Future<void> _confirmDeleteDatabase() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).cardColor,
-        title: const Text('Delete Database?', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
+        title: const Text('Delete Database?'),
         content: const Text(
-          'This will permanently delete all profiles, transactions, budgets, savings goals, and debts. '
+          'This will permanently delete all profiles, PINs, transactions, budgets, savings goals, debts, '
+          'reports, partner data and reminders on this device. Backups in your Google Drive are kept. '
           'This action is irreversible.\n\nAre you sure you want to proceed?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            child: const Text('Cancel'),
           ),
-          TextButton(
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Proceed', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+            child: const Text('Proceed'),
           ),
         ],
       ),
@@ -120,7 +160,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showPinVerificationDialog() {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) {
@@ -138,54 +178,81 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
+  void _addProfile() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _PinVerificationDialog(
+        message: 'Enter your current 4-digit PIN to add a profile.',
+        verify: (pin) => ref.read(authProvider.notifier).startCreateProfile(pin),
+        errorMessage: () => ref.read(authProvider).errorMessage,
+        onVerified: () => Navigator.pop(context),
+      ),
+    );
+  }
+
   Future<void> _deleteDatabase() async {
+    final auth = ref.read(authProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      final dbPath = await getApplicationDocumentsDirectory();
-      final path = join(dbPath.path, 'money_manager.db');
-      
-      // Close database connection
-      await AppDatabase.instance.close();
-      
-      // Delete database file
-      await deleteDatabase(path);
-      
-      if (mounted) {
-        ToastNotification.show(context, 'Database deleted successfully.');
-        ref.read(authProvider.notifier).logout();
-        ref.read(authProvider.notifier).checkProfile();
-      }
+      await DataEraser.eraseAll();
+      if (mounted) ToastNotification.show(context, 'All data deleted.');
     } catch (e) {
+      AppLogger.e('Delete database failed (${e.runtimeType})', error: e, tag: 'Settings');
       if (mounted) {
-        ToastNotification.show(context, 'Error deleting database: $e', isError: true);
+        ToastNotification.show(context, 'Some data could not be deleted. Please try again.', isError: true);
       }
+    }
+    await _resetSession(container, auth);
+  }
+
+  /// Drops everything cached in memory, then returns to first-run setup.
+  Future<void> _resetSession(ProviderContainer container, AuthNotifier auth) async {
+    // Reload before locking, so an erased profile's PIN screen is never shown again.
+    await auth.checkProfile();
+    auth.logout();
+    for (final provider in <ProviderOrFamily>[
+      accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
+      debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
+      assistantNameProvider, aiConnectionProvider,
+      ..._derivedProviders,
+    ]) {
+      container.invalidate(provider);
     }
   }
 
+  /// Screens built from the ledger rather than reading it: planning, Money Map and the
+  /// assistant. They keep their own copy, so erase and restore must reset them (audit v2 No. 35).
+  static final List<ProviderOrFamily> _derivedProviders = [
+    planningStateProvider, moneyMapViewModelProvider, moneyIntelligenceProvider,
+    analyticsProvider, diagnosticProvider,
+  ];
+
   Future<void> _uninstallAppData() async {
-    final confirm = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).cardColor,
-        title: const Text('Wipe & Uninstall Data', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE53935))),
+        title: const Text('Wipe & Uninstall Data'),
         content: const Text(
           'This will wipe all application profiles, transactions, and settings to simulate a complete uninstall.\n\n'
           'Would you like to back up your database (.db) to your local files first to avoid permanent data loss?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppPalette.of(context).expense),
             onPressed: () {
-              Navigator.pop(context, true); // Wipe without backup
+              Navigator.pop(context, 'wipe');
             },
-            child: const Text('Wipe Without Backup', style: TextStyle(color: Color(0xFFE53935))),
+            child: const Text('Wipe Without Backup'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE53935)),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white),
             onPressed: () async {
-              Navigator.pop(context, null); // Proceed with backup
+              Navigator.pop(context, 'backup');
             },
             child: const Text('Back Up & Wipe'),
           ),
@@ -193,13 +260,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
     );
 
-    if (confirm == false) {
-      return; // Canceled
-    }
+    // Back, tapping outside and Cancel all return null and do nothing.
+    if (choice == null || !mounted) return;
 
     bool backupSuccess = true;
-    if (confirm == null) {
-      // User chose to backup first
+    if (choice == 'backup') {
       backupSuccess = await _backupDatabaseBeforeWipe();
     }
 
@@ -209,7 +274,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showPinVerificationForUninstallWipe() {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) {
@@ -228,26 +293,36 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _performWipeAndExit() async {
+    // Read before the first await: resetting the session removes this page.
+    final auth = ref.read(authProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    var erased = false;
     try {
-      final dbPath = await getApplicationDocumentsDirectory();
-      final path = join(dbPath.path, 'money_manager.db');
-      
-      // Close database connection
-      await AppDatabase.instance.close();
-      
-      // Delete database file
-      await deleteDatabase(path);
-      
+      await DataEraser.eraseAll();
+      erased = true;
       if (mounted) {
         ToastNotification.show(context, 'All app data wiped successfully. Exiting app...');
-        Future.delayed(const Duration(milliseconds: 1000), () {
-          SystemNavigator.pop();
-        });
+        if (!isAndroid) {
+          Future.delayed(const Duration(milliseconds: 1000), () {
+            SystemNavigator.pop();
+          });
+        }
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.show(context, 'Error wiping app data: $e', isError: true);
+        AppLogger.e('Wipe failed (${e.runtimeType})', error: e, tag: 'Settings');
+        ToastNotification.show(context, 'Some app data could not be wiped. Please try again.', isError: true);
       }
+    }
+    if (!isAndroid) return;
+    // Android can keep the process alive, so the old session must not survive.
+    await _resetSession(container, auth);
+    if (erased) {
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      // SystemNavigator.pop only backgrounds a root activity on Android 12+.
+      await const MethodChannel('com.saisurya.moneymanager/activity')
+          .invokeMethod<void>('finishActivity');
     }
   }
 
@@ -263,18 +338,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Widget _buildFormatInfoItem(String title, String description) {
+    final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935)),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          description,
-          style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.4),
-        ),
+        Text(title, style: text.titleSmall),
+        Text(description, style: text.bodySmall),
       ],
     );
   }
@@ -284,7 +353,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (profile == null) return;
 
     final updated = profile.copyWith(themePreference: isDark ? 'dark' : 'light');
-    await ref.read(authProvider.notifier).updateProfile(updated);
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!saved && mounted) {
+      ToastNotification.show(context, 'Could not save the theme. Please try again.', isError: true);
+    }
   }
 
   Future<void> _updateBiometric(bool enabled) async {
@@ -301,10 +373,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
 
     final updated = profile.copyWith(biometricEnabled: enabled);
-    await ref.read(authProvider.notifier).updateProfile(updated);
-    if (mounted) {
-      ToastNotification.show(context, enabled ? 'Biometric login enabled.' : 'Biometric login disabled.');
-    }
+    final saved = await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!mounted) return;
+    ToastNotification.show(
+      context,
+      !saved
+          ? 'Could not change biometric login. Please try again.'
+          : (enabled ? 'Biometric login enabled.' : 'Biometric login disabled.'),
+      isError: !saved,
+    );
   }
 
   Future<void> _updateReminderToggle(bool enabled) async {
@@ -312,17 +389,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (profile == null) return;
 
     final updated = profile.copyWith(reminderEnabled: enabled);
-    await ref.read(authProvider.notifier).updateProfile(updated);
+    if (!await ref.read(authProvider.notifier).updateProfile(updated)) {
+      if (mounted) {
+        ToastNotification.show(context, 'Could not change the reminder. Please try again.', isError: true);
+      }
+      return;
+    }
 
     if (enabled) {
       // Schedule reminder
       final parts = profile.reminderTime.split(':');
       final hour = int.parse(parts[0]);
       final min = int.parse(parts[1]);
-      await NotificationService.instance.scheduleDailyReminder(hour, min);
-      
       // Request notifications permission (important for Android 13+)
       await NotificationService.instance.requestPermissions();
+      final scheduled = await NotificationService.instance.scheduleDailyReminder(hour, min);
+      if (!scheduled) {
+        if (mounted) {
+          ToastNotification.show(context, 'The reminder could not be scheduled on this device.', isError: true);
+        }
+        return;
+      }
     } else {
       // Cancel reminder
       await NotificationService.instance.cancelDailyReminder();
@@ -340,22 +427,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final parts = profile.reminderTime.split(':');
     final initialTime = TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
 
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initialTime,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: Color(0xFFE53935),
-              onPrimary: Colors.white,
-              surface: Color(0xFF1E1E2E),
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
+    final picked = await showTimePicker(context: context, initialTime: initialTime);
 
     if (picked != null) {
       final hour = picked.hour;
@@ -363,10 +435,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final timeStr = '${hour.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
 
       final updated = profile.copyWith(reminderTime: timeStr);
-      await ref.read(authProvider.notifier).updateProfile(updated);
+      if (!await ref.read(authProvider.notifier).updateProfile(updated)) {
+        if (mounted) {
+          ToastNotification.show(context, 'Could not save the reminder time. Please try again.', isError: true);
+        }
+        return;
+      }
 
-      if (profile.reminderEnabled) {
-        await NotificationService.instance.scheduleDailyReminder(hour, min);
+      if (profile.reminderEnabled &&
+          !await NotificationService.instance.scheduleDailyReminder(hour, min)) {
+        if (mounted) {
+          ToastNotification.show(context, 'The reminder could not be scheduled on this device.', isError: true);
+        }
+        return;
       }
 
       if (mounted) {
@@ -378,49 +459,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   // --- Backup & Restore Sheet Helpers ---
 
   Future<void> _showBackupOptionsSheet(BuildContext context) async {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161625) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        final text = Theme.of(context).textTheme;
+        // Scrolls so every option stays reachable (the CSV note made the sheet taller than the screen).
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Backup Options',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
+              Text('Backup Options', style: text.titleLarge),
+              const SizedBox(height: 4),
+              Text(
                 'Choose format and destination for backup',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted),
               ),
               const SizedBox(height: 24),
               _buildBackupSection(context, 'sqlite', 'SQLite Database (.db)', 'Contains unencrypted financial data. Save it somewhere private.'),
-              const SizedBox(height: 12),
-              _buildBackupSection(context, 'json', 'JSON Database Export (.json)', 'Human-readable portable format.'),
-              const SizedBox(height: 12),
-              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Only the transaction log rows.'),
               const SizedBox(height: 24),
+              _buildBackupSection(context, 'json', 'JSON Database Export (.json)', 'Human-readable portable format.'),
+              const SizedBox(height: 24),
+              _buildBackupSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Transactions only. Not included: accounts (types, opening balances, card settings), category splits, budgets. Split purchases are saved as one row. To move to a new phone, use SQLite or JSON.'),
             ],
           ),
         );
@@ -429,58 +490,55 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Widget _buildBackupSection(BuildContext context, String format, String title, String subtitle) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.black12, width: 0.5),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 4),
-          Text(subtitle, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-          const SizedBox(height: 12),
-          if (format == 'sqlite')
-            OutlinedButton.icon(
-              onPressed: () => _performBackup(context, format, 'save'),
-              icon: const Icon(Icons.save_alt, size: 16),
-              label: const Text('Save File'),
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: text.titleSmall),
+        const SizedBox(height: 4),
+        Text(subtitle, style: text.bodySmall),
+        const SizedBox(height: 12),
+        Row(
+          spacing: 8,
+          children: [
+            if (format == 'sqlite')
+              _buildPlaceButton(
+                onPressed: () => _performBackup(context, format, 'save'),
+                icon: Icons.save_alt,
+                label: 'Save File',
+              ),
+            _buildPlaceButton(
+              onPressed: () => _performBackup(context, format, 'drive'),
+              icon: Icons.cloud_upload_outlined,
+              label: BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive',
             ),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE53935),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () => _performBackup(context, format, 'drive'),
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: const Text('Google Drive', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                    foregroundColor: isDark ? Colors.white : Colors.black87,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    elevation: 0,
-                  ),
-                  onPressed: () => _performBackup(context, format, 'local'),
-                  icon: const Icon(Icons.share, size: 16),
-                  label: const Text('Share File', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-            ],
-          ),
-        ],
+            _buildPlaceButton(
+              onPressed: () => _performBackup(context, format, 'local'),
+              icon: Icons.share,
+              label: 'Share File',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// A place to save to or read from. The label stands under the icon, so three places fit side by side.
+  Widget _buildPlaceButton({required VoidCallback onPressed, required IconData icon, required String label}) {
+    return Expanded(
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12)),
+        onPressed: onPressed,
+        child: Column(
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(height: 4),
+            SizedBox(
+              height: MediaQuery.textScalerOf(context).scale(20), // one line, so a label scaled down keeps the row even
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -513,7 +571,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ToastNotification.show(
             this.context,
             BackupService.instance.isSimulatedMode && destination == 'drive'
-                ? 'Backup simulated successfully (Sandbox Mode).'
+                ? 'Saved a copy on this device only. It is not an off-device backup.'
                 : 'Backup completed successfully!'
           );
         } else if (destination == 'drive') {
@@ -532,49 +590,37 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _showRestoreOptionsSheet(BuildContext context) async {
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161625) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        final text = Theme.of(context).textTheme;
+        // Scrolls so every option stays reachable on small screens.
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Restore Options',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
+              Text('Restore Options', style: text.titleLarge),
+              const SizedBox(height: 4),
+              Text(
                 'Select format and source to restore database',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted),
               ),
               const SizedBox(height: 24),
               _buildRestoreSection(context, 'sqlite', 'SQLite Database (.db)', 'Overwrite current database with a DB backup.'),
-              const SizedBox(height: 12),
-              _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
-              const SizedBox(height: 12),
-              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Re-apply transaction list and update balances.'),
               const SizedBox(height: 24),
+              _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
+              const SizedBox(height: 24),
+              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Accounts that are not on this device are created only if you agree, starting at 0: use a SQLite or JSON backup to bring back their balances. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => _performRestore(context, 'sqlite', 'previous'),
+                  icon: const Icon(Icons.undo, size: 20),
+                  label: const Text('Undo last restore'),
+                ),
+              ),
             ],
           ),
         );
@@ -583,64 +629,102 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Widget _buildRestoreSection(BuildContext context, String format, String title, String subtitle) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.black12, width: 0.5),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 4),
-          Text(subtitle, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1E88E5),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () => _performRestore(context, format, 'drive'),
-                  icon: const Icon(Icons.cloud_download_outlined, size: 16),
-                  label: const Text('Google Drive', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                    foregroundColor: isDark ? Colors.white : Colors.black87,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    elevation: 0,
-                  ),
-                  onPressed: () => _performRestore(context, format, 'local'),
-                  icon: const Icon(Icons.folder_open, size: 16),
-                  label: const Text('Browse File', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: text.titleSmall),
+        const SizedBox(height: 4),
+        Text(subtitle, style: text.bodySmall),
+        const SizedBox(height: 12),
+        Row(
+          spacing: 8,
+          children: [
+            _buildPlaceButton(
+              onPressed: () => _performRestore(context, format, 'drive'),
+              icon: Icons.cloud_download_outlined,
+              label: 'Google Drive',
+            ),
+            _buildPlaceButton(
+              onPressed: () => _performRestore(context, format, 'local'),
+              icon: Icons.folder_open,
+              label: 'Browse File',
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  Future<void> _performRestore(BuildContext context, String format, String destination) async {
-    Navigator.pop(context); // Close bottom sheet
+  Future<bool> _confirmRestore(BuildContext sheetContext, String format, String destination) async {
+    final source = switch (destination) {
+      'drive' => 'the Google Drive ${format.toUpperCase()} backup',
+      'previous' => 'the data saved before your last restore',
+      _ => 'the ${format.toUpperCase()} file you choose next',
+    };
+    final replaced = format == 'csv'
+        ? 'All current transactions'
+        : 'All current accounts, transactions, budgets and categories';
+    final confirmed = await showDialog<bool>(
+      context: sheetContext,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace your data?'),
+        content: Text('$replaced will be replaced by $source. '
+            'A copy of the current data is kept so you can undo this.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  /// A CSV has no opening balances or card settings, so the user decides about accounts it needs.
+  Future<bool> _confirmNewAccounts(List<String> names) async {
+    if (!mounted) return false;
+    final create = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(names.length == 1 ? 'Create 1 account?' : 'Create ${names.length} accounts?'),
+        content: Text('This CSV uses accounts that are not on this device:\n\n${names.join('\n')}\n\n'
+            'They will start from 0, because a CSV has no opening balances or card settings. '
+            'After the restore, check the type and balance of each one in Accounts.\n\n'
+            'If you have a SQLite or JSON backup, restore that instead: it brings back everything.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create and restore')),
+        ],
+      ),
+    );
+    return create == true;
+  }
+
+  Future<void> _performRestore(BuildContext sheetContext, String format, String destination) async {
+    if (destination == 'previous' &&
+        !await (await BackupService.instance.preRestoreFile()).exists()) {
+      if (mounted) ToastNotification.show(context, 'There is no restore to undo yet.', isError: true);
+      return;
+    }
+    if (!sheetContext.mounted ||
+        !await _confirmRestore(sheetContext, format, destination) ||
+        !mounted) {
+      return;
+    }
+    // Everything after this uses the page context, which outlives the sheet.
+    if (sheetContext.mounted) Navigator.pop(sheetContext);
+    final auth = ref.read(authProvider.notifier);
     ToastNotification.show(context, 'Starting restore and validating database...');
 
     try {
       RestoreResult result;
       if (destination == 'local') {
-        result = await BackupService.instance.restoreFromLocalWithResult(format);
+        result = await auth.whilePickerOpen(
+            () => BackupService.instance.restoreFromLocalWithResult(format, confirmNewAccounts: _confirmNewAccounts));
+      } else if (destination == 'previous') {
+        result = await BackupService.instance
+            .restoreFromFile(await BackupService.instance.preRestoreFile());
       } else {
         if (!BackupService.instance.isSignedIn && !BackupService.instance.isSimulatedMode) {
           final signedIn = await BackupService.instance.signIn();
@@ -651,24 +735,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             return;
           }
         }
-        result = await BackupService.instance.restoreFromGoogleDriveWithResult(format);
+        result = await BackupService.instance.restoreFromGoogleDriveWithResult(format, confirmNewAccounts: _confirmNewAccounts);
       }
 
       if (mounted) {
         if (result.success) {
           ref.read(accountsProvider.notifier).loadAccounts();
-          ref.read(transactionsProvider.notifier).loadTransactions();
+          ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
           ref.read(authProvider.notifier).checkProfile();
           ref.read(categoriesProvider.notifier).loadCategories();
           ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
           ref.read(debtsProvider.notifier).loadDebts();
           ref.read(savingsGoalsProvider.notifier).loadGoals();
           ref.read(transactionTemplatesProvider.notifier).loadTemplates();
-          
+          for (final provider in _derivedProviders) {
+            ref.invalidate(provider);
+          }
+
           ToastNotification.show(
             context,
             BackupService.instance.isSimulatedMode && destination == 'drive'
-                ? 'Restore simulated successfully (Sandbox Mode).'
+                ? 'Restored from the copy kept on this device. ${result.restoredAccounts} accounts & ${result.restoredTransactions} transactions reconciled.'
                 : 'Restored successfully! ${result.restoredAccounts} accounts & ${result.restoredTransactions} transactions reconciled.',
           );
         } else {
@@ -682,8 +769,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         }
       }
     } catch (e) {
+      AppLogger.e('Restore failed (${e.runtimeType})', error: e, tag: 'Settings');
       if (mounted) {
-        ToastNotification.show(context, 'Restore error: $e', isError: true);
+        ToastNotification.show(context, 'The restore could not be completed. Your data is unchanged.', isError: true);
       }
     }
   }
@@ -694,10 +782,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final profile = authState.profile;
     
     if (profile == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Center(child: CircularProgressIndicator()),
+      );
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final hasUnsavedChanges = _isEditingName && _nameController.text.trim() != profile.name;
 
     return PopScope(
@@ -707,552 +799,460 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         final discard = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            backgroundColor: Theme.of(context).cardColor,
-            title: const Text('Unsaved Changes', style: TextStyle(fontWeight: FontWeight.bold)),
+            title: const Text('Unsaved Changes'),
             content: const Text('You have unsaved changes in your profile name. Do you want to discard them?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+                child: const Text('Cancel'),
               ),
-              TextButton(
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white),
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
+                child: const Text('Discard'),
               ),
             ],
           ),
         );
-        if (discard == true && mounted) {
+        if (discard == true && mounted && context.mounted) {
           Navigator.pop(context);
         }
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: Text('settings'.tr(ref)),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Profile Section
-            Text(
-              'Profile Details',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : Colors.black45,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: _isEditingName
-                        ? TextFormField(
-                            controller: _nameController,
-                            keyboardType: TextInputType.name,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            ),
-                          )
-                        : Text(
-                            profile.name,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                  ),
-                  _isEditingName
-                      ? Row(
-                          children: [
-                            IconButton(
-                              onPressed: _updateName,
-                              icon: const Icon(Icons.check, color: Colors.green),
-                            ),
-                            IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _nameController.text = profile.name;
-                                  _isEditingName = false;
-                                });
-                              },
-                              icon: const Icon(Icons.close, color: Colors.red),
-                            ),
-                          ],
-                        )
-                      : IconButton(
-                          onPressed: () => setState(() => _isEditingName = true),
-                          icon: const Icon(Icons.edit, size: 20, color: Colors.grey),
-                        ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Regional Settings Section
-            Text(
-              'Regional & Theme',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : Colors.black45,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                children: [
-                  // Currency dropdown
-                  // Currency selection dialog trigger button (with search filter inside selection)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'preferred_currency'.tr(ref),
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      InkWell(
-                        onTap: () => _showCurrencyPickerDialog(context, profile.preferredCurrency),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: isDark ? Colors.white10 : Colors.black12, width: 0.5),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                profile.preferredCurrency,
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : Colors.black,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          flexibleSpace: const GlassBar(),
+          title: Text('settings'.tr(ref)),
+        ),
+        body: SingleChildScrollView(
+          clipBehavior: Clip.none, // the hero and what scrolls up are seen through the bar
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Profile Section
+              PageHero(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Profile Details', style: text.labelMedium),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: _isEditingName
+                          ? [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _nameController,
+                                  keyboardType: TextInputType.name,
+                                  textCapitalization: TextCapitalization.words,
+                                  decoration: const InputDecoration(
+                                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.arrow_drop_down, color: Colors.grey, size: 20),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                tooltip: 'Confirm',
+                                onPressed: _updateName,
+                                icon: Icon(Icons.check, color: palette.gold),
+                              ),
+                              IconButton(
+                                tooltip: 'Close',
+                                onPressed: () {
+                                  setState(() {
+                                    _nameController.text = profile.name;
+                                    _isEditingName = false;
+                                  });
+                                },
+                                icon: const Icon(Icons.close),
+                              ),
+                            ]
+                          : [
+                              Flexible(child: Text(profile.name, style: text.headlineMedium)),
+                              IconButton(
+                                tooltip: 'Edit',
+                                onPressed: () => setState(() => _isEditingName = true),
+                                icon: Icon(Icons.edit, size: 20, color: palette.gold),
+                              ),
                             ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24, thickness: 0.5),
-
-                  // Dark mode toggle
-                  SwitchListTile(
-                    value: profile.themePreference == 'dark',
-                    activeColor: const Color(0xFFE53935),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'dark_mode'.tr(ref),
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    onChanged: _updateTheme,
-                  ),
-                  const Divider(height: 24, thickness: 0.5),
-
-                  // Language dropdown
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'language'.tr(ref),
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      Theme(
-                        data: Theme.of(context).copyWith(
-                          canvasColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                        ),
-                        child: DropdownButton<String>(
-                          value: ref.watch(localeProvider),
-                          underline: const SizedBox(),
-                          icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
-                          style: TextStyle(
-                            color: isDark ? Colors.white : Colors.black,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'en', child: Text('English')),
-                            DropdownMenuItem(value: 'es', child: Text('Español')),
-                            DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              ref.read(localeProvider.notifier).setLocale(val);
-                              ToastNotification.show(context, 'Language updated!');
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Security & Auth Section
-            Text(
-              'security_biometrics'.tr(ref),
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : Colors.black45,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: SwitchListTile(
-                value: profile.biometricEnabled,
-                activeColor: const Color(0xFFE53935),
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  'biometric_login'.tr(ref),
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                ),
-                subtitle: const Text(
-                  'Verify fingerprint or face recognition upon opening the application.',
-                  style: TextStyle(fontSize: 11),
-                ),
-                onChanged: _updateBiometric,
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Backup & Restore Section
-            Text(
-              'database_backup'.tr(ref),
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : Colors.black45,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'backup_database'.tr(ref),
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: const Text(
-                      'Backup your data as JSON, SQLite DB, or CSV ledger to Google Drive or Local Storage.',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    trailing: const Icon(Icons.upload, color: Colors.grey),
-                    onTap: () => _showBackupOptionsSheet(context),
-                  ),
-                  const Divider(height: 24, thickness: 0.5),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'restore_database'.tr(ref),
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: const Text(
-                      'Restore database from Google Drive or Local Storage backup.',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    trailing: const Icon(Icons.download, color: Colors.grey),
-                    onTap: () => _showRestoreOptionsSheet(context),
-                  ),
-                  const Divider(height: 24, thickness: 0.5),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Google Drive Connection',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      BackupService.instance.isSignedIn
-                          ? 'Signed in as ${BackupService.instance.currentUser?.email}'
-                          : (BackupService.instance.isSimulatedMode 
-                              ? 'Running in Sandbox Simulation Mode' 
-                              : 'Secure your financial history on Google Drive.'),
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    trailing: Icon(
-                      BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode
-                          ? Icons.cloud_done_outlined
-                          : Icons.cloud_off_outlined,
-                      color: BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode
-                          ? Colors.green
-                          : Colors.grey,
-                    ),
-                    onTap: () async {
-                      if (BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode) {
-                        await BackupService.instance.signOut();
-                        setState(() {});
-                        ToastNotification.show(context, 'Signed out of backup services.');
-                      } else {
-                        final success = await BackupService.instance.signIn();
-                        setState(() {});
-                        if (success) {
-                          ToastNotification.show(
-                            context,
-                            'Google Drive Backup connected successfully!'
-                          );
-                        } else {
-                          if (mounted) {
-                            showDialog(
-                              context: context,
-                              builder: (BuildContext ctx) {
-                                return AlertDialog(
-                                  backgroundColor: Theme.of(context).cardColor,
-                                  title: const Text('Connection Failed', style: TextStyle(fontWeight: FontWeight.bold)),
-                                  content: const Text(
-                                    'Could not connect to Google Drive. Would you like to use local Sandbox Simulation Mode instead?\n\n'
-                                    'Note: Backups in Sandbox Mode will be stored locally on this device and will not sync to the cloud.',
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () {
-                                        Navigator.pop(ctx);
-                                      },
-                                      child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
-                                    ),
-                                    TextButton(
-                                      onPressed: () {
-                                        BackupService.instance.enableSimulatedMode();
-                                        Navigator.pop(ctx);
-                                        setState(() {});
-                                        ToastNotification.show(context, 'Sandbox Simulation Mode enabled.');
-                                      },
-                                      child: const Text('Enable Sandbox', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.bold)),
-                                    ),
-                                  ],
-                                );
-                              },
-                            );
-                          }
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-            GlassmorphismCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.info_outline, color: Color(0xFFE53935), size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Backup & Restore Formats Info',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? Colors.white : Colors.black),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildFormatInfoItem(
-                    'SQLite Database (.db)',
-                    'A complete binary snapshot of the application state. Restoring from SQLite replaces all data including user profiles, settings, categories, and logs. Recommended for full device transfers.',
-                  ),
-                  const Divider(height: 16, thickness: 0.5),
-                  _buildFormatInfoItem(
-                    'JSON Export (.json)',
-                    'A portable, human-readable file containing structured tables of your accounts, transactions, budgets, categories, and goals. Best format for backing up and restoring between different versions.',
-                  ),
-                  const Divider(height: 16, thickness: 0.5),
-                  _buildFormatInfoItem(
-                    'CSV Transaction Ledger (.csv)',
-                    'A comma-separated plain text file containing only the transaction ledger entries (date, amount, category, account, tags, note). Easy to open and edit in Excel, Google Sheets, or Numbers.',
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Reminders Section
-            Text(
-              'Daily Log Reminders',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : Colors.black45,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    value: profile.reminderEnabled,
-                    activeColor: const Color(0xFFE53935),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Daily Reminder Notification',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: const Text(
-                      'Sends a notification reminding you to log daily transactions.',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    onChanged: _updateReminderToggle,
-                  ),
-                  if (profile.reminderEnabled) ...[
-                    const Divider(height: 24, thickness: 0.5),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Reminder Time',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                        ),
-                        InkWell(
-                          onTap: _selectReminderTime,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              DateHelpers.formatTime(profile.reminderTime),
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE53935)),
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 48),
-
-            // Switch User Profile Button (always show to allow adding new profiles)
-            if (ref.watch(authProvider).profiles.isNotEmpty) ...[
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-                  foregroundColor: isDark ? Colors.white70 : Colors.black87,
-                  side: BorderSide(color: isDark ? Colors.white24 : Colors.black26, width: 1),
-                  minimumSize: const Size(double.infinity, 54),
                 ),
-                onPressed: () {
-                  ref.read(authProvider.notifier).showSelector();
-                  ToastNotification.show(context, 'Switching profile...');
-                },
-                icon: const Icon(Icons.people),
-                label: const Text('Switch User Profile'),
               ),
-              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Regional Settings Section
+                    Text('Regional & Theme', style: text.titleMedium),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          // Currency selection dialog trigger button (with search filter inside selection)
+                          ListTile(
+                            leading: const IconTile(Icons.payments_outlined),
+                            title: Text('preferred_currency'.tr(ref)),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  profile.preferredCurrency,
+                                  style: text.titleSmall?.copyWith(color: palette.gold),
+                                ),
+                                Icon(Icons.arrow_drop_down, color: palette.gold),
+                              ],
+                            ),
+                            onTap: () => _showCurrencyPickerDialog(context, profile.preferredCurrency),
+                          ),
+                          const Divider(height: 1, indent: 72),
+
+                          // Dark mode toggle
+                          SwitchListTile(
+                            value: profile.themePreference == 'dark',
+                            secondary: _switchIcon(Icons.dark_mode_outlined, on: profile.themePreference == 'dark'),
+                            title: Text('dark_mode'.tr(ref)),
+                            onChanged: _updateTheme,
+                          ),
+                          if (languagePickerEnabled) ...[
+                            const Divider(height: 1, indent: 72),
+
+                            // Language dropdown
+                            ListTile(
+                              leading: const IconTile(Icons.language),
+                              title: Text('language'.tr(ref)),
+                              trailing: DropdownButton<String>(
+                                value: ref.watch(localeProvider),
+                                underline: const SizedBox(),
+                                iconEnabledColor: palette.gold,
+                                style: text.dropdown,
+                                items: const [
+                                  DropdownMenuItem(value: 'en', child: Text('English')),
+                                  DropdownMenuItem(value: 'es', child: Text('Español')),
+                                  DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    ref.read(localeProvider.notifier).setLocale(val);
+                                    ToastNotification.show(context, 'Language updated!');
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Security & Auth Section
+                    Text('security_biometrics'.tr(ref), style: text.titleMedium),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            value: profile.biometricEnabled,
+                            secondary: _switchIcon(Icons.fingerprint, on: profile.biometricEnabled),
+                            title: Text('biometric_login'.tr(ref)),
+                            subtitle: const Text(
+                              'Verify fingerprint or face recognition upon opening the application.',
+                            ),
+                            onChanged: _updateBiometric,
+                          ),
+                          const Divider(height: 1, indent: 72),
+                          SwitchListTile(
+                            value: _widgetHidden,
+                            secondary: _switchIcon(Icons.visibility_off_outlined, on: _widgetHidden),
+                            title: const Text('Hide figures on home screen widget'),
+                            subtitle: const Text(
+                              "Keeps today's spend off the widget, which stays visible while the app is locked.",
+                            ),
+                            onChanged: (hide) async {
+                              final saved = await WidgetPrivacy.setHidden(hide);
+                              if (!mounted || !context.mounted) return;
+                              if (saved) {
+                                setState(() => _widgetHidden = hide);
+                              } else {
+                                ToastNotification.show(context, 'Could not change the widget setting on this device.', isError: true);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Backup & Restore Section
+                    Text('database_backup'.tr(ref), style: text.titleMedium),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: const IconTile(Icons.upload),
+                            title: Text('backup_database'.tr(ref)),
+                            subtitle: const Text(
+                              'Backup your data as JSON, SQLite DB, or CSV ledger to Google Drive or Local Storage.',
+                            ),
+                            onTap: () => _showBackupOptionsSheet(context),
+                          ),
+                          const Divider(height: 1, indent: 72),
+                          ListTile(
+                            leading: const IconTile(Icons.download),
+                            title: Text('restore_database'.tr(ref)),
+                            subtitle: const Text('Restore database from Google Drive or Local Storage backup.'),
+                            onTap: () => _showRestoreOptionsSheet(context),
+                          ),
+                          const Divider(height: 1, indent: 72),
+                          ListTile(
+                            // Only a real Google sign-in earns the green cloud (audit v2 No. 26).
+                            leading: IconTile(
+                              BackupService.instance.isSignedIn
+                                  ? Icons.cloud_done_outlined
+                                  : (BackupService.instance.isSimulatedMode
+                                      ? Icons.phone_android
+                                      : Icons.cloud_off_outlined),
+                              color: BackupService.instance.isSignedIn
+                                  ? palette.income
+                                  : (BackupService.instance.isSimulatedMode ? palette.gold : palette.muted),
+                            ),
+                            title: Text(
+                              BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive Connection',
+                            ),
+                            subtitle: Text(
+                              BackupService.instance.isSignedIn
+                                  ? 'Signed in as ${BackupService.instance.currentUser?.email}'
+                                  : (BackupService.instance.isSimulatedMode
+                                      ? 'Copies stay on this device. This is not a cloud backup.'
+                                      : 'Secure your financial history on Google Drive.'),
+                            ),
+                            onTap: () async {
+                              if (BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode) {
+                                await BackupService.instance.signOut();
+                                if (!context.mounted) return;
+                                setState(() {});
+                                ToastNotification.show(context, 'Signed out of backup services.');
+                              } else {
+                                final success = await BackupService.instance.signIn();
+                                if (!context.mounted) return;
+                                setState(() {});
+                                if (success) {
+                                  ToastNotification.show(
+                                    context,
+                                    'Google Drive Backup connected successfully!'
+                                  );
+                                } else {
+                                  if (mounted) {
+                                    showDialog<void>(
+                                      context: context,
+                                      builder: (BuildContext ctx) {
+                                        return AlertDialog(
+                                          title: const Text('Connection Failed'),
+                                          content: const Text(
+                                            'Could not connect to Google Drive. You can keep copies on this device only instead.\n\n'
+                                            'These copies are not an off-device backup: they are lost with the phone or a data wipe.',
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () {
+                                                Navigator.pop(ctx);
+                                              },
+                                              child: const Text('Cancel'),
+                                            ),
+                                            ElevatedButton(
+                                              onPressed: () {
+                                                BackupService.instance.enableSimulatedMode();
+                                                Navigator.pop(ctx);
+                                                setState(() {});
+                                                ToastNotification.show(context, 'Copies will stay on this device only.');
+                                              },
+                                              child: const Text('Keep copies on this device'),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    );
+                                  }
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.info_outline, color: palette.gold, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text('Backup & Restore Formats Info', style: text.titleSmall)),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _buildFormatInfoItem(
+                            'SQLite Database (.db)',
+                            'A complete binary snapshot of the application state. Restoring from SQLite replaces all data including user profiles, settings, categories, and logs. Recommended for full device transfers.',
+                          ),
+                          const SizedBox(height: 16),
+                          _buildFormatInfoItem(
+                            'JSON Export (.json)',
+                            'A portable, human-readable file containing structured tables of your accounts, transactions, budgets, categories, and goals. Best format for backing up and restoring between different versions.',
+                          ),
+                          const SizedBox(height: 16),
+                          _buildFormatInfoItem(
+                            'CSV Transaction Ledger (.csv)',
+                            'A comma-separated plain text file containing only the transaction ledger entries (date, amount, category, account, note). It cannot rebuild accounts, so restore it on a device that already has them. Easy to open in Excel, Google Sheets, or Numbers.',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Reminders Section
+                    Text('Daily Log Reminders', style: text.titleMedium),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            value: profile.reminderEnabled,
+                            secondary: _switchIcon(Icons.notifications_outlined, on: profile.reminderEnabled),
+                            title: const Text('Daily Reminder Notification'),
+                            subtitle: const Text('Sends a notification reminding you to log daily transactions.'),
+                            onChanged: _updateReminderToggle,
+                          ),
+                          if (profile.reminderEnabled) ...[
+                            const Divider(height: 1, indent: 72),
+                            ListTile(
+                              leading: const IconTile(Icons.schedule),
+                              title: const Text('Reminder Time'),
+                              trailing: Text(
+                                DateHelpers.formatTime(profile.reminderTime),
+                                style: text.titleSmall?.copyWith(color: palette.gold),
+                              ),
+                              onTap: _selectReminderTime,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (profile.reminderEnabled)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: NotificationsBlockedNotice(),
+                      ),
+                    const SizedBox(height: 24),
+
+                    // Switch User Profile Button (always show to allow adding new profiles)
+                    if (ref.watch(authProvider).profiles.isNotEmpty) ...[
+                      GlassmorphismCard(
+                        padding: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: const IconTile(Icons.people),
+                              title: const Text('Switch User Profile'),
+                              onTap: () {
+                                ref.read(authProvider.notifier).showSelector();
+                                ToastNotification.show(context, 'Switching profile...');
+                              },
+                            ),
+                            const Divider(height: 1, indent: 72),
+                            ListTile(
+                              leading: const IconTile(Icons.person_add_alt),
+                              title: const Text('Add PIN Profile'),
+                              onTap: _addProfile,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          'Profiles are extra PINs. All of them open the same accounts and transactions.',
+                          style: text.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+
+                    // App Logout Button
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      onPressed: () {
+                        ref.read(authProvider.notifier).logout();
+                        ToastNotification.show(context, 'Logged out successfully.');
+                      },
+                      icon: const Icon(Icons.logout, size: 20),
+                      label: const Text('Log Out / Lock Session'),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Danger Zone
+                    Text('Danger Zone', style: text.titleMedium?.copyWith(color: palette.expense)),
+                    const SizedBox(height: 8),
+                    GlassmorphismCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: IconTile(Icons.delete_forever, color: palette.expense),
+                            title: Text(
+                              'Delete Database',
+                              style: text.titleSmall?.copyWith(color: palette.expense),
+                            ),
+                            subtitle: const Text(
+                              'Permanently wipe all profiles, accounts, transactions, and settings. This cannot be undone.',
+                            ),
+                            onTap: _confirmDeleteDatabase,
+                          ),
+                          const Divider(height: 1, indent: 72),
+                          ListTile(
+                            leading: IconTile(Icons.phonelink_erase, color: palette.expense),
+                            title: Text(
+                              'Wipe & Uninstall App Data',
+                              style: text.titleSmall?.copyWith(color: palette.expense),
+                            ),
+                            subtitle: const Text(
+                              'Wipe all application data to simulate an uninstall, with an option to backup your SQLite database file first.',
+                            ),
+                            onTap: _uninstallAppData,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
-
-             // App Logout Button
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.black.withValues(alpha: 0.02),
-                foregroundColor: const Color(0xFFE53935),
-                side: const BorderSide(color: Color(0xFFE53935), width: 1),
-                minimumSize: const Size(double.infinity, 54),
-              ),
-              onPressed: () {
-                ref.read(authProvider.notifier).logout();
-                ToastNotification.show(context, 'Logged out successfully.');
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Log Out / Lock Session'),
-            ),
-            const SizedBox(height: 24),
-
-            // Danger Zone
-            const Text(
-              'Danger Zone',
-              style: TextStyle(
-                fontSize: 12,
-                color: Color(0xFFE53935),
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 12),
-            GlassmorphismCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Delete Database',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFFE53935)),
-                    ),
-                    subtitle: const Text(
-                      'Permanently wipe all profiles, accounts, transactions, and settings. This cannot be undone.',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    trailing: const Icon(Icons.delete_forever, color: Color(0xFFE53935)),
-                    onTap: _confirmDeleteDatabase,
-                  ),
-                  const Divider(),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Wipe & Uninstall App Data',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFFE53935)),
-                    ),
-                    subtitle: const Text(
-                      'Wipe all application data to simulate an uninstall, with an option to backup your SQLite database file first.',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    trailing: const Icon(Icons.phonelink_erase, color: Color(0xFFE53935)),
-                    onTap: _uninstallAppData,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 40),
-          ],
+          ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
+
+  /// The tile in front of a switch is lit while the switch is on.
+  Widget _switchIcon(IconData icon, {required bool on}) =>
+      IconTile(icon, color: on ? null : AppPalette.of(context).muted);
 }
 
 class _CurrencyPickerDialog extends StatefulWidget {
   final List<String> currencies;
   final String initialCurrency;
-  final ValueChanged<String> onSelected;
 
   const _CurrencyPickerDialog({
     required this.currencies,
     required this.initialCurrency,
-    required this.onSelected,
   });
 
   @override
@@ -1291,36 +1291,26 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-      contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Select Currency',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          const SizedBox(height: 12),
+          const Text('Select Currency'),
+          const SizedBox(height: 16),
           TextField(
             controller: _searchController,
             textCapitalization: TextCapitalization.characters,
             decoration: InputDecoration(
               hintText: 'Search currency...',
-              prefixIcon: const Icon(Icons.search, size: 20),
+              prefixIcon: const Icon(Icons.search),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear, size: 20),
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.clear),
                       onPressed: () => _searchController.clear(),
                     )
                   : null,
-              contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             ),
           ),
         ],
@@ -1329,36 +1319,25 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
         width: double.maxFinite,
         height: 300,
         child: _filteredCurrencies.isEmpty
-            ? const Center(
-                child: Text(
-                  'No currencies match your search.',
-                  style: TextStyle(color: Colors.grey),
+            ? const EmptyState('No currencies match your search.')
+            // Its own Material, so the tint of the chosen row stays inside the list while it scrolls.
+            : Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.hardEdge,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _filteredCurrencies.length,
+                  itemBuilder: (context, index) {
+                    final curr = _filteredCurrencies[index];
+                    final isSelected = curr == widget.initialCurrency;
+                    return ListTile(
+                      selected: isSelected,
+                      title: Text(curr),
+                      trailing: isSelected ? const Icon(Icons.check) : null,
+                      onTap: () => Navigator.pop(context, curr),
+                    );
+                  },
                 ),
-              )
-            : ListView.builder(
-                shrinkWrap: true,
-                itemCount: _filteredCurrencies.length,
-                itemBuilder: (context, index) {
-                  final curr = _filteredCurrencies[index];
-                  final isSelected = curr == widget.initialCurrency;
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    title: Text(
-                      curr,
-                      style: TextStyle(
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? const Color(0xFFE53935) : null,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? const Icon(Icons.check, color: Color(0xFFE53935))
-                        : null,
-                    onTap: () {
-                      widget.onSelected(curr);
-                      Navigator.pop(context);
-                    },
-                  );
-                },
               ),
       ),
     );
@@ -1369,8 +1348,10 @@ class _PinVerificationDialog extends StatefulWidget {
   final Future<bool> Function(String) verify;
   final String? Function() errorMessage;
   final VoidCallback onVerified;
+  final String message;
 
   const _PinVerificationDialog({
+    this.message = 'Enter your 4-digit profile PIN to confirm database deletion.',
     required this.verify,
     required this.errorMessage,
     required this.onVerified,
@@ -1425,85 +1406,75 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF161625) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      scrollable: true,
+      titlePadding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      title: Row(
+        children: [
+          const Expanded(child: Text('Verify security PIN')),
+          IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Verify security PIN',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, size: 20, color: Colors.grey),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Enter your 4-digit profile PIN to confirm database deletion.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
+          Text(widget.message, style: text.bodyMedium?.copyWith(color: palette.muted)),
           const SizedBox(height: 24),
-          
+
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(_pinLength, (index) {
-                  final active = index < _pin.length;
-                  return Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 10),
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFFE53935), width: 1.5),
-                      color: active
-                          ? const Color(0xFFE53935).withValues(alpha: _obscurePin ? 1.0 : 0.15)
-                          : Colors.transparent,
-                    ),
-                    alignment: Alignment.center,
+              const SizedBox(width: 48), // balances the eye, so the dots stand over the middle key
+              ...List.generate(_pinLength, (index) {
+                final active = index < _pin.length;
+                return SizedBox.square(
+                  dimension: 32,
+                  child: Center(
                     child: !_obscurePin && active
-                        ? Text(
-                            _pin[index],
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFFE53935)),
-                          )
-                        : null,
-                  );
-                }),
-              ),
-              const SizedBox(width: 8),
+                        ? Text(_pin[index], style: text.titleLarge)
+                        : Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: active ? AppColors.gold : palette.well,
+                              border: Border.all(color: active ? AppColors.gold : palette.muted),
+                            ),
+                          ),
+                  ),
+                );
+              }),
               IconButton(
+                tooltip: _obscurePin ? 'Show PIN' : 'Hide PIN',
                 icon: Icon(
                   _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                  color: Colors.grey,
+                  color: palette.muted,
                   size: 20,
                 ),
                 onPressed: () => setState(() => _obscurePin = !_obscurePin),
               ),
             ],
           ),
-          
+
           if (_errorMessage != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Text(
               _errorMessage!,
-              style: const TextStyle(color: Color(0xFFE53935), fontSize: 12, fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+              style: text.bodyMedium?.copyWith(color: palette.expense),
             ),
           ],
-          
+
           const SizedBox(height: 24),
-          
+
           Column(
             children: [
               Row(
@@ -1514,7 +1485,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
                   _buildKeypadButton('3'),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
@@ -1523,7 +1494,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
                   _buildKeypadButton('6'),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
@@ -1532,18 +1503,18 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
                   _buildKeypadButton('9'),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  const SizedBox(width: 60),
+                  const SizedBox(width: 64),
                   _buildKeypadButton('0'),
-                  SizedBox(
-                    width: 60,
-                    height: 60,
+                  SizedBox.square(
+                    dimension: 64,
                     child: IconButton(
                       onPressed: _onBackspace,
-                      icon: const Icon(Icons.backspace_outlined, color: Colors.grey),
+                      tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                      icon: Icon(Icons.backspace_outlined, color: palette.muted),
                     ),
                   ),
                 ],
@@ -1556,29 +1527,17 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
   }
 
   Widget _buildKeypadButton(String digit) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(30),
-          onTap: () => _onKeypadTap(digit),
-          child: Center(
-            child: Text(
-              digit,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
-            ),
-          ),
+    return Material(
+      color: AppPalette.of(context).well,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => _onKeypadTap(digit),
+        child: SizedBox.square(
+          dimension: 64,
+          child: Center(child: Text(digit, style: Theme.of(context).textTheme.headlineMedium)),
         ),
       ),
     );
   }
 }
-
-

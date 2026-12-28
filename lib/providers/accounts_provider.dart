@@ -1,7 +1,10 @@
+import '../core/finance/net_worth.dart';
+import 'debts_provider.dart';
+import 'savings_goals_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/database/daos/account_dao.dart';
+import '../core/utils/app_logger.dart';
 import '../models/account.dart';
-import '../core/database/database.dart';
 
 class AccountsState {
   final List<Account> accounts;
@@ -58,20 +61,35 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     loadAccounts();
   }
 
+  bool _loadedOnce = false;
+
+  /// What the user sees for a failure: our own StateError/ArgumentError text as written,
+  /// anything else a plain sentence, with the detail kept in the log (Audit v2 #82).
+  String _plain(String action, Object error) {
+    if (error is StateError) return error.message;
+    if (error is ArgumentError) return '${error.message}';
+    AppLogger.w(action, error: error, tag: 'AccountsProvider');
+    return '$action. Please try again.';
+  }
+
   Future<void> loadAccounts() async {
     try {
-      state = state.copyWith(isLoading: true);
+      // The list shows a spinner only until it has rows; a refresh keeps them and the scroll position (#91).
+      if (!_loadedOnce) state = state.copyWith(isLoading: true);
       final accounts = await _accountDao.getAllAccounts(includeArchived: true);
       final activeAccountOrder = await _accountDao.getActiveAccountOrder();
+      if (!mounted) return;
       state = state.copyWith(
         accounts: accounts,
         activeAccountOrder: activeAccountOrder,
         isLoading: false,
         errorMessage: null,
       );
+      _loadedOnce = true;
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
-          isLoading: false, errorMessage: 'Failed to load accounts: $e');
+          isLoading: false, errorMessage: _plain('Could not load the accounts', e));
     }
   }
 
@@ -114,11 +132,9 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       );
       final id = await _accountDao.insertAccount(newAccount);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'insert', 'account', id, newAccount.copyWith(id: id).toMap());
       return id;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to add account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not add the account', e));
       return null;
     }
   }
@@ -133,14 +149,9 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
           updateBalance: updateBalance, billingPrevious: billingPrevious);
       if (count == 0) return false;
       await loadAccounts();
-      final saved = await _accountDao.getAccount(account.id!);
-      if (saved != null) {
-        await AppDatabase.queueSyncAction(
-            'update', 'account', account.id!, saved.toMap());
-      }
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to update account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not update the account', e));
       return false;
     }
   }
@@ -154,11 +165,9 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     try {
       await _accountDao.archiveAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'update', 'account', id, {'id': id, 'is_archived': 1});
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to archive account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not archive the account', e));
       return false;
     }
   }
@@ -168,11 +177,9 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
     try {
       await _accountDao.restoreAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction(
-          'update', 'account', id, {'id': id, 'is_archived': 0});
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to restore account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not restore the account', e));
       return false;
     }
   }
@@ -190,10 +197,9 @@ class AccountsNotifier extends StateNotifier<AccountsState> {
       }
       await _accountDao.deleteAccount(id);
       await loadAccounts();
-      await AppDatabase.queueSyncAction('delete', 'account', id, {'id': id});
       return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to delete account: $e');
+      state = state.copyWith(errorMessage: _plain('Could not delete the account', e));
       return false;
     }
   }
@@ -206,10 +212,9 @@ final accountsProvider =
 
 /// Current net worth in minor units. Historical chart scope is independent.
 final activeNetWorthMinorProvider = Provider<int>((ref) {
-  final accounts = ref.watch(accountsProvider.select((state) => state.accounts));
-  return accounts.fold(0, (sum, account) {
-    return account.isArchived || account.type == 'Credit Card'
-        ? sum
-        : sum + account.balanceMinorUnits;
-  });
+  return NetWorth(
+    ref.watch(accountsProvider.select((state) => state.accounts)),
+    ref.watch(debtsProvider.select((state) => state.debts)),
+    ref.watch(savingsGoalsProvider.select((state) => state.goals)),
+  ).minor;
 });

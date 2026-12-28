@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Partner sync root cause analysis
 
 The owner reproduced the Build 83 errors during Android profile UAT. The host reported its upload ready, the guest showed “Connected but failed to sync initial data,” and the host subsequently reported corrupt or incomplete peer data.
@@ -6,7 +8,7 @@ A controlled client test reproduces a concrete false-success path. A legacy serv
 
 The legacy server stores chunks under repeated sender/index keys without an upload ID or checksum. Interrupted requests from different runs can therefore contribute to one assembly. The two older templates are not evidence of which source the live Web App deploys. The endpoint and deployment version were unavailable, so the precise UAT incident cause remains unconfirmed.
 
-An independent code review found that legacy disconnect cleanup inferred imported records from matching names and transaction fields and deleted those rows from the personal database. That cleanup and the partner-to-local account overwrite path were removed. Partner views use isolated state. [Protocol](PARTNER_SYNC_PROTOCOL_SPECIFICATION.md)
+An independent code review found that legacy disconnect cleanup inferred imported records from matching names and transaction fields and deleted those rows from the personal database. That cleanup and the partner-to-local account overwrite path were removed. Partner views use isolated state. [Protocol](../../architecture/PARTNER_SYNC_PROTOCOL_SPECIFICATION.md)
 
 ## Build 86 host setup incident
 
@@ -22,4 +24,4 @@ The exact cause of the original Android failure is still unconfirmed. The owner 
 
 This confirms the supplied deployment served v3 and had spreadsheet access during the test. It does not identify the deployment version configured on the phone at the time, the original HTTP response, or where that Android attempt stopped.
 
-In Build 86, capability runs before spreadsheet access. A spreadsheet initialization exception and a lock timeout can both return `busy`; repeated `busy`, timeouts, and transport exceptions or HTTP 429/5xx share the same final client error. Main and Profile manifests declare Internet access. The v3 upload first uses POST, then follows Google's approved ContentService redirect with GET. Logs from the original phone and matched execution record are still needed. [Deployment and diagnostic instructions](GOOGLE_APPS_SCRIPT_DEPLOYMENT_GUIDE.md)
+In Build 86, capability runs before spreadsheet access. A spreadsheet initialization exception and a lock timeout can both return `busy`; repeated `busy`, timeouts, and transport exceptions or HTTP 429/5xx share the same final client error. Main and Profile manifests declare Internet access. The v3 upload first uses POST, then follows Google's approved ContentService redirect with GET. Logs from the original phone and matched execution record are still needed. [Deployment and diagnostic instructions](../../guides/GOOGLE_APPS_SCRIPT_DEPLOYMENT_GUIDE.md)

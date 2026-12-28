@@ -2,21 +2,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/account.dart';
 import '../models/transaction.dart';
+import '../models/category.dart';
+import '../models/user_profile.dart';
 import '../core/utils/share_code_encoder.dart';
 import '../core/utils/encryption_service.dart';
 import '../core/database/database.dart';
+import '../core/finance/ledger_rules.dart';
 import 'accounts_provider.dart';
 import 'transactions_provider.dart';
 import 'categories_provider.dart';
 import 'auth_provider.dart';
-import '../core/sync/sync_client.dart';
 import '../core/sync/snapshot_transport.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../core/utils/app_logger.dart';
@@ -111,38 +114,6 @@ class PartnerTransaction {
   }
 }
 
-class ConflictRecord {
-  final String type; // 'account' or 'transaction'
-  final String name;
-  final Map<String, dynamic> localData;
-  final Map<String, dynamic> partnerData;
-
-  ConflictRecord({
-    required this.type,
-    required this.name,
-    required this.localData,
-    required this.partnerData,
-  });
-
-  Map<String, dynamic> toMap() {
-    return {
-      'type': type,
-      'name': name,
-      'localData': localData,
-      'partnerData': partnerData,
-    };
-  }
-
-  factory ConflictRecord.fromMap(Map<String, dynamic> map) {
-    return ConflictRecord(
-      type: map['type'] as String,
-      name: map['name'] as String,
-      localData: Map<String, dynamic>.from(map['localData'] as Map),
-      partnerData: Map<String, dynamic>.from(map['partnerData'] as Map),
-    );
-  }
-}
-
 class PartnerSyncState {
   final bool isConnected;
   final String roomCode;
@@ -159,8 +130,9 @@ class PartnerSyncState {
   final String? syncPassword;
   final String? syncSalt;
   final bool partnerAuthenticated;
-  final List<ConflictRecord> conflicts;
   final int partnerVersion; // For incremental sync
+  /// "room:milliseconds" of the newest dated snapshot accepted from the partner.
+  final String? partnerSnapshotStamp;
   final double syncProgress; // 0.0 to 1.0
   final String? syncStatusMessage;
 
@@ -180,8 +152,8 @@ class PartnerSyncState {
     this.syncPassword,
     this.syncSalt,
     this.partnerAuthenticated = false,
-    this.conflicts = const [],
     this.partnerVersion = 0,
+    this.partnerSnapshotStamp,
     this.syncProgress = 0.0,
     this.syncStatusMessage,
   });
@@ -202,8 +174,8 @@ class PartnerSyncState {
     String? syncPassword,
     String? syncSalt,
     bool? partnerAuthenticated,
-    List<ConflictRecord>? conflicts,
     int? partnerVersion,
+    String? partnerSnapshotStamp,
     double? syncProgress,
     String? syncStatusMessage,
   }) {
@@ -223,18 +195,111 @@ class PartnerSyncState {
       syncPassword: syncPassword ?? this.syncPassword,
       syncSalt: syncSalt ?? this.syncSalt,
       partnerAuthenticated: partnerAuthenticated ?? this.partnerAuthenticated,
-      conflicts: conflicts ?? this.conflicts,
       partnerVersion: partnerVersion ?? this.partnerVersion,
+      partnerSnapshotStamp: partnerSnapshotStamp ?? this.partnerSnapshotStamp,
       syncProgress: syncProgress ?? this.syncProgress,
       syncStatusMessage: syncStatusMessage ?? this.syncStatusMessage,
     );
   }
 }
 
+/// Everything a partner receives, before it is encrypted. Only shared accounts,
+/// and only their transactions that are not private (nor part of a private split).
+@visibleForTesting
+Map<String, dynamic> buildPartnerPayload({
+  required UserProfile? profile,
+  required List<Account> accounts,
+  required List<Transaction> transactions,
+  required List<Category> categories,
+  required DateTime sentAt,
+}) {
+  final sharedAccounts = accounts.where((account) => account.isShared && !account.isArchived).toList();
+  final sharedAccountIds = sharedAccounts.map((a) => a.id).toSet();
+  final categoryMap = {for (var c in categories) c.id: c};
+  final accountNames = {for (var a in accounts) a.id: a.name};
+  final privateIds = {for (final tx in transactions) if (tx.isPrivate) tx.id};
+
+  // Shared ledger rules: a split parent is replaced by its parts (same total,
+  // right categories) and a card payment travels as an internal move.
+  final splitParents = LedgerRules.splitParentIds(transactions.map((t) => t.parentId));
+  final sharedTxs = (List<Transaction>.from(transactions)
+        ..sort((a, b) => b.date.compareTo(a.date)))
+      .where((tx) {
+    final destination = tx.effectiveDestinationAccountId;
+    return !splitParents.contains(tx.id) &&
+        !tx.isPrivate &&
+        !(tx.parentId != null && privateIds.contains(tx.parentId)) &&
+        sharedAccountIds.contains(tx.accountId) &&
+        (destination == null || sharedAccountIds.contains(destination));
+  });
+
+  return {
+    'sent_at': sentAt.millisecondsSinceEpoch,
+    'profile': {
+      'name': profile?.name ?? 'Partner',
+      'currency': profile?.preferredCurrency ?? 'USD',
+      'theme_preference': profile?.themePreference ?? 'dark',
+    },
+    'accounts': sharedAccounts.map((a) => a.toMap()..['pending_payment'] = a.pendingPayment).toList(),
+    'transactions': [
+      for (final tx in sharedTxs)
+        {
+          't': tx.title,
+          'a': tx.amount,
+          'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' && tx.effectiveDestinationAccountId == null ? 'e' : 'f'),
+          'd': tx.date.toIso8601String().substring(0, 10),
+          'n': tx.note,
+          'r': tx.recurrence == 'none' ? 'n' : (tx.recurrence == 'daily' ? 'd' : (tx.recurrence == 'weekly' ? 'w' : (tx.recurrence == 'monthly' ? 'm' : 'y'))),
+          'ac': accountNames[tx.accountId] ?? 'Account',
+          'c': categoryMap[tx.categoryId]?.name ?? 'Other',
+        },
+    ],
+  };
+}
+
+/// The send time travels inside the encrypted snapshot, so the server cannot
+/// change it. Returns the stamp to remember, or throws if [sentAt] is older
+/// than what this room has already shown. Undated snapshots from older app
+/// versions are accepted until the partner has sent a dated one.
+@visibleForTesting
+String? acceptPartnerSnapshotStamp(String? stored, String room, Object? sentAt) {
+  final prefix = '$room:';
+  final last = stored != null && stored.startsWith(prefix)
+      ? int.tryParse(stored.substring(prefix.length))
+      : null;
+  if (sentAt is! int) {
+    if (last == null) return null;
+    throw const FormatException(
+        'This partner snapshot has no send time, but newer ones have been received. It was not applied. Ask your partner to update the app and sync again.');
+  }
+  if (last != null && sentAt < last) {
+    throw const FormatException(
+        'This partner snapshot is older than the one already received, so it was not applied. Ask your partner to sync again, and check the date on both phones.');
+  }
+  return '$prefix$sentAt';
+}
+
+/// A self-hosted sync server needs a token on every read and write of a room.
+/// Both partners derive the same one, and it travels in a header so it stays
+/// out of URLs and server logs. The first write carrying it registers the key.
+@visibleForTesting
+Map<String, String> selfHostedSyncHeaders(String webAppUrl, String room, String? password) {
+  final uri = Uri.parse(webAppUrl);
+  if (uri.host == 'script.google.com' || password == null || password.isEmpty) {
+    return const {};
+  }
+  final token = Hmac(sha256, utf8.encode(password))
+      .convert(utf8.encode('money-manager:self-hosted-v1:$room'))
+      .toString();
+  return {'x-auth-token': token};
+}
+
 class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
   final Ref _ref;
   Timer? _syncTimer;
   final _credentials = const FlutterSecureStorage();
+  Map<String, String> get _syncHeaders =>
+      selfHostedSyncHeaders(state.webAppUrl, state.roomCode, state.syncPassword);
   bool get _usesSnapshotV3 => state.roomCode.length == 24;
   SnapshotTransport get _snapshotTransport => SnapshotTransport(
     Uri.parse(state.webAppUrl), state.roomCode, state.syncPassword!,
@@ -279,8 +344,8 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         'partnerTransactions': state.partnerTransactions.map((t) => t.toMap()).toList(),
         'lastSyncTime': state.lastSyncTime?.toIso8601String(),
         'partnerAuthenticated': state.partnerAuthenticated,
-        'conflicts': state.conflicts.map((c) => c.toMap()).toList(),
         'partnerVersion': state.partnerVersion,
+        'partnerSnapshotStamp': state.partnerSnapshotStamp,
       });
       if (state.syncPassword != null && state.syncPassword!.isNotEmpty) {
         await _credentials.write(key: 'partner-room-${state.roomCode}',
@@ -329,6 +394,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           syncSalt: (credentials?[1] ?? data['syncSalt']) as String?,
           partnerAuthenticated: data['partnerAuthenticated'] == true,
           partnerVersion: data['partnerVersion'] as int? ?? 0,
+          partnerSnapshotStamp: data['partnerSnapshotStamp'] as String?,
         );
 
         if (state.isConnected) {
@@ -376,7 +442,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
   Future<String?> _pollPartnerSnapshot() async {
     try {
       if (_usesSnapshotV3) return await _snapshotTransport.download('B');
-      final response = await http.get(_snapshotUri(state.mySlot == 'A' ? 'B' : 'A')).timeout(const Duration(seconds: 10));
+      final response = await http.get(_snapshotUri(state.mySlot == 'A' ? 'B' : 'A'), headers: _syncHeaders).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) return _parsePartnerResponse(response.body);
     } on FormatException catch (error) {
       if (mounted && state.isConnected && !state.isSyncing) {
@@ -418,7 +484,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     if (body == 'ok:snapshot-v3') return true;
     if (body == 'ok' || body == 'ok:post-v1') return false;
     throw const FormatException(
-        'Unsupported or unexpected server response. Deploy the current Apps Script and retry.');
+        'Unsupported or unexpected server response. Update the sync server and retry.');
   }
 
   Future<bool> testConnection(String url) async {
@@ -520,11 +586,11 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
 
       final isValid = await testConnection(url);
       if (!isValid) {
-        throw Exception('Could not connect to the host spreadsheet script.');
+        throw Exception('Could not connect to the host sync server.');
       }
 
       if (room.length == 24 && !await _hasSnapshotV3(Uri.parse(url))) {
-        throw StateError('The host must deploy the current Apps Script before this room can sync.');
+        throw StateError('The host must update the sync server before this room can sync.');
       }
 
       state = PartnerSyncState(
@@ -645,6 +711,9 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         if (decoded['profile'] is! Map || decoded['accounts'] is! List || decoded['transactions'] is! List) {
           throw const FormatException('The partner snapshot is missing its required fields.');
         }
+        final snapshotStamp = ciphertext == null
+            ? null
+            : acceptPartnerSnapshotStamp(state.partnerSnapshotStamp, state.roomCode, decoded['sent_at']);
         final profile = decoded['profile'] as Map<String, dynamic>? ?? {};
         final name = profile['name'] as String? ?? 'Partner';
         final currency = profile['currency'] as String? ?? 'USD';
@@ -659,14 +728,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
             .map((t) => PartnerTransaction.fromMap(t as Map<String, dynamic>))
             .toList();
 
-        final partnerBudgets = (decoded['budgets'] as List?)
-            ?.map((b) => Map<String, dynamic>.from(b as Map))
-            .toList();
-
-        final partnerPlanningMeta = (decoded['planning_meta'] as List?)
-            ?.map((pm) => Map<String, dynamic>.from(pm as Map))
-            .toList();
-
         state = state.copyWith(
           syncProgress: 0.85,
           syncStatusMessage: 'Applying verified partner data…',
@@ -679,15 +740,6 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         }
 
         // 3. Apply verified data to the isolated partner view
-        final oldPartnerTxs = state.partnerTransactions;
-        final syncClient = SyncClient(_ref);
-        await syncClient.reconcile(
-          newPartnerAccounts: accountsList,
-          newPartnerTransactions: txList,
-          oldPartnerTransactions: oldPartnerTxs,
-          partnerBudgets: partnerBudgets,
-          partnerPlanningMeta: partnerPlanningMeta,
-        );
 
         state = state.copyWith(
           partnerName: name,
@@ -697,8 +749,8 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           partnerTransactions: txList,
           isSyncing: false,
           lastSyncTime: DateTime.now(),
-          conflicts: const [],
           partnerVersion: state.partnerVersion + 1,
+          partnerSnapshotStamp: snapshotStamp,
           partnerAuthenticated: signature != null,
           syncProgress: 1.0,
           syncStatusMessage: 'Sync completed successfully!',
@@ -726,69 +778,14 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     }
   }
 
-  Future<void> resolveConflict(ConflictRecord conflict, bool keepLocal) async {
-    // Legacy conflict records are display-only. Never copy a partner account
-    // into the personal ledger, even when two names happen to match.
-    state = state.copyWith(conflicts: const []);
-    await _saveStateLocally();
-  }
-
   Future<String> _generateLocalPayload() async {
-    final profile = _ref.read(authProvider).profile;
-    final accounts = _ref.read(accountsProvider).accounts;
-    final transactions = _ref.read(transactionsProvider).transactions;
-    final categories = _ref.read(categoriesProvider).categories;
-
-    final name = profile?.name ?? 'Partner';
-    final currency = profile?.preferredCurrency ?? 'USD';
-    final themePref = profile?.themePreference ?? 'dark';
-
-    final sharedAccounts = accounts.where((account) => account.isShared && !account.isArchived).toList();
-    final sharedAccountIds = sharedAccounts.map((a) => a.id).toSet();
-
-    // Map categories for details
-    final categoryMap = {for (var c in categories) c.id: c};
-
-    // Filter transactions: must be non-private and belong to shared accounts
-    final sortedTxs = List<Transaction>.from(transactions)
-      ..sort((a, b) => b.date.compareTo(a.date));
-
-    final sharedTxs = sortedTxs
-        .where((tx) {
-          final destination = tx.transferToAccountId ??
-              AppDatabase.parseCreditCardTargetAccountId(tx.note ?? '') ??
-              AppDatabase.parseDestAccountId(tx.note ?? '');
-          return !tx.isPrivate && sharedAccountIds.contains(tx.accountId) &&
-              (destination == null || sharedAccountIds.contains(destination));
-        })
-        .toList();
-
-    // Find account names
-    final accountNames = {for (var a in accounts) a.id: a.name};
-
-    final transactionsPayload = sharedTxs.map((tx) {
-      final cat = categoryMap[tx.categoryId];
-      return {
-        't': tx.title,
-        'a': tx.amount,
-        'y': tx.type == 'income' ? 'i' : (tx.type == 'expense' ? 'e' : 'f'),
-        'd': tx.date.toIso8601String().substring(0, 10),
-        'n': tx.note,
-        'r': tx.recurrence == 'none' ? 'n' : (tx.recurrence == 'daily' ? 'd' : (tx.recurrence == 'weekly' ? 'w' : (tx.recurrence == 'monthly' ? 'm' : 'y'))),
-        'ac': accountNames[tx.accountId] ?? 'Account',
-        'c': cat?.name ?? 'Other',
-      };
-    }).toList();
-
-    final payloadMap = {
-      'profile': {
-        'name': name,
-        'currency': currency,
-        'theme_preference': themePref,
-      },
-      'accounts': sharedAccounts.map((a) => a.toMap()..['pending_payment'] = a.pendingPayment).toList(),
-      'transactions': transactionsPayload,
-    };
+    final payloadMap = buildPartnerPayload(
+      profile: _ref.read(authProvider).profile,
+      accounts: _ref.read(accountsProvider).accounts,
+      transactions: _ref.read(transactionsProvider).transactions,
+      categories: _ref.read(categoriesProvider).categories,
+      sentAt: DateTime.now(),
+    );
 
     final rawJson = jsonEncode(payloadMap);
 
@@ -845,23 +842,24 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     throw StateError('Could not verify the partner server upload protocol.');
   }
 
-  Future<void> _uploadSnapshot(Uri endpoint, String key, String payload) async {
+  Future<void> _uploadSnapshot(Uri endpoint, String key, String payload,
+      {Map<String, String> headers = const {}}) async {
     final uri = endpoint.replace(queryParameters: {
       ...endpoint.queryParameters,
       'action': 'set_snapshot',
       'key': key,
     });
-    if (await postSnapshot(uri, payload) != 'assembled') {
+    if (await postSnapshot(uri, payload, headers: headers) != 'assembled') {
       throw StateError('The partner server did not confirm the snapshot upload.');
     }
   }
 
   Future<void> _verifyLegacyUpload(String payload) async {
     state = state.copyWith(syncStatusMessage: 'Verifying uploaded data…');
-    final response = await http.get(_snapshotUri(state.mySlot))
+    final response = await http.get(_snapshotUri(state.mySlot), headers: _syncHeaders)
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200 || _parsePartnerResponse(response.body) != payload) {
-      throw StateError('The deployed script did not return the complete upload. Deploy the current Apps Script and retry.');
+      throw StateError('The sync server did not return the complete upload. Update the server and retry.');
     }
   }
 
@@ -871,7 +869,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     if (_usesSnapshotV3) {
       try {
         if (state.syncPassword == null || !await _hasSnapshotV3(endpoint)) {
-          throw StateError('This room requires the current Apps Script deployment. Update the Web App and retry.');
+          throw StateError('This room requires the current sync server version. Update the server and retry.');
         }
       } catch (error) {
         throw StateError('Connection check — ${partnerDeploymentError(error)}');
@@ -883,7 +881,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     }
     if (await _supportsPostUploads(endpoint)) {
       state = state.copyWith(syncStatusMessage: 'Uploading partner snapshot...');
-      await _uploadSnapshot(endpoint, key, payload);
+      await _uploadSnapshot(endpoint, key, payload, headers: _syncHeaders);
       await _verifyLegacyUpload(payload);
       return;
     }
@@ -953,7 +951,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
           }
         }
         if (!success && attempts < 3) {
-          await Future.delayed(Duration(seconds: attempts * 2));
+          await Future<void>.delayed(Duration(seconds: attempts * 2));
         }
       }
 
@@ -962,7 +960,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         // older deployments that return only "ok". Compare the published
         // snapshot so an incomplete upload cannot be reported as successful.
         try {
-          final receipt = await http.get(_snapshotUri(state.mySlot))
+          final receipt = await http.get(_snapshotUri(state.mySlot), headers: _syncHeaders)
               .timeout(const Duration(seconds: 10));
           success = receipt.statusCode == 200 &&
               _parsePartnerResponse(receipt.body) == payload;
@@ -1010,7 +1008,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
     while (!success && attempts < 3) {
       try {
         attempts++;
-        final response = await http.get(uri).timeout(const Duration(seconds: 45));
+        final response = await http.get(uri, headers: _syncHeaders).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
           responseBody = response.body;
           success = true;
@@ -1020,7 +1018,7 @@ class PartnerSyncNotifier extends StateNotifier<PartnerSyncState> {
         // Retry transient failures without exposing URLs or response data.
       }
       if (!success && attempts < 3) {
-        await Future.delayed(Duration(seconds: attempts * 2));
+        await Future<void>.delayed(Duration(seconds: attempts * 2));
       }
     }
 

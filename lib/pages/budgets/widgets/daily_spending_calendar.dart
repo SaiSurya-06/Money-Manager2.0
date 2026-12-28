@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'financial_info.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,17 +8,48 @@ import '../../../core/analytics/daily_budget_calculator.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/money.dart';
 import '../../../models/category.dart';
+import '../../../models/transaction.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/budgets_provider.dart';
 import '../../../providers/categories_provider.dart';
 import '../../../providers/monthly_budget_summary_provider.dart';
+import '../../../providers/transactions_provider.dart' hide DateTimeRange;
+import '../../../widgets/common/empty_state.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/icon_tile.dart';
+import '../../../widgets/common/page_hero.dart';
+import '../../../widgets/common/segment_track.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/common/glass_sheet.dart';
 
+/// Spending categories offered as calendar filters for [month]: not the system
+/// Total Budget, and an archived category only in a month it has entries.
+List<Category> calendarFilterCategories(
+    List<Category> categories, List<Transaction> transactions, DateTime month) {
+  final usedThisMonth = {
+    for (final t in transactions)
+      if (t.date.year == month.year && t.date.month == month.month)
+        t.categoryId,
+  };
+  return [
+    for (final c in categories)
+      if ((c.type == 'expense' || c.type == 'both') &&
+          !((c.isSystem || c.isDefault) && c.name == 'Total Budget') &&
+          (!c.isArchived || usedThisMonth.contains(c.id)))
+        c,
+  ];
+}
+
+/// Brings its own side margins. On the dashboard it is a section with a heading; elsewhere it starts with the page's
+/// hero, the month and [lead].
 class DailySpendingCalendar extends ConsumerStatefulWidget {
-  const DailySpendingCalendar({super.key, this.dashboard = false});
+  const DailySpendingCalendar({super.key, this.dashboard = false, this.lead});
 
   final bool dashboard;
+
+  /// The page's lead figure, under the month.
+  final Widget? lead;
 
   @override
   ConsumerState<DailySpendingCalendar> createState() =>
@@ -41,8 +74,7 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final text = Theme.of(context).textTheme;
     final currency = ref.watch(
             authProvider.select((state) => state.profile?.preferredCurrency)) ??
         'INR';
@@ -59,6 +91,8 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
         ref.watch(categoriesProvider.select((state) => state.categories));
     final accounts =
         ref.watch(accountsProvider.select((state) => state.accounts));
+    final transactions =
+        ref.watch(transactionsProvider.select((state) => state.transactions));
 
     final accountMap = {for (var a in accounts) a.id: a.name};
     final categoryMap = {for (var c in categories) c.id: c.name};
@@ -66,134 +100,140 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     final summary =
         ref.watch(monthlyBudgetSummaryProvider(_selectedCategoryId));
 
+    final viewToggle = MediaQuery.textScalerOf(context).scale(12) > 16
+        ? Text('List view', style: text.labelMedium)
+        : SegmentTrack([
+            (
+              label: 'Calendar',
+              selected: !_isAgendaView,
+              onTap: () => setState(() => _isAgendaView = false),
+              color: null,
+            ),
+            (
+              label: 'List',
+              selected: _isAgendaView,
+              onTap: () => setState(() => _isAgendaView = true),
+              color: null,
+            ),
+          ]);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 1. Month Selector & View Toggle Header
-        _buildMonthHeader(
-            textColor, MediaQuery.textScalerOf(context).scale(12) > 16),
+        if (!widget.dashboard)
+          PageHero(
+            padding: const EdgeInsets.fromLTRB(16, 8, 0, 24), // the arrows stand under the bar's own icons
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    // The headline where the month has no figure to lead with.
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          DateFormat('MMMM yyyy').format(_selectedMonthDate),
+                          style: widget.lead == null ? text.headlineMedium : text.titleMedium,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Previous month',
+                      onPressed: () => _shiftMonth(-1),
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    IconButton(
+                      tooltip: 'Next month',
+                      onPressed: () => _shiftMonth(1),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+                if (widget.lead != null)
+                  Padding(padding: const EdgeInsets.only(top: 16, right: 16), child: widget.lead),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: widget.dashboard
+              ? Row(
+                  children: [
+                    Expanded(child: Text('Daily activity', style: text.titleMedium)),
+                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 192), child: viewToggle),
+                  ],
+                )
+              : viewToggle,
+        ),
 
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
 
         // 2. Category Filter Chips Row
-        _buildCategoryFilterRow(categories),
+        _buildCategoryFilterRow(categories, transactions),
 
         const SizedBox(height: 8),
 
-        // 3. Monthly Summary Card
-        if (!widget.dashboard || _selectedCategoryId != null)
-          _buildMonthlySummaryCard(summary, currency, textColor)
-        else
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-                'Unused allowance or a deficit carries to the next day within this month.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 3. Monthly Summary Card
+              if (!widget.dashboard || _selectedCategoryId != null)
+                _buildMonthlySummaryCard(summary, currency)
+              else
+                Text(
+                  'Unused allowance or a deficit carries to the next day within this month.',
+                  style: text.bodySmall,
+                ),
+
+              const SizedBox(height: 8),
+
+              // 4. Calendar Grid or Agenda View
+              if (_isAgendaView || MediaQuery.textScalerOf(context).scale(12) > 16)
+                _buildAgendaView(summary, currency, accountMap, categoryMap)
+              else
+                _buildCalendarGridView(summary, currency, accountMap, categoryMap),
+            ],
           ),
-
-        const SizedBox(height: 8),
-
-        // 4. Calendar Grid or Agenda View
-        if (_isAgendaView || MediaQuery.textScalerOf(context).scale(12) > 16)
-          _buildAgendaView(summary, currency, isDark, accountMap, categoryMap)
-        else
-          _buildCalendarGridView(
-              summary, currency, isDark, textColor, accountMap, categoryMap),
+        ),
       ],
     );
   }
 
-  Widget _buildMonthHeader(Color textColor, bool useLargeTextList) {
-    final monthTitle = DateFormat('MMMM yyyy').format(_selectedMonthDate);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (!widget.dashboard)
-          Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                onPressed: () => _shiftMonth(-1),
-                tooltip: 'Previous month',
-              ),
-              Expanded(
-                child: Text(monthTitle,
-                    style: TextStyle(
-                      color: textColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    )),
-              ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right),
-                onPressed: () => _shiftMonth(1),
-                tooltip: 'Next month',
-              ),
-            ],
-          ),
-        if (useLargeTextList)
-          const Text('List view')
-        else
-          Wrap(
-            spacing: 8,
-            children: [
-              ChoiceChip(
-                  label: const Text('Calendar'),
-                  selected: !_isAgendaView,
-                  onSelected: (_) => setState(() => _isAgendaView = false)),
-              ChoiceChip(
-                  label: const Text('List'),
-                  selected: _isAgendaView,
-                  onSelected: (_) => setState(() => _isAgendaView = true)),
-            ],
-          ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryFilterRow(List<Category> categories) {
-    final colors = Theme.of(context).colorScheme;
+  Widget _buildCategoryFilterRow(
+      List<Category> categories, List<Transaction> transactions) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
           ChoiceChip(
             label: const Text('All Categories'),
+            showCheckmark: false,
             selected: _selectedCategoryId == null,
             onSelected: (selected) {
               if (selected) setState(() => _selectedCategoryId = null);
             },
-            selectedColor: colors.primaryContainer,
-            labelStyle: TextStyle(
-              fontSize: 12,
-              fontWeight: _selectedCategoryId == null
-                  ? FontWeight.bold
-                  : FontWeight.normal,
-              color: _selectedCategoryId == null
-                  ? colors.onPrimaryContainer
-                  : null,
-            ),
           ),
-          const SizedBox(width: 8),
-          ...categories
-              .where((c) => c.type == 'expense' || c.type == 'both')
+          ...calendarFilterCategories(
+                  categories, transactions, _selectedMonthDate)
               .map((cat) {
             final isSelected = _selectedCategoryId == cat.id;
             return Padding(
-              padding: const EdgeInsets.only(right: 8.0),
+              padding: const EdgeInsets.only(left: 8),
               child: ChoiceChip(
                 label: Text(cat.name),
+                showCheckmark: false,
                 selected: isSelected,
                 onSelected: (selected) {
                   setState(() {
                     _selectedCategoryId = selected ? cat.id : null;
                   });
                 },
-                selectedColor: colors.primaryContainer,
-                labelStyle: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isSelected ? colors.onPrimaryContainer : null,
-                ),
               ),
             );
           }),
@@ -205,8 +245,9 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
   Widget _buildMonthlySummaryCard(
     DailyBudgetMonthSummary summary,
     String currency,
-    Color textColor,
   ) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final remaining = summary.remainingMinor;
     String format(int minor) => CurrencyFormatter.format(
           minor / 100,
@@ -216,80 +257,55 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     final hasBudget = summary.totalBudgetMinor > 0;
 
     return GlassmorphismCard(
-      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Monthly spending',
-              style: Theme.of(context).textTheme.titleMedium),
+          Text('Monthly spending', style: text.titleSmall),
           if (!hasBudget)
-            const Text(
-                'Set a monthly budget in Plan to see how much you can spend.'),
+            Text(
+                'Set a monthly budget in Plan to see how much you can spend.',
+                style: text.bodySmall),
           if (summary.currentDay == 0)
-            const Text('This month has yet to start.'),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 20,
-            runSpacing: 12,
-            children: [
-              if (hasBudget)
-                _buildSummaryMetric(FinancialMetric.monthlyBudget,
-                    format(summary.totalBudgetMinor), textColor),
-              _buildSummaryMetric(FinancialMetric.eligibleSpending,
-                  format(summary.totalSpentMinor), textColor),
-              if (hasBudget)
-                _buildSummaryMetric(
-                    remaining < 0
-                        ? FinancialMetric.exceeded
-                        : FinancialMetric.remainingBudget,
-                    format(remaining.abs()),
-                    remaining < 0
-                        ? Theme.of(context).colorScheme.error
-                        : textColor),
-            ],
-          ),
-          const SizedBox(height: 12),
+            Text('This month has yet to start.', style: text.bodySmall),
+          const SizedBox(height: 8),
+          FinancialGrid([
+            if (hasBudget)
+              FinancialValue(FinancialMetric.monthlyBudget, format(summary.totalBudgetMinor)),
+            FinancialValue(FinancialMetric.eligibleSpending, format(summary.totalSpentMinor)),
+            if (hasBudget)
+              FinancialValue(
+                remaining < 0 ? FinancialMetric.exceeded : FinancialMetric.remainingBudget,
+                format(remaining.abs()),
+                style: remaining < 0 ? text.titleMedium?.copyWith(color: palette.expense) : null,
+              ),
+          ]),
           if (hasBudget) ...[
+            const SizedBox(height: 4),
             LinearProgressIndicator(
               value: (summary.totalSpentMinor / summary.totalBudgetMinor)
                   .clamp(0.0, 1.0),
               semanticsLabel: 'Monthly spending progress',
               semanticsValue:
                   '${format(summary.totalSpentMinor)} spent of ${format(summary.totalBudgetMinor)}',
-              color: remaining < 0
-                  ? Theme.of(context).colorScheme.error
-                  : (Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFFD4AF37)
-                      : const Color(0xFF7A5A00)),
+              color: remaining < 0 ? palette.expense : null,
+              borderRadius: BorderRadius.circular(4),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
           ],
-          if (summary.today case final today?)
-            Text('Rollover into today: ${format(today.carriedInMinor)}'),
-          const Text('Daily rollover stays within the selected month.'),
+          // Without a budget there is no allowance to roll over, and a past
+          // month has no today.
+          if (summary.today case final today?
+              when hasBudget && DateUtils.isSameDay(today.date, DateTime.now()))
+            Text('Rollover into today: ${format(today.carriedInMinor)}', style: text.bodySmall),
+          Text('Daily rollover stays within the selected month.', style: text.bodySmall),
         ],
       ),
-    );
-  }
-
-  Widget _buildSummaryMetric(
-      FinancialMetric metric, String value, Color color) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FinancialLabel(metric),
-        const SizedBox(height: 4),
-        Text(value,
-            style: TextStyle(fontWeight: FontWeight.bold, color: color)),
-      ],
     );
   }
 
   Widget _buildCalendarGridView(
     DailyBudgetMonthSummary summary,
     String currency,
-    bool isDark,
-    Color textColor,
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
   ) {
@@ -300,58 +316,54 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
 
     const weekDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-    return Column(
-      children: [
-        // Weekday Headers
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: weekDays.map((d) {
-            return Expanded(
-              child: Center(
-                child: Text(
-                  d,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                      color: Colors.grey),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 8),
-
-        // Calendar Grid
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: offset + summary.totalDays,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 7,
-            crossAxisSpacing: 6,
-            mainAxisSpacing: 6,
-            childAspectRatio: 0.85,
+    return GlassmorphismCard(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+      child: Column(
+        children: [
+          // Weekday Headers
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: weekDays.map((d) {
+              return Expanded(
+                child: Center(child: Text(d, style: Theme.of(context).textTheme.labelSmall)),
+              );
+            }).toList(),
           ),
-          itemBuilder: (context, index) {
-            if (index < offset) {
-              return const SizedBox.shrink(); // Empty padding for first week
-            }
-            final dayIndex = index - offset;
-            final day = summary.days[dayIndex];
-            return _buildDayCell(
-                context,
-                day,
-                currency,
-                isDark,
-                textColor,
-                accountMap,
-                categoryMap,
-                CurrencyFormatter.formatCompactMinorUnits(
-                    Money.fromMajorUnits(day.actualSpent, currency).minorUnits,
-                    currency));
-          },
-        ),
-      ],
+          const SizedBox(height: 8),
+
+          // Calendar Grid
+          GridView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: offset + summary.totalDays,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              crossAxisSpacing: 4,
+              mainAxisSpacing: 4,
+              // A number, an amount and a dot; the dot does not shrink with smaller text.
+              mainAxisExtent: math.max(56.0, MediaQuery.textScalerOf(context).scale(14) * 4),
+            ),
+            itemBuilder: (context, index) {
+              if (index < offset) {
+                return const SizedBox.shrink(); // Empty padding for first week
+              }
+              final dayIndex = index - offset;
+              final day = summary.days[dayIndex];
+              return _buildDayCell(
+                  context,
+                  day,
+                  currency,
+                  accountMap,
+                  categoryMap,
+                  CurrencyFormatter.formatCompactMinorUnits(
+                      Money.fromMajorUnits(day.actualSpent, currency).minorUnits,
+                      currency),
+                  summary.totalBudgetMinor > 0);
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -359,33 +371,28 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     BuildContext context,
     DailyBudgetDay day,
     String currency,
-    bool isDark,
-    Color textColor,
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
     String compactAmount,
+    bool hasBudget,
   ) {
-    final Color cellColor;
-    final Color badgeColor;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
-    if (day.isFuture) {
-      cellColor = isDark
-          ? Colors.white.withValues(alpha: 0.04)
-          : Colors.black.withValues(alpha: 0.03);
-      badgeColor = Colors.grey;
+    // With no budget a day has no allowance to be under or over: amount only.
+    final Color? mark;
+    if (day.isFuture || !hasBudget) {
+      mark = null;
     } else if (day.isAtBudget) {
-      badgeColor = Theme.of(context).colorScheme.primary;
-      cellColor = badgeColor.withValues(alpha: 0.12);
+      mark = AppColors.gold;
     } else if (day.isUnderBudget) {
-      cellColor = const Color(0xFF43A047).withValues(alpha: 0.12);
-      badgeColor = const Color(0xFF43A047);
+      mark = palette.incomeMark;
     } else {
-      cellColor = const Color(0xFFE53935).withValues(alpha: 0.12);
-      badgeColor = const Color(0xFFE53935);
+      mark = palette.expenseMark;
     }
 
     final isToday = DateUtils.isSameDay(day.date, DateTime.now());
-    final status = _dayStatus(day);
+    final status = _dayStatus(day, hasBudget);
     final isSelected = DateUtils.isSameDay(day.date, _selectedDate);
     return Semantics(
       selected: isSelected,
@@ -393,62 +400,48 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
       label:
           '${DateFormat.yMMMd().format(day.date)}, $status, ${CurrencyFormatter.format(day.actualSpent, currency)} spent',
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         onTap: () => _showDayDetail(
-            context, day, currency, isDark, accountMap, categoryMap),
+            context, day, currency, accountMap, categoryMap, hasBudget),
         child: Container(
           decoration: BoxDecoration(
-            color: cellColor,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected || isToday
-                  ? Theme.of(context).colorScheme.primary
-                  : Colors.transparent,
-              width: isSelected || isToday ? 2 : 1,
-            ),
+            color: isSelected
+                ? palette.goldTint
+                : mark == null
+                    ? null
+                    : palette.well,
+            borderRadius: BorderRadius.circular(8),
+            border: isToday ? Border.all(color: palette.ink, width: 2) : null,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          // With its ring today comes to 4 as well, so its number stays on the line of the others.
+          padding: EdgeInsets.all(isToday ? 2 : 4),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${day.dayNumber}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: day.isFuture ? Colors.grey : textColor,
-                    ),
-                  ),
-                  if (!day.isFuture)
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: badgeColor,
-                      ),
-                    ),
-                ],
+              Text(
+                '${day.dayNumber}',
+                style: (isToday ? text.titleSmall : text.bodyMedium)
+                    ?.copyWith(color: day.isFuture ? palette.muted : null),
               ),
               if (!day.isFuture) ...[
                 Semantics(
                   label:
                       'Spent ${CurrencyFormatter.format(day.actualSpent, currency)}',
                   excludeSemantics: true,
-                  child: Text(
-                    compactAmount,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.bold,
-                      color: badgeColor,
+                  child: SizedBox(
+                    height: MediaQuery.textScalerOf(context).scale(16), // the dots stay in line when an amount shrinks
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(compactAmount, style: text.labelSmall),
                     ),
                   ),
                 ),
+                if (mark != null)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(top: 2),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: mark),
+                  ),
               ],
             ],
           ),
@@ -457,8 +450,9 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     );
   }
 
-  String _dayStatus(DailyBudgetDay day) {
+  String _dayStatus(DailyBudgetDay day, bool hasBudget) {
     if (day.isFuture) return 'Future date';
+    if (!hasBudget) return 'No budget';
     if (day.isOverBudget) return 'Over allowance';
     if (day.isAtBudget) return 'At allowance';
     return 'Under allowance';
@@ -467,32 +461,41 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
   Widget _buildAgendaView(
     DailyBudgetMonthSummary summary,
     String currency,
-    bool isDark,
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
   ) {
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: summary.days.length,
-      itemBuilder: (context, index) {
-        final day = summary.days[index];
-        final status = _dayStatus(day);
-        final amount = CurrencyFormatter.format(day.actualSpent, currency);
-        return ListTile(
-          selected: DateUtils.isSameDay(day.date, _selectedDate),
-          leading: Icon(day.isFuture
-              ? Icons.schedule_outlined
-              : day.isOverBudget
-                  ? Icons.trending_up
-                  : Icons.check_circle_outline),
-          title: Text(DateFormat('EEEE, MMM d').format(day.date)),
-          subtitle: Text(day.isFuture ? status : '$amount spent · $status'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showDayDetail(
-              context, day, currency, isDark, accountMap, categoryMap),
-        );
-      },
+    final hasBudget = summary.totalBudgetMinor > 0;
+    final palette = AppPalette.of(context);
+    return GlassmorphismCard(
+      padding: EdgeInsets.zero,
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: summary.days.length,
+        separatorBuilder: (context, index) => const Divider(height: 1, indent: 56),
+        itemBuilder: (context, index) {
+          final day = summary.days[index];
+          final status = _dayStatus(day, hasBudget);
+          final amount = CurrencyFormatter.format(day.actualSpent, currency);
+          return ListTile(
+            visualDensity: const VisualDensity(vertical: -4), // a month of rows
+            selected: DateUtils.isSameDay(day.date, _selectedDate),
+            leading: day.isFuture
+                ? const Icon(Icons.schedule_outlined)
+                : !hasBudget
+                    ? const Icon(Icons.receipt_long_outlined)
+                    : day.isOverBudget
+                        ? Icon(Icons.trending_up, color: palette.expense)
+                        : Icon(Icons.check_circle_outline, color: palette.income),
+            title: Text(DateFormat('EEEE, MMM d').format(day.date), style: Theme.of(context).textTheme.titleSmall),
+            subtitle: Text(day.isFuture ? status : '$amount spent · $status'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showDayDetail(
+                context, day, currency, accountMap, categoryMap, hasBudget),
+          );
+        },
+      ),
     );
   }
 
@@ -500,19 +503,15 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
     BuildContext context,
     DailyBudgetDay day,
     String currency,
-    bool isDark,
     Map<int?, String> accountMap,
     Map<int?, String> categoryMap,
+    bool hasBudget,
   ) {
     if (widget.dashboard) setState(() => _selectedDate = day.date);
-    showModalBottomSheet(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: false,
-      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      handle: false,
       builder: (context) {
         return DraggableScrollableSheet(
           expand: false,
@@ -520,62 +519,48 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
           minChildSize: 0.35,
           maxChildSize: 0.85,
           builder: (context, scrollController) {
-            return Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-              child: ListView(
-                controller: scrollController,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
+            final text = Theme.of(context).textTheme;
+            final palette = AppPalette.of(context);
+            return ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                const SheetHandle(),
+                const SizedBox(height: 8),
+                Text(DateFormat('EEEE, MMMM d, yyyy').format(day.date), style: text.titleLarge),
+                const SizedBox(height: 4),
+                Text(
+                  day.isFuture ? 'Projected day' : 'Daily spending',
+                  style: text.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                if (!day.isFuture && hasBudget) ...[
+                  FinancialValue(
+                    FinancialMetric.remainingDay,
+                    CurrencyFormatter.format(
+                        day.available - day.actualSpent, currency),
+                    style: text.displaySmall?.copyWith(color: day.isOverBudget ? palette.expense : null),
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    DateFormat('EEEE, MMMM d, yyyy').format(day.date),
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Inter'),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    day.isFuture ? 'Projected day' : 'Daily spending',
-                    style: const TextStyle(color: Colors.grey, fontSize: 12),
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                ],
 
-                  // Financial Breakdown Grid
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF161625)
-                          : const Color(0xFFF7F7F9),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      children: [
+                // Financial Breakdown Grid
+                GlassmorphismCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Column(
+                    children: [
+                      if (hasBudget) ...[
                         _buildBreakdownRow(
                             day.isFuture
                                 ? FinancialMetric.projected
                                 : FinancialMetric.base,
                             CurrencyFormatter.format(
                                 day.baseAllowance, currency)),
-                        if (!day.isFuture) ...[
-                          const Divider(height: 14),
+                        if (!day.isFuture)
                           _buildBreakdownRow(
                               FinancialMetric.rollover,
                               CurrencyFormatter.format(
                                   day.carriedIn, currency)),
-                        ],
-                        const Divider(height: 14),
                         _buildBreakdownRow(
                             day.isFuture
                                 ? FinancialMetric.projected
@@ -583,106 +568,68 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
                             label: day.isFuture ? 'Expected available' : null,
                             CurrencyFormatter.format(day.available, currency),
                             isBold: true),
-                        const Divider(height: 14),
-                        _buildBreakdownRow(
-                            FinancialMetric.actual,
-                            label: day.isFuture
-                                ? 'Recorded eligible spending'
-                                : null,
-                            CurrencyFormatter.format(day.actualSpent, currency),
-                            color: const Color(0xFFE53935)),
-                        if (!day.isFuture) ...[
-                          const Divider(height: 14),
-                          _buildBreakdownRow(
-                            FinancialMetric.remainingDay,
-                            CurrencyFormatter.format(
-                                day.available - day.actualSpent, currency),
-                          ),
-                          if (day.date.day <
-                              DateUtils.getDaysInMonth(
-                                  day.date.year, day.date.month)) ...[
-                            const Divider(height: 14),
-                            _buildBreakdownRow(
-                              FinancialMetric.carry,
-                              CurrencyFormatter.format(
-                                  day.carriedOut, currency),
-                              isBold: true,
-                              color: day.carriedOutMinor >= 0
-                                  ? const Color(0xFF43A047)
-                                  : const Color(0xFFE53935),
-                            ),
-                          ],
-                        ],
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Transaction List
-                  Text(
-                    'Transactions (${day.transactions.length})',
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 10),
-
-                  if (day.transactions.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20.0),
-                      child: Center(
-                        child: Text(
-                          'No budget-deductible expenses logged on this day.',
-                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                      _buildBreakdownRow(
+                          FinancialMetric.actual,
+                          label: day.isFuture
+                              ? 'Recorded eligible spending'
+                              : null,
+                          CurrencyFormatter.format(day.actualSpent, currency),
+                          color: palette.expense),
+                      if (!day.isFuture &&
+                          hasBudget &&
+                          day.date.day <
+                              DateUtils.getDaysInMonth(
+                                  day.date.year, day.date.month))
+                        _buildBreakdownRow(
+                          FinancialMetric.carry,
+                          CurrencyFormatter.format(
+                              day.carriedOut, currency),
+                          isBold: true,
+                          color: day.carriedOutMinor >= 0
+                              ? palette.income
+                              : palette.expense,
                         ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Transaction List
+                Text('Transactions (${day.transactions.length})', style: text.titleMedium),
+                const SizedBox(height: 8),
+
+                if (day.transactions.isEmpty)
+                  const EmptyState('No budget-deductible expenses logged on this day.')
+                else
+                  ...day.transactions.map((tx) {
+                    final accName = accountMap[tx.accountId] ?? 'Account';
+                    final catName = categoryMap[tx.categoryId] ?? 'Category';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          IconTile(Icons.arrow_upward, color: palette.expense),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(tx.title, style: text.titleSmall),
+                                Text('$catName • $accName', style: text.bodySmall),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            CurrencyFormatter.format(tx.amount, currency),
+                            style: text.titleMedium?.copyWith(color: palette.expense),
+                          ),
+                        ],
                       ),
-                    )
-                  else
-                    ...day.transactions.map((tx) {
-                      final accName = accountMap[tx.accountId] ?? 'Account';
-                      final catName = categoryMap[tx.categoryId] ?? 'Category';
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color:
-                              isDark ? const Color(0xFF161625) : Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: Colors.grey.withValues(alpha: 0.15)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.arrow_downward,
-                                color: Color(0xFFE53935), size: 16),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(tx.title,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12)),
-                                  Text('$catName • $accName',
-                                      style: const TextStyle(
-                                          fontSize: 10, color: Colors.grey)),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              CurrencyFormatter.format(tx.amount, currency),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: Color(0xFFE53935)),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
-              ),
+                    );
+                  }),
+              ],
             );
           },
         );
@@ -692,30 +639,22 @@ class _DailySpendingCalendarState extends ConsumerState<DailySpendingCalendar> {
 
   Widget _buildBreakdownRow(FinancialMetric metric, String value,
       {String? label, bool isBold = false, Color? color}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: FinancialLabel(
+    final text = Theme.of(context).textTheme;
+    final style = isBold ? text.titleSmall : text.bodyMedium;
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          FinancialLabel(
             metric,
             label: label,
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal),
+            style: isBold ? style : style?.copyWith(color: AppPalette.of(context).muted),
           ),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-            child: Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            color: color,
-            fontFamily: 'Inter',
-          ),
-        )),
-      ],
+          Text(value, style: style?.copyWith(color: color)),
+        ],
+      ),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:money_manager/core/utils/currency_formatter.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -10,6 +11,8 @@ import 'package:money_manager/pages/budgets/widgets/budget_guide.dart';
 import 'package:money_manager/pages/budgets/widgets/financial_info.dart';
 
 void main() {
+  // These assertions are written in rupees (#44).
+  setUp(() => CurrencyFormatter.displayCurrency = 'INR');
   final captureDirectory = Platform.environment['MONEY_MAP_CAPTURE_DIR'];
   final boundaryKey = GlobalKey();
 

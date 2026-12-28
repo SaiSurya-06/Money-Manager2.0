@@ -87,7 +87,10 @@ class AccountDao {
       if (updateBalance) {
         final id = account.id;
         if (id == null) throw ArgumentError('A saved account is required.');
-        final ledger = await txn.query('transaction_log');
+        // Only this account's rows (and legacy rows whose note names it) can change its balance.
+        final ledger = await txn.query('transaction_log',
+            where: 'account_id = ? OR transfer_to_account_id = ? OR note LIKE ?',
+            whereArgs: [id, id, '%$id%']);
         final net =
             AppDatabase.getNetTransactionsMinorForAccount(txn, id, ledger);
         final opening = account.balanceMinorUnits - net;

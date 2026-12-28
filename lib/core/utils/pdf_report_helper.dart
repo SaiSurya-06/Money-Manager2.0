@@ -1,15 +1,40 @@
+import 'csv_safe.dart';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:csv/csv.dart';
 import '../../models/transaction.dart';
+import '../finance/ledger_rules.dart';
 import '../../models/budget.dart';
 import '../../models/category.dart';
 import 'currency_formatter.dart';
 
+/// Font bytes are read on the main isolate, where assets are available, and can be
+/// handed to an isolate that builds the document (#70).
+typedef ReportFonts = (ByteData regular, ByteData bold);
+
 class PdfReportHelper {
+  /// The bundled Noto Sans: unlike the PDF default Helvetica it draws the rupee and euro
+  /// signs, dashes and curly quotes.
+  static Future<ReportFonts> loadFonts() async => (
+        await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+        await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
+      );
+
+  static pw.Document document(ReportFonts fonts) => pw.Document(
+        theme: pw.ThemeData.withFont(
+            base: pw.Font.ttf(fonts.$1), bold: pw.Font.ttf(fonts.$2)),
+      );
+
+  /// Free text cut to 200 characters for a PDF cell: a row taller than a page never
+  /// finishes laying out.
+  static String clip(String text) =>
+      text.runes.length <= 200 ? text : '${String.fromCharCodes(text.runes.take(197))}...';
+
   static Future<void> generateAndShareReport({
     required List<Transaction> transactions,
     required Map<int, String> categoryNames,
@@ -18,7 +43,36 @@ class PdfReportHelper {
     required String dateRangeStr,
     String themeName = 'classic',
   }) async {
-    final pdf = pw.Document();
+    final bytes = await buildReport(
+      transactions: transactions,
+      categoryNames: categoryNames,
+      accountNames: accountNames,
+      currency: currency,
+      dateRangeStr: dateRangeStr,
+      themeName: themeName,
+    );
+
+    // Save and Share
+    final tempDir = await getTemporaryDirectory();
+    final file = File('${tempDir.path}/money_manager_report_$themeName.pdf');
+    await file.writeAsBytes(bytes);
+
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/pdf')],
+      subject: 'Financial Summary Report ($dateRangeStr)',
+    );
+  }
+
+  /// The Financial Summary document that [generateAndShareReport] shares.
+  static Future<Uint8List> buildReport({
+    required List<Transaction> transactions,
+    required Map<int, String> categoryNames,
+    required Map<int, String> accountNames,
+    required String currency,
+    required String dateRangeStr,
+    String themeName = 'classic',
+  }) async {
+    final pdf = document(await loadFonts());
 
     // Theme definition
     PdfColor primaryColor;
@@ -43,22 +97,15 @@ class PdfReportHelper {
         break;
     }
 
-    // Calculate totals
-    double totalIncome = 0.0;
-    double totalExpense = 0.0;
-    final Map<String, double> categorySpends = {};
-
-    for (var tx in transactions) {
-      if (tx.type == 'income') {
-        totalIncome += tx.amount;
-      } else if (tx.type == 'expense') {
-        totalExpense += tx.amount;
-        final catName = categoryNames[tx.categoryId] ?? 'Other';
-        categorySpends[catName] = (categorySpends[catName] ?? 0.0) + tx.amount;
-      }
-    }
-
-    final double savings = totalIncome - totalExpense;
+    // Totals and categories follow the shared ledger rules here, so every caller
+    // gets the figures the screen shows (Audit v2 #7).
+    final figures = summarize(transactions, categoryNames);
+    final double totalIncome = figures.incomeMinor / 100;
+    final double totalExpense = figures.expenseMinor / 100;
+    final Map<String, double> categorySpends = {
+      for (final e in figures.categoryMinor.entries) e.key: e.value / 100,
+    };
+    final double savings = (figures.incomeMinor - figures.expenseMinor) / 100;
 
     pdf.addPage(
       pw.MultiPage(
@@ -137,7 +184,7 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                        child: pw.Text(entry.key, style: const pw.TextStyle(fontSize: 10)),
+                        child: pw.Text(clip(entry.key), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.symmetric(vertical: 6),
@@ -166,10 +213,14 @@ class PdfReportHelper {
               ),
             ),
             pw.SizedBox(height: 8),
-            pw.Table(
-              border: const pw.TableBorder(
-                bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-                horizontalInside: pw.BorderSide(color: PdfColors.grey100, width: 0.5),
+            // One table per 40 rows: a single long table is laid out again for every page
+            // and stops the export past about 20 pages.
+            for (var start = 0; start == 0 || start < figures.rows.length; start += 40) pw.Table(
+              border: pw.TableBorder(
+                bottom: pw.BorderSide(
+                    color: start + 40 >= figures.rows.length ? PdfColors.grey300 : PdfColors.grey100,
+                    width: 0.5),
+                horizontalInside: const pw.BorderSide(color: PdfColors.grey100, width: 0.5),
               ),
               columnWidths: const {
                 0: pw.FixedColumnWidth(60),
@@ -180,58 +231,62 @@ class PdfReportHelper {
               },
               children: [
                 // Table Header Row
-                pw.TableRow(
+                if (start == 0) pw.TableRow(
                   decoration: const pw.BoxDecoration(color: PdfColors.grey100),
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('DATE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('DATE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('TITLE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('TITLE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('ACCOUNT', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('ACCOUNT', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                   ],
                 ),
                 // Data Rows
-                ...transactions.map((tx) {
-                  final catName = categoryNames[tx.categoryId] ?? 'Other';
-                  final accName = accountNames[tx.accountId] ?? 'Account';
-                  final sign = tx.type == 'income' ? '+' : '-';
-                  final color = tx.type == 'income' ? PdfColors.green900 : PdfColors.red900;
+                ...figures.rows.skip(start).take(40).map((tx) {
+                  final catName = clip(categoryNames[tx.categoryId] ?? 'Other');
+                  final accName = clip(accountNames[tx.accountId] ?? 'Account');
+                  // Transfers, card payments and goal moves only move money; they are not income or spending.
+                  final internal = tx.isInternal;
+                  final sign = internal ? '' : (tx.type == 'income' ? '+' : '-');
+                  final color = internal
+                      ? PdfColors.grey700
+                      : (tx.type == 'income' ? PdfColors.green900 : PdfColors.red900);
 
                   return pw.TableRow(
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(tx.date.toIso8601String().substring(0, 10), style: const pw.TextStyle(fontSize: 8)),
+                        child: pw.Text(tx.date.toIso8601String().substring(0, 10), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(tx.title, style: const pw.TextStyle(fontSize: 8)),
+                        child: pw.Text(clip(tx.title), style: const pw.TextStyle(fontSize: 10)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(catName, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                        child: pw.Text(catName, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(accName, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                        child: pw.Text(accName, style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
@@ -239,7 +294,7 @@ class PdfReportHelper {
                           alignment: pw.Alignment.centerRight,
                           child: pw.Text(
                             '$sign${_formatPdfCurrency(tx.amount, currency)}',
-                            style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: color),
+                            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: color),
                           ),
                         ),
                       ),
@@ -253,15 +308,46 @@ class PdfReportHelper {
       ),
     );
 
-    // Save and Share
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/money_manager_report_$themeName.pdf');
-    await file.writeAsBytes(await pdf.save());
+    return pdf.save();
+  }
 
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: 'Financial Summary Report ($dateRangeStr)',
+  /// Figures the Financial Summary prints, in paise. Rows may include split
+  /// parts and internal moves; income and spending count top-level, non-internal
+  /// rows once, and categories use split parts in place of their parent.
+  static ({int incomeMinor, int expenseMinor, Map<String, int> categoryMinor, List<Transaction> rows}) summarize(
+    List<Transaction> transactions,
+    Map<int, String> categoryNames,
+  ) {
+    var income = 0, expense = 0;
+    for (final tx in LedgerRules.totalTransactions(transactions)) {
+      if (tx.type == 'income') {
+        income += tx.amountMinorUnits;
+      } else if (tx.type == 'expense') {
+        expense += tx.amountMinorUnits;
+      }
+    }
+    final categories = <String, int>{};
+    for (final tx in LedgerRules.categoryTransactions(transactions)) {
+      if (tx.type != 'expense') continue;
+      final name = categoryNames[tx.categoryId] ?? 'Other';
+      categories[name] = (categories[name] ?? 0) + tx.amountMinorUnits;
+    }
+    return (
+      incomeMinor: income,
+      expenseMinor: expense,
+      categoryMinor: categories,
+      rows: [for (final tx in transactions) if (tx.parentId == null) tx],
     );
+  }
+
+  /// [exported] plus the split parts in [all] whose parent was exported, so
+  /// [summarize] can list a split under its parts' categories.
+  static List<Transaction> withParts(List<Transaction> exported, List<Transaction> all) {
+    final ids = {for (final t in exported) t.id};
+    return [
+      ...exported,
+      ...all.where((t) => t.parentId != null && ids.contains(t.parentId) && !ids.contains(t.id)),
+    ];
   }
 
   static pw.Widget _buildStatCard(String title, String value, PdfColor color, PdfColor bg) {
@@ -291,7 +377,7 @@ class PdfReportHelper {
   }
 
   static String _formatPdfCurrency(double amount, String currencyCode) {
-    return CurrencyFormatter.format(amount, currencyCode).replaceAll('₹', 'Rs.');
+    return CurrencyFormatter.format(amount, currencyCode);
   }
 
   static Future<void> generateAndShareBudgetReport({
@@ -301,7 +387,7 @@ class PdfReportHelper {
     required String monthStr,
     required String currency,
   }) async {
-    final pdf = pw.Document();
+    final pdf = document(await loadFonts());
     
     // Theme definition (Modern Blue look)
     const primaryColor = PdfColors.indigo900;
@@ -378,7 +464,7 @@ class PdfReportHelper {
                   isOverTotal ? PdfColors.red50 : PdfColors.green50,
                 ),
                 _buildStatCard(
-                  'REMAINING BUDGET',
+                  isOverTotal ? 'OVER BUDGET BY' : 'REMAINING BUDGET',
                   _formatPdfCurrency(remainingTotal.abs(), currency),
                   isOverTotal ? PdfColors.red900 : PdfColors.green900,
                   isOverTotal ? PdfColors.red50 : PdfColors.green50,
@@ -410,34 +496,34 @@ class PdfReportHelper {
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
-                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      child: pw.Text('CATEGORY', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('PLANNED', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('PLANNED', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('ACTUAL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('ACTUAL', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.centerRight,
-                        child: pw.Text('REMAINING', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('REMAINING', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Align(
                         alignment: pw.Alignment.center,
-                        child: pw.Text('STATUS', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text('STATUS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                     ),
                   ],
@@ -459,34 +545,34 @@ class PdfReportHelper {
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
-                        child: pw.Text(cat.name, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                        child: pw.Text(clip(cat.name), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(limit, currency), style: const pw.TextStyle(fontSize: 8)),
+                          child: pw.Text(_formatPdfCurrency(limit, currency), style: const pw.TextStyle(fontSize: 10)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(actual, currency), style: const pw.TextStyle(fontSize: 8)),
+                          child: pw.Text(_formatPdfCurrency(actual, currency), style: const pw.TextStyle(fontSize: 10)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.centerRight,
-                          child: pw.Text(_formatPdfCurrency(diff.abs(), currency), style: pw.TextStyle(fontSize: 8, color: statusColor, fontWeight: pw.FontWeight.bold)),
+                          child: pw.Text(_formatPdfCurrency(diff.abs(), currency), style: pw.TextStyle(fontSize: 10, color: statusColor, fontWeight: pw.FontWeight.bold)),
                         ),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(6),
                         child: pw.Align(
                           alignment: pw.Alignment.center,
-                          child: pw.Text(statusText, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: statusColor)),
+                          child: pw.Text(statusText, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: statusColor)),
                         ),
                       ),
                     ],
@@ -532,8 +618,8 @@ class PdfReportHelper {
       final status = diff < 0 ? 'OVER BUDGET' : 'WITHIN BUDGET';
 
       csvRows.add([
-        cat.name,
-        b.groupName ?? 'General',
+        csvText(cat.name),
+        csvText(b.groupName ?? 'General'),
         limit.toStringAsFixed(2),
         actual.toStringAsFixed(2),
         diff.toStringAsFixed(2),

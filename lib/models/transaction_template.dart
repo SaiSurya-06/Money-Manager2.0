@@ -5,16 +5,21 @@ class TransactionTemplate {
   final String title;
   final double amount;
   final String type; // 'income', 'expense', 'transfer'
-  final int categoryId;
+  /// Null for a transfer: it carries no income or expense category.
+  final int? categoryId;
   final int accountId;
+
+  /// The receiving account of a transfer template.
+  final int? destinationAccountId;
 
   TransactionTemplate({
     this.id,
     required this.title,
     required this.amount,
     required this.type,
-    required this.categoryId,
+    this.categoryId,
     required this.accountId,
+    this.destinationAccountId,
   });
 
   int get amountMinorUnits => Money.fromMajorUnits(amount).minorUnits;
@@ -28,6 +33,7 @@ class TransactionTemplate {
       'type': type,
       'category_id': categoryId,
       'account_id': accountId,
+      'destination_account_id': destinationAccountId,
     };
   }
 
@@ -43,8 +49,9 @@ class TransactionTemplate {
       title: map['title'] as String,
       amount: amt,
       type: map['type'] as String,
-      categoryId: map['category_id'] as int,
+      categoryId: map['category_id'] as int?,
       accountId: map['account_id'] as int,
+      destinationAccountId: map['destination_account_id'] as int?,
     );
   }
 
@@ -55,6 +62,7 @@ class TransactionTemplate {
     String? type,
     int? categoryId,
     int? accountId,
+    int? destinationAccountId,
   }) {
     return TransactionTemplate(
       id: id ?? this.id,
@@ -63,6 +71,7 @@ class TransactionTemplate {
       type: type ?? this.type,
       categoryId: categoryId ?? this.categoryId,
       accountId: accountId ?? this.accountId,
+      destinationAccountId: destinationAccountId ?? this.destinationAccountId,
     );
   }
 }

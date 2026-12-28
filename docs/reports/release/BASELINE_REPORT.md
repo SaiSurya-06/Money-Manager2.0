@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Money Manager — Baseline Architecture & Codebase Investigation Report
 
 ## 1. Executive Summary
@@ -103,7 +105,7 @@ The database schema currently operates at **Version 12** (`AppDatabase._initDB` 
 
 ## 5. Google Sheets Development Audit
 - **Spreadsheet Created**: `Money Manager — Development & Release Audit Log`
-- **Spreadsheet ID**: `1wWmdowakQXlznb3O-vODKsY8wMoNjEX-wWLYAu2bhlw`
+- **Spreadsheet ID**: `removed`
 - **Worksheets Verified**:
   1. `MASTER CHANGE LOG`
   2. `PROMPT HISTORY`

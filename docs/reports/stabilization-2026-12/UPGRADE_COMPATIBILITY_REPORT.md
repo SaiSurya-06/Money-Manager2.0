@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Android In-Place Upgrade Compatibility Report — 1.1.4 candidate
 
 Baseline reference: `docs/reports/release/ANDROID_UPGRADE_COMPATIBILITY_REPORT.md` (Build 63 → 96).

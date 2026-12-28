@@ -85,7 +85,7 @@ void main() {
   });
 
   test('failed attempts survive notifier restart and still lock the correct PIN', () async {
-    final original = await legacyProfile();
+    await legacyProfile();
     final auth = AuthNotifier();
     await auth.checkProfile();
     for (var i = 0; i < 4; i++) {
@@ -102,10 +102,11 @@ void main() {
     expect(await restarted.verifyPin('1234'), isFalse);
 
     await const FlutterSecureStorage().write(
-      key: 'user_pin_attempts_${original.id}',
+      key: 'user_pin_lockout',
       value: jsonEncode({
-        'attempts': 5,
+        'failures': 5,
         'until': DateTime.now().subtract(const Duration(minutes: 1)).millisecondsSinceEpoch,
+        'lockMs': const Duration(minutes: 30).inMilliseconds,
       }),
     );
     expect(await restarted.verifyPin('1234'), isTrue);

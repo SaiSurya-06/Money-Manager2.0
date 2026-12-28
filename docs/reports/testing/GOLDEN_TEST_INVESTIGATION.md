@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # PremiumErrorWidget golden investigation
 
 The expected screenshot was added in initial commit `9c5c745`. The golden test, image and widget are unchanged between Build 91 and accepted Build 92. The test constructs a standalone MaterialApp and compares a fixed error screen when run outside GitHub Actions. The established CI path still performs widget assertions.
@@ -15,4 +17,4 @@ Both PNGs are 540 × 960. The differing pixels stay within x=70–469 and y=474�
 
 No widget, tolerance, reference or CI condition changed. Keep the investigation open for a separate owner-reviewed visual baseline decision. Review both captures and agree on a reference environment before regenerating any expected image. This issue does not change functional acceptance.
 
-[Expected reference](docs/release-audit/error-screen-reference.png) · [Repeated host render](docs/release-audit/error-screen-host.png) · [Isolated differences](docs/release-audit/error-screen-diff.png) · [Tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/13)
+[Expected reference](../../release-audit/error-screen-reference.png) · [Repeated host render](../../release-audit/error-screen-host.png) · [Isolated differences](../../release-audit/error-screen-diff.png) · [Tracker](https://github.com/SaiSurya-06/MoneyManager-App/issues/13)

@@ -27,7 +27,7 @@ class _Transactions extends TransactionsNotifier {
   }
 
   @override
-  Future<void> loadTransactions() async => replace([]);
+  Future<void> loadTransactions({bool postDue = false}) async => replace([]);
   @override
   Future<void> loadPresets() async {}
 }

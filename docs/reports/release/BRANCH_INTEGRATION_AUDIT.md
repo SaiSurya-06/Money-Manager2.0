@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Branch integration audit
 
 ## Fetched refs and ancestry
@@ -22,4 +24,4 @@ Main is an ancestor of stabilization. Stabilization is an ancestor of Build 92 a
 
 Main currently reports no branch protection through the GitHub branch API. The release environment permits main through a custom deployment branch rule. No required-reviewer rule was visible in the environment response. The owner should verify these protections and enforce reviewed integration and protected deployment approval before allowing production signing. No main branch change or merge was made.
 
-[Accepted UAT](BUILD_92_UAT_SIGN_OFF.md) · [Release checklist](RELEASE_READINESS_REPORT.md)
+[Accepted UAT](../uat/BUILD_92_UAT_SIGN_OFF.md) · [Release checklist](RELEASE_READINESS_REPORT.md)

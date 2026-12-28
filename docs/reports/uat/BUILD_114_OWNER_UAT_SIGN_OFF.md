@@ -1,3 +1,5 @@
+> **Archived report.** This is a historical record written at the time of the work it describes. It may not match the current code; the guides in `docs/guides/` and the code are current.
+
 # Money Manager 1.1.3 Build 114 owner UAT sign-off
 
 The owner reported final Android UAT acceptance on December 4, 2026. All five customer requirements, all 13 consolidated regression scenarios, and all 15 Android exit-confirmation scenarios passed. The owner reported zero failed, blocked, or pending manual scenarios.

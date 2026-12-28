@@ -31,26 +31,12 @@ class MoneyIntelligenceOrchestrator {
   static final MoneyIntelligenceOrchestrator instance = MoneyIntelligenceOrchestrator._internal();
   MoneyIntelligenceOrchestrator._internal();
 
-  // Cached state
-  MoneyIntelligenceReport? _cachedReport;
-  String? _cachedSnapshotId;
-
-  // Clear cache if needed (e.g. settings change)
-  void invalidateCache() {
-    _cachedReport = null;
-    _cachedSnapshotId = null;
-  }
-
+  // No report cache: its key missed goal targets and dates, EMIs, account types and budget
+  // moves, so an edit brought back the old report. The provider runs this only on a change (A8).
   Future<MoneyIntelligenceReport> orchestrate(FinancialSnapshot snapshot, {double simulatedPurchaseAmount = 0.0}) async {
     final snapshotId = '${snapshot.snapshotId}_sim_$simulatedPurchaseAmount';
 
-    // 1. Caching Check
-    if (_cachedReport != null && _cachedSnapshotId == snapshotId) {
-      debugPrint('[Orchestrator] Cache hit for snapshot ID: $snapshotId. Returning cached report.');
-      return _cachedReport!;
-    }
-
-    debugPrint('[Orchestrator] Cache miss. Starting staged analytics pipeline for month: ${snapshot.selectedMonth}');
+    debugPrint('[Orchestrator] Starting staged analytics pipeline for month: ${snapshot.selectedMonth}');
     final stopwatch = Stopwatch()..start();
 
     // 2. Initialize Context
@@ -97,7 +83,7 @@ class MoneyIntelligenceOrchestrator {
       await SpendingPredictor().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in SpendingPredictor: $e');
-      context.velocity = const SpendingVelocity(dailyBurnRate: 0.0, weeklyBurnRate: 0.0, expectedDailyPace: 2000.0, isAheadOfPace: false, paceDriftPercentage: 0.0, statusDescription: 'On Pace');
+      context.velocity = const SpendingVelocity(dailyBurnRate: 0.0, weeklyBurnRate: 0.0, expectedDailyPace: 0.0, isAheadOfPace: false, paceDriftPercentage: 0.0, statusDescription: 'Unavailable');
     }
 
     try {
@@ -117,14 +103,14 @@ class MoneyIntelligenceOrchestrator {
       context.health = await HealthCalculator().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in HealthCalculator: $e');
-      context.health = const BudgetHealth(score: 70.0, rating: 'Good', positiveFactors: [], warningFactors: []);
+      context.health = const BudgetHealth(score: 0.0, rating: 'Unavailable', positiveFactors: [], warningFactors: []);
     }
 
     try {
       context.risk = await RiskAnalyzer().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in RiskAnalyzer: $e');
-      context.risk = const FinancialRisk(cashRunwayMonths: 12.0, debtToIncomeRatio: 0.0, overspendingProbability: 0.0, budgetCollapseProbability: 0.0, riskLevel: 'Low', riskFactors: []);
+      context.risk = const FinancialRisk(cashRunwayMonths: null, debtToIncomeRatio: 0.0, overspendingProbability: 0.0, budgetCollapseProbability: 0.0, riskLevel: 'Unavailable', riskFactors: []);
     }
 
     // 5. Stage 3 & 4: Decisions, Advisors & Insights
@@ -132,7 +118,7 @@ class MoneyIntelligenceOrchestrator {
       await PurchaseAdvisor().execute(context);
     } catch (e) {
       debugPrint('[Orchestrator] Error in PurchaseAdvisor: $e');
-      context.purchase = const PurchaseDecision(purchaseAmount: 0.0, isApproved: true, postPurchaseEmergencyFund: 0.0, isSavingsGoalAffected: false, budgetRecoveryDays: 0, confidenceScore: 1.0, explanation: 'Error evaluating purchase.');
+      context.purchase = const PurchaseDecision(purchaseAmount: 0.0, isApproved: false, postPurchaseEmergencyFund: 0.0, isSavingsGoalAffected: false, budgetRecoveryDays: 0, confidenceScore: 1.0, explanation: 'Error evaluating purchase.');
     }
 
     try {
@@ -169,7 +155,8 @@ class MoneyIntelligenceOrchestrator {
 
     // 7. Compile MoneySnapshot flow totals
     final double incomeTotalRaw = context.incomeAnalysis?.totalIncome ?? 0.0;
-    final double incomeTotal = incomeTotalRaw > 0.0 ? incomeTotalRaw : snapshot.estimatedIncome;
+    // Only recorded income counts; a planned figure is not income (Audit v2 #54).
+    final double incomeTotal = incomeTotalRaw;
 
     final double essentials = context.expenseAnalysis?.spendByFlowGroup['Essentials'] ?? 0.0;
     final double lifestyle = context.expenseAnalysis?.spendByFlowGroup['Lifestyle'] ?? 0.0;
@@ -220,10 +207,6 @@ class MoneyIntelligenceOrchestrator {
       plugins: const {},
       metadata: reportMetadata,
     );
-
-    // Cache results
-    _cachedReport = report;
-    _cachedSnapshotId = snapshotId;
 
     return report;
   }

@@ -19,7 +19,7 @@ class DashboardExitGuard extends StatefulWidget {
 }
 
 class _DashboardExitGuardState extends State<DashboardExitGuard> {
-  static const _activity = MethodChannel('com.example.money_manager/activity');
+  static const _activity = MethodChannel('com.saisurya.moneymanager/activity');
   bool _dialogOpen = false;
 
   Future<void> _confirmExit() async {
@@ -70,7 +70,9 @@ class _DashboardExitGuardState extends State<DashboardExitGuard> {
         if (didPop ||
             !isAndroid ||
             hasPreviousPage ||
-            !widget.isAuthenticated()) return;
+            !widget.isAuthenticated()) {
+          return;
+        }
         if (MediaQuery.viewInsetsOf(context).bottom > 0) {
           FocusManager.instance.primaryFocus?.unfocus();
           return;

@@ -141,29 +141,128 @@ void main() {
       expect(header, '%PDF-');
     });
 
-    test('Report 1 includes ALL expenses including is_budget_included = false', () {
-      // In Report 1, total expense must reflect full financial reality
-      final allExpenses = transactions.where((tx) => tx.type == 'expense').toList();
-      final totalExpense = allExpenses.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      final totalExpenseMinor = allExpenses.fold<int>(0, (acc, tx) => acc + tx.amountMinorUnits);
-
-      // 350 + 1500 + 200 = 2050.00
-      expect(allExpenses.length, 3);
-      expect(totalExpense, 2050.0);
-      expect(totalExpenseMinor, 205000);
+    test('both reports are complete documents: catalog, at least one page, cross-reference table and end marker', () async {
+      final reports = [
+        await MonthlyPdfReportService.instance.buildIncomeExpenseReportPdf(
+          monthStr: '2026-03',
+          transactions: transactions,
+          accounts: accounts,
+          categories: categories,
+          currency: 'INR',
+        ),
+        await MonthlyPdfReportService.instance.buildBudgetPerformanceReportPdf(
+          monthStr: '2026-03',
+          transactions: transactions,
+          budgets: budgets,
+          categories: categories,
+          currency: 'INR',
+        ),
+      ];
+      for (final bytes in reports) {
+        final text = latin1.decode(bytes);
+        expect(RegExp(r'/Type\s*/Catalog').hasMatch(text), isTrue);
+        expect(RegExp(r'/Type\s*/Page(?![a-z])').allMatches(text), isNotEmpty);
+        expect(text, contains('startxref'));
+        expect(text.trimRight(), endsWith('%%EOF'));
+        // Stored reports are checked against this digest when they are opened again.
+        expect(MonthlyPdfReportService.calculateChecksum(bytes), hasLength(64));
+      }
+      expect(MonthlyPdfReportService.calculateChecksum(reports[0]),
+          isNot(MonthlyPdfReportService.calculateChecksum(reports[1])),
+          reason: 'the two reports are different documents');
     });
 
-    test('Report 2 EXCLUDES transactions where is_budget_included = false', () {
-      // In Report 2, only budget-eligible expenses are factored into adherence
-      final budgetEligible = transactions.where((tx) => tx.type == 'expense' && tx.isBudgetIncluded).toList();
-      final budgetSpent = budgetEligible.fold<double>(0.0, (acc, tx) => acc + tx.amount);
-      final budgetSpentMinor = budgetEligible.fold<int>(0, (acc, tx) => acc + tx.amountMinorUnits);
+    group('the figures printed in the income and expense report', () {
+      test('are the ledger totals to the paisa, with the largest expenses first', () {
+        final figures = IncomeExpenseFigures.compute(transactions);
 
-      // Only 350 + 1500 = 1850.00 (the 200.00 reimbursable expense is omitted)
-      expect(budgetEligible.length, 2);
-      expect(budgetSpent, 1850.0);
-      expect(budgetSpentMinor, 185000);
-      expect(budgetSpent, lessThan(2050.0));
+        expect(figures.totalIncomeMinor, 500000);
+        expect(figures.incomeCount, 1);
+        // 350.00 + 1,500.00 + 200.00: an expense left out of the budget still counts here.
+        expect(figures.totalExpenseMinor, 205000);
+        expect(figures.expenseCount, 3);
+        expect(figures.totalIncomeMinor - figures.totalExpenseMinor, 295000);
+        expect(figures.incomeByCatMinor, {1: 500000});
+        // Printed under the income categories as the account breakdown (MR-V4).
+        expect(figures.incomeByAccMinor, {1: 500000});
+        expect(figures.expenseByCatMinor, {2: 35000, 3: 150000, 4: 20000});
+        expect(figures.expenseByCatCount, {2: 1, 3: 1, 4: 1});
+        expect(figures.topExpenses.map((t) => t.title),
+            ['Apartment Rent', 'Supermarket Groceries', 'Company Dinner (Reimbursable)']);
+      });
+
+      test('count a split once in the totals and by part in the categories', () {
+        final now = DateTime(2026, 3, 1);
+        Transaction row(int id, double amount, int category, {int? parent}) => Transaction(
+              id: id, accountId: 1, categoryId: category, title: 'Split $id', amount: amount,
+              type: 'expense', date: DateTime(2026, 3, 8), isPrivate: false, createdAt: now,
+              parentId: parent,
+            );
+
+        final figures = IncomeExpenseFigures.compute([
+          row(10, 1000.0, 2),
+          row(11, 600.0, 2, parent: 10),
+          row(12, 400.0, 3, parent: 10),
+        ]);
+
+        expect(figures.totalExpenseMinor, 100000);
+        expect(figures.expenseCount, 1);
+        expect(figures.expenseByCatMinor, {2: 60000, 3: 40000});
+        expect(figures.topExpenses.map((t) => t.id), [10]);
+      });
+
+      test('leave the parts of an old split card payment out of the categories (MR-14)', () {
+        final now = DateTime(2026, 3, 1);
+        Transaction row(int id, double amount, int category, {int? parent, int? card}) => Transaction(
+              id: id, accountId: 1, categoryId: category, title: 'UAT_Split $id', amount: amount,
+              type: 'expense', date: DateTime(2026, 3, 8), isPrivate: false, createdAt: now,
+              parentId: parent, transferToAccountId: card,
+            );
+
+        final figures = IncomeExpenseFigures.compute([
+          row(20, 10000.0, 2, card: 9),
+          row(21, 6000.0, 2, parent: 20),
+          row(22, 4000.0, 3, parent: 20),
+          row(23, 500.0, 4),
+        ]);
+
+        expect(figures.totalExpenseMinor, 50000);
+        expect(figures.expenseByCatMinor, {4: 50000});
+      });
+
+      test('leave out transfers and card payments, which only move money', () {
+        final now = DateTime(2026, 3, 1);
+        final figures = IncomeExpenseFigures.compute([
+          Transaction(
+            id: 1, accountId: 1, categoryId: 2, title: 'To savings', amount: 700.0, type: 'transfer',
+            date: DateTime(2026, 3, 3), isPrivate: false, createdAt: now, transferToAccountId: 2,
+          ),
+          Transaction(
+            id: 2, accountId: 1, categoryId: 2, title: 'Card bill', amount: 900.0, type: 'expense',
+            date: DateTime(2026, 3, 4), isPrivate: false, createdAt: now, transferToAccountId: 2,
+          ),
+          Transaction(
+            id: 3, accountId: 1, categoryId: 2, title: 'Lunch', amount: 120.5, type: 'expense',
+            date: DateTime(2026, 3, 5), isPrivate: false, createdAt: now,
+          ),
+        ]);
+
+        expect(figures.totalExpenseMinor, 12050);
+        expect(figures.expenseCount, 1);
+        expect(figures.totalIncomeMinor, 0);
+      });
+
+      test('give no savings rate when no income was recorded (MR-09)', () {
+        final rent = Transaction(
+          id: 1, accountId: 1, categoryId: 3, title: 'UAT_Rent', amount: 30000.0, type: 'expense',
+          date: DateTime(2026, 3, 3), isPrivate: false, createdAt: DateTime(2026, 3, 1),
+        );
+
+        expect(IncomeExpenseFigures.compute([rent]).noIncomeNote, startsWith('Deficit'));
+        expect(IncomeExpenseFigures.compute([]).noIncomeNote,
+            'No income or spending was recorded this month.');
+        expect(IncomeExpenseFigures.compute(transactions).noIncomeNote, isNull);
+      });
     });
 
     test('SHA-256 checksum calculation is deterministic', () {

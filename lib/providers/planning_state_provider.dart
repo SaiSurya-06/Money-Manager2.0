@@ -1,12 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
+import '../core/database/category_rules.dart';
 import '../core/database/database.dart';
 import '../core/database/daos/weekly_checkin_dao.dart';
+import '../core/utils/app_logger.dart';
+import '../core/utils/date_helpers.dart';
 import 'budgets_provider.dart';
 import 'categories_provider.dart';
 import '../core/database/daos/budget_dao.dart';
 import '../models/category.dart';
 import '../core/utils/money.dart';
+
+/// True for a category the plan may carry a limit for: the user's own spending
+/// categories, not income, person, transfer, protected or archived ones and
+/// not Credit Card Payment (#33).
+bool isPlannableCategory(Category c) =>
+    !c.isArchived &&
+    !c.isSystem &&
+    c.type != 'income' &&
+    c.type != 'person' &&
+    c.type != 'transfer' &&
+    c.name != CategoryRules.cardPaymentName;
 
 class PlanningState {
   final int currentStep; // 0: income, 1: strategy, 2: group slider percentages, 3: category drill-down, 4: summary & confirm
@@ -26,11 +40,23 @@ class PlanningState {
   
   // Custom Category Groups: Category Name -> Group Name ('Needs', 'Wants', 'Savings', 'Investments')
   final Map<String, String> customCategoryGroups;
+
+  /// Plan row name -> id of the category it belongs to. The id is what a saved
+  /// limit belongs to, so a category renamed elsewhere keeps its one row (#28).
+  final Map<String, int> categoryIds;
+
+  /// Renames chosen in the plan screens, applied only when the plan is saved (#33).
+  final Map<int, String> pendingRenames;
   
   final List<WeeklyCheckin> checkins;
   final bool isCompleted; // whether month plan exists
   final bool isLoading;
+  /// A save is running. The screens stay mounted, unlike while loading (#29).
+  final bool isSaving;
+  /// Why loading failed; replaces the screen with a Retry.
   final String? errorMessage;
+  /// Why the last save or check-in failed; shown inline with the entries kept (#29).
+  final String? saveError;
   final String selectedMonth;
 
   PlanningState({
@@ -45,12 +71,31 @@ class PlanningState {
     this.emergencyPct = 0.0,
     this.categoryBudgets = const {},
     this.customCategoryGroups = const {},
+    this.categoryIds = const {},
+    this.pendingRenames = const {},
     this.checkins = const [],
     this.isCompleted = false,
     this.isLoading = false,
+    this.isSaving = false,
     this.errorMessage,
+    this.saveError,
     required this.selectedMonth,
   });
+
+  /// Compared in hundredths of a percent: decimal shares can sum to
+  /// 99.99999999999999 (#55). N equal shares, each the nearest hundredth to
+  /// 1/N (three of 33.33%), are complete too: no hundredth split can do better (#30).
+  bool get splitIsComplete {
+    final shares = [needsPct, wantsPct, savingsPct, investmentsPct, emergencyPct]
+        .map((pct) => (pct * 100).round())
+        .where((share) => share != 0)
+        .toList();
+    final total = shares.fold(0, (sum, share) => sum + share);
+    if (total == 10000) return true;
+    return shares.length > 1 &&
+        shares.every((share) => share == shares.first) &&
+        shares.first == (10000 / shares.length).round();
+  }
 
   PlanningState copyWith({
     int? currentStep,
@@ -64,10 +109,14 @@ class PlanningState {
     double? emergencyPct,
     Map<String, double>? categoryBudgets,
     Map<String, String>? customCategoryGroups,
+    Map<String, int>? categoryIds,
+    Map<int, String>? pendingRenames,
     List<WeeklyCheckin>? checkins,
     bool? isCompleted,
     bool? isLoading,
+    bool? isSaving,
     String? errorMessage,
+    String? saveError,
     String? selectedMonth,
   }) {
     return PlanningState(
@@ -82,10 +131,14 @@ class PlanningState {
       emergencyPct: emergencyPct ?? this.emergencyPct,
       categoryBudgets: categoryBudgets ?? this.categoryBudgets,
       customCategoryGroups: customCategoryGroups ?? this.customCategoryGroups,
+      categoryIds: categoryIds ?? this.categoryIds,
+      pendingRenames: pendingRenames ?? this.pendingRenames,
       checkins: checkins ?? this.checkins,
       isCompleted: isCompleted ?? this.isCompleted,
       isLoading: isLoading ?? this.isLoading,
+      isSaving: isSaving ?? this.isSaving,
       errorMessage: errorMessage,
+      saveError: saveError,
       selectedMonth: selectedMonth ?? this.selectedMonth,
     );
   }
@@ -97,10 +150,57 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
   PlanningStateNotifier(this._ref)
       : super(PlanningState(
-          selectedMonth: DateTime.now().toIso8601String().substring(0, 7),
+          selectedMonth: DateHelpers.toMonthString(_ref.read(budgetsClockProvider)()),
         )) {
     loadPlanningMeta();
     loadWeeklyCheckins();
+    // A category renamed in Categories keeps its row here (#28).
+    _ref.listen(categoriesProvider.select((s) => s.categories), (_, categories) {
+      if (mounted) _followRenames(categories);
+    });
+  }
+
+  /// Re-keys plan rows whose category was renamed elsewhere, by category id.
+  void _followRenames(List<Category> categories) {
+    final names = {for (final c in categories) if (c.id != null) c.id!: c.name};
+    final budgets = Map<String, double>.from(state.categoryBudgets);
+    final groups = Map<String, String>.from(state.customCategoryGroups);
+    final ids = Map<String, int>.from(state.categoryIds);
+    var changed = false;
+    for (final entry in state.categoryIds.entries.toList()) {
+      final current = names[entry.value];
+      // A rename staged here is deliberately ahead of the stored name.
+      if (current == null || current == entry.key || state.pendingRenames.containsKey(entry.value)) {
+        continue;
+      }
+      ids.remove(entry.key);
+      ids[current] = entry.value;
+      final amount = budgets.remove(entry.key);
+      if (amount != null) budgets[current] = amount;
+      final group = groups.remove(entry.key);
+      if (group != null) groups[current] = group;
+      changed = true;
+    }
+    if (changed) {
+      state = state.copyWith(categoryBudgets: budgets, customCategoryGroups: groups, categoryIds: ids);
+    }
+  }
+
+  /// The id of the stored category called [name], if there is one.
+  int? _storedCategoryId(String name) {
+    final lower = name.toLowerCase();
+    final matches = _ref
+        .read(categoriesProvider)
+        .categories
+        .where((c) => c.id != null && c.name.toLowerCase() == lower)
+        .toList()
+      ..sort((a, b) => (a.isArchived ? 1 : 0) - (b.isArchived ? 1 : 0));
+    return matches.isEmpty ? null : matches.first.id;
+  }
+
+  Map<String, int> _bound(String name) {
+    final id = state.categoryIds[name] ?? _storedCategoryId(name);
+    return id == null ? state.categoryIds : {...state.categoryIds, name: id};
   }
 
   Future<void> changeMonth(String month) async {
@@ -112,9 +212,16 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
   int _planLoadGeneration = 0;
 
+  /// Categories taken out of the plan since it was loaded; their budgets are
+  /// deleted when the plan is saved (#58).
+  final Set<String> _removed = {};
+  final Set<int> _removedIds = {};
+
   Future<void> loadPlanningMeta() async {
     final generation = ++_planLoadGeneration;
     final month = state.selectedMonth;
+    _removed.clear();
+    _removedIds.clear();
     try {
       state = state.copyWith(isLoading: true);
       final db = await AppDatabase.instance.database;
@@ -130,14 +237,18 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
         final row = results.first;
         
         // Also load planned category budgets for this month
-        final categories = _ref.read(categoriesProvider).categories;
-        
+        // Read from the database: categoriesProvider may not have loaded yet (#23).
+        final categories = (await db.query('category')).map(Category.fromMap).toList();
+        if (!mounted || generation != _planLoadGeneration) return;
+
         final Map<String, double> categoryBudgets = {};
         final Map<String, String> customCategoryGroups = {};
+        final Map<String, int> categoryIds = {};
         for (var b in budgets) {
           final cat = categories.firstWhere((c) => c.id == b.categoryId, orElse: () => const Category(id: -99, name: 'Unknown', icon: '', color: '', isDefault: false));
           if (cat.id != -99) {
             categoryBudgets[cat.name] = b.limitAmount;
+            categoryIds[cat.name] = cat.id!;
             if (b.groupName != null) {
               customCategoryGroups[cat.name] = b.groupName!;
             }
@@ -157,6 +268,8 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
           emergencyPct: (row['emergency_pct'] as num).toDouble(),
           categoryBudgets: categoryBudgets,
           customCategoryGroups: customCategoryGroups,
+          categoryIds: categoryIds,
+          pendingRenames: const {},
           isCompleted: row['is_completed'] == 1,
           isLoading: false,
         );
@@ -223,17 +336,31 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
   void updateCategoryBudget(String name, double amount) {
     final Map<String, double> updated = Map.from(state.categoryBudgets);
     updated[name] = amount;
-    state = state.copyWith(categoryBudgets: updated);
+    _removed.remove(name);
+    final ids = _bound(name);
+    final id = ids[name];
+    if (id != null) _removedIds.remove(id);
+    state = state.copyWith(categoryBudgets: updated, categoryIds: ids);
   }
 
   void removeCategoryBudget(String name) {
     final Map<String, double> updated = Map.from(state.categoryBudgets);
     updated.remove(name);
+    final id = _bound(name)[name];
+    if (id != null) {
+      _removedIds.add(id);
+    } else {
+      _removed.add(name);
+    }
     final Map<String, String> updatedGroups = Map.from(state.customCategoryGroups);
     updatedGroups.remove(name);
-    state = state.copyWith(categoryBudgets: updated, customCategoryGroups: updatedGroups);
+    final ids = Map<String, int>.from(state.categoryIds)..remove(name);
+    state = state.copyWith(
+        categoryBudgets: updated, customCategoryGroups: updatedGroups, categoryIds: ids);
   }
 
+  /// Stages the rename: nothing is written to the categories until the plan is
+  /// saved, so cancelling leaves them as they were (#33).
   void renameCategoryBudget(String oldName, String newName) {
     final Map<String, double> updated = Map.from(state.categoryBudgets);
     if (updated.containsKey(oldName)) {
@@ -245,7 +372,18 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
       final grp = updatedGroups.remove(oldName)!;
       updatedGroups[newName] = grp;
     }
-    state = state.copyWith(categoryBudgets: updated, customCategoryGroups: updatedGroups);
+    final ids = Map<String, int>.from(_bound(oldName));
+    final id = ids.remove(oldName);
+    final renames = Map<int, String>.from(state.pendingRenames);
+    if (id != null) {
+      ids[newName] = id;
+      renames[id] = newName;
+    }
+    state = state.copyWith(
+        categoryBudgets: updated,
+        customCategoryGroups: updatedGroups,
+        categoryIds: ids,
+        pendingRenames: renames);
   }
 
   void setCustomCategoryGroup(String name, String groupName) {
@@ -256,81 +394,121 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
   void setStep(int step) => state = state.copyWith(currentStep: step);
 
-  Future<void> commitPlanToDatabase() async {
-    try {
-      state = state.copyWith(isLoading: true);
-      final db = await AppDatabase.instance.database;
-      
-      // 1. Commit planning meta
-      await db.insert(
-        'planning_meta',
-        {
-          'month': state.selectedMonth,
-          'estimated_income': state.salary + state.otherIncome,
-          'estimated_income_minor': Money.fromMajorUnits(state.salary).minorUnits +
-              Money.fromMajorUnits(state.otherIncome).minorUnits,
-          'strategy': state.strategy,
-          'needs_pct': state.needsPct,
-          'wants_pct': state.wantsPct,
-          'savings_pct': state.savingsPct,
-          'investments_pct': state.investmentsPct,
-          'emergency_pct': state.emergencyPct,
-          'is_completed': 1,
-          'updated_at': DateTime.now().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+  Future<int?> _categoryIdByName(DatabaseExecutor db, String name) async {
+    final rows = await db.query('category',
+        columns: ['id'],
+        where: 'LOWER(name) = ?',
+        whereArgs: [name.toLowerCase()],
+        orderBy: 'is_archived ASC, id ASC',
+        limit: 1);
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
 
-      // 2. Commit category budget limits
-      final budgetsNotifier = _ref.read(budgetsProvider.notifier);
-
-      for (var entry in state.categoryBudgets.entries) {
-        final catName = entry.key;
-        final amount = entry.value;
-
-        // Try to find category ID
-        final currentCategories = _ref.read(categoriesProvider).categories;
-        var cat = currentCategories.firstWhere(
-          (c) => c.name.toLowerCase() == catName.toLowerCase(),
-          orElse: () => const Category(id: -99, name: '', icon: '', color: '', isDefault: false),
-        );
-
-        int? catId;
-        if (cat.id == -99) {
-          // Fallback: query database directly by name to prevent duplicates due to asynchronous latency
-          final dbResult = await db.query('category', where: 'LOWER(name) = ?', whereArgs: [catName.toLowerCase()]);
-          if (dbResult.isNotEmpty) {
-            catId = dbResult.first['id'] as int;
-          } else {
-            // Only add if it does not exist anywhere in the database
-            final newCat = Category(
-              name: catName,
+  /// The category a plan row belongs to: its bound id while that still exists,
+  /// otherwise the category of that name, otherwise a new one.
+  Future<int> _categoryIdFor(DatabaseExecutor txn, PlanningState plan, String name) async {
+    final bound = plan.categoryIds[name];
+    if (bound != null &&
+        (await txn.query('category', columns: ['id'], where: 'id = ?', whereArgs: [bound]))
+            .isNotEmpty) {
+      return bound;
+    }
+    return await _categoryIdByName(txn, name) ??
+        await txn.insert(
+            'category',
+            Category(
+              name: name,
               icon: 'account_balance_wallet',
               color: '607D8B',
               isDefault: false,
               type: 'expense',
-            );
-            catId = await _ref.read(categoriesProvider.notifier).addCategory(newCat);
+            ).toMap()
+              ..remove('id'));
+  }
+
+  /// Stores the whole plan in one transaction: meta, renamed and new
+  /// categories, every limit, and the deletion of removed limits. False means
+  /// nothing was stored; the entered values stay in [state] with [PlanningState.saveError].
+  Future<bool> commitPlanToDatabase() async {
+    final plan = state;
+    final month = plan.selectedMonth;
+    try {
+      state = state.copyWith(isSaving: true);
+      final db = await AppDatabase.instance.database;
+      await db.transaction((txn) async {
+        await txn.insert(
+          'planning_meta',
+          {
+            'month': month,
+            'estimated_income': plan.salary + plan.otherIncome,
+            'estimated_income_minor': Money.fromMajorUnits(plan.salary).minorUnits +
+                Money.fromMajorUnits(plan.otherIncome).minorUnits,
+            'strategy': plan.strategy,
+            'needs_pct': plan.needsPct,
+            'wants_pct': plan.wantsPct,
+            'savings_pct': plan.savingsPct,
+            'investments_pct': plan.investmentsPct,
+            'emergency_pct': plan.emergencyPct,
+            'is_completed': 1,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        for (final rename in plan.pendingRenames.entries) {
+          final taken = await txn.query('category',
+              columns: ['id'],
+              where: 'LOWER(name) = ? AND id != ?',
+              whereArgs: [rename.value.toLowerCase(), rename.key],
+              limit: 1);
+          if (taken.isNotEmpty) {
+            throw StateError('Another category is already called "${rename.value}".');
           }
-        } else {
-          catId = cat.id;
+          final changed = await txn.update('category', {'name': rename.value},
+              where: 'id = ? AND is_system = 0', whereArgs: [rename.key]);
+          if (changed == 0) {
+            throw StateError('"${rename.value}" cannot be renamed.');
+          }
         }
 
-        if (catId != null) {
-          final group = state.customCategoryGroups[catName] ?? _classifyToGroup(catName);
-          await budgetsNotifier.setBudget(
-            catId,
-            amount,
-            recurrence: 'monthly',
-            groupName: group,
-          );
+        final removedIds = {..._removedIds};
+        for (final name in _removed) {
+          final id = await _categoryIdByName(txn, name);
+          if (id != null) removedIds.add(id);
         }
-      }
+        for (final id in removedIds) {
+          await txn.delete('budget',
+              where: 'category_id = ? AND month = ?', whereArgs: [id, month]);
+        }
 
-      state = state.copyWith(isCompleted: true, isLoading: false, currentStep: 0);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Failed to save your money plan: $e');
+        for (final entry in plan.categoryBudgets.entries) {
+          final id = await _categoryIdFor(txn, plan, entry.key);
+          await BudgetDao.upsert(txn,
+              categoryId: id,
+              month: month,
+              limitMinor: Money.fromMajorUnits(entry.value).minorUnits,
+              recurrence: 'monthly',
+              groupName: plan.customCategoryGroups[entry.key] ??
+                  _classifyToGroup(entry.key));
+        }
+      });
+    } catch (e, stack) {
+      AppLogger.e('Saving the plan failed', error: e, stackTrace: stack, tag: 'Planning');
+      state = state.copyWith(
+          isSaving: false,
+          saveError: e is StateError
+              ? e.message
+              : 'The plan could not be saved. Nothing was changed; your entries are still here.');
+      return false;
     }
+
+    _removed.clear();
+    _removedIds.clear();
+    state = state.copyWith(
+        isCompleted: true, isSaving: false, currentStep: 0, pendingRenames: const {});
+    await _ref.read(categoriesProvider.notifier).loadCategories();
+    await _ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
+    return true;
   }
 
   String _classifyToGroup(String categoryName) {
@@ -350,9 +528,10 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
     return 'Wants';
   }
 
-  Future<void> submitWeeklyCheckin(String mood, String? tags, String? notes) async {
+  /// False when the check-in was not stored; the entries stay with the user (#29).
+  Future<bool> submitWeeklyCheckin(String mood, String? tags, String? notes) async {
     try {
-      state = state.copyWith(isLoading: true);
+      state = state.copyWith(isSaving: true);
       
       // Calculate current Sunday date
       final now = DateTime.now();
@@ -369,13 +548,39 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
 
       await _checkinDao.insertCheckin(checkin);
       await loadWeeklyCheckins();
-      state = state.copyWith(isLoading: false);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'Failed to submit checkin: $e');
+      state = state.copyWith(isSaving: false);
+      return true;
+    } catch (e, stack) {
+      AppLogger.e('Saving the check-in failed', error: e, stackTrace: stack, tag: 'Planning');
+      state = state.copyWith(
+          isSaving: false, saveError: 'The check-in could not be saved. Please try again.');
+      return false;
     }
   }
 
+  /// Removes this month's plan and every budget of the month, so planning
+  /// again starts clean. False means nothing was removed (#32).
+  Future<bool> resetPlanForMonth() async {
+    final month = state.selectedMonth;
+    try {
+      final db = await AppDatabase.instance.database;
+      await db.transaction((txn) async {
+        await txn.delete('budget', where: 'month = ?', whereArgs: [month]);
+        await txn.delete('planning_meta', where: 'month = ?', whereArgs: [month]);
+      });
+    } catch (e, stack) {
+      AppLogger.e('Resetting the plan failed', error: e, stackTrace: stack, tag: 'Planning');
+      state = state.copyWith(saveError: 'The plan could not be reset. Nothing was changed.');
+      return false;
+    }
+    resetPlan();
+    await _ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
+    return true;
+  }
+
   void resetPlan() {
+    _removed.clear();
+    _removedIds.clear();
     state = state.copyWith(
       isCompleted: false,
       currentStep: 0,
@@ -388,6 +593,9 @@ class PlanningStateNotifier extends StateNotifier<PlanningState> {
       investmentsPct: 0.0,
       emergencyPct: 0.0,
       categoryBudgets: {},
+      customCategoryGroups: {},
+      categoryIds: {},
+      pendingRenames: {},
     );
   }
 }

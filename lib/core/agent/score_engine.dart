@@ -2,6 +2,11 @@ import 'financial_brain.dart';
 import 'analytics_engine.dart';
 
 class ScoreEngine implements FinancialEngine {
+  /// The shared health score (#66). Null means unavailable; there is no other formula.
+  final double? healthScore;
+
+  ScoreEngine({this.healthScore});
+
   @override
   Future<FinancialContext> execute(FinancialContext context) async {
     final metrics = context.metrics;
@@ -26,10 +31,8 @@ class ScoreEngine implements FinancialEngine {
       for (var b in data.budgets) {
         totalLimit += (b['limit_amount'] as num).toDouble();
       }
-      for (var s in data.transactions) {
-        if (s['type'] == 'expense') {
-          totalSpent += (s['amount'] as num).toDouble();
-        }
+      for (var b in data.budgets) {
+        totalSpent += (b['spent'] as num?)?.toDouble() ?? 0.0;
       }
       if (totalLimit > 0) {
         final ratio = totalSpent / totalLimit;
@@ -46,20 +49,17 @@ class ScoreEngine implements FinancialEngine {
 
     // 4. Emergency Score (Liquid cash buffer)
     double emergencyScore = 0.0;
-    final avgExpense = expense > 0 ? expense : 2000.0;
-    if (data.netWorth > 0) {
-      final emergencyMonths = data.netWorth / avgExpense;
+    if (data.netWorth > 0 && expense > 0) {
+      final emergencyMonths = data.netWorth / expense;
       emergencyScore = (emergencyMonths / 6.0 * 100).clamp(0.0, 100.0);
     }
-
-    final overallScore = (savingsScore + budgetScore + spendingScore + emergencyScore) / 4.0;
 
     final scores = FinancialScores(
       savingsScore: savingsScore,
       budgetScore: budgetScore,
       spendingScore: spendingScore,
       emergencyScore: emergencyScore,
-      overallScore: overallScore,
+      overallScore: healthScore,
     );
 
     return context.copyWith(scores: scores);

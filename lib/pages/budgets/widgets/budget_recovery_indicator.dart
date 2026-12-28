@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 import '../../../core/analytics/budget_recovery.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/common/notice.dart';
 
 /// Compact Money Map hint shown only while the spendable balance is negative.
 class BudgetRecoveryIndicator extends StatelessWidget {
@@ -16,15 +18,15 @@ class BudgetRecoveryIndicator extends StatelessWidget {
   final String currency;
 
   String _format(int minor) => CurrencyFormatter.formatMinorUnits(
-        minor,
+        CurrencyFormatter.fromStored(minor, currency),
         currency,
         locale: currency == 'INR' ? 'en_IN' : null,
       );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final days = projection.daysToRecover;
     final title = days == null
         ? 'Budget will not recover within this month at the current allocation.'
@@ -32,67 +34,55 @@ class BudgetRecoveryIndicator extends StatelessWidget {
 
     return Semantics(
       container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.errorContainer.withValues(alpha: .35),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.error.withValues(alpha: .3)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.trending_up, size: 20, color: colors.error),
+      child: Stack(
+        children: [
+          Notice(
+            icon: Icons.trending_up,
+            color: palette.expense,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 32), // the info button's corner
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: text.titleSmall),
+                  const SizedBox(height: 4),
+                  Text('Overspent by ${_format(projection.overspentMinor)}', style: text.bodySmall),
+                  if (days != null) ...[
+                    Text(
+                        'Available on ${DateFormat('d MMM').format(projection.recoveryDate!)}: '
+                        '${_format(projection.balanceOnRecoveryMinor!)}',
+                        style: text.bodySmall),
+                    Text('Assumes no additional spending.', style: text.bodySmall),
+                  ],
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text('Overspent by ${_format(projection.overspentMinor)}',
-                        style: theme.textTheme.bodySmall),
-                    if (days != null) ...[
-                      Text(
-                          'Available on ${DateFormat('d MMM').format(projection.recoveryDate!)}: '
-                          '${_format(projection.balanceOnRecoveryMinor!)}',
-                          style: theme.textTheme.bodySmall),
-                      Text('Assumes no additional spending.',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: colors.onSurfaceVariant)),
-                    ],
+            ),
+          ),
+          PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: IconButton(
+              tooltip: 'How recovery is calculated',
+              icon: Icon(Icons.info_outline, size: 16, color: palette.muted),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Budget recovery'),
+                  content: const Text(
+                      'Each day adds that day’s allowance to your spendable '
+                      'balance. Recovery is the first day the balance is above '
+                      'zero (exactly zero is not spendable). It assumes no more '
+                      'spending and never carries a deficit into next month.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('OK')),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'How recovery is calculated',
-                icon: const Icon(Icons.info_outline, size: 20),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Budget recovery'),
-                    content: const Text(
-                        'Each day adds that day’s allowance to your spendable '
-                        'balance. Recovery is the first day the balance is above '
-                        'zero (exactly zero is not spendable). It assumes no more '
-                        'spending and never carries a deficit into next month.'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('OK')),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

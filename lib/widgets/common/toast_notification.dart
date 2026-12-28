@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 
 class ToastNotification {
   static void show(
@@ -9,46 +10,41 @@ class ToastNotification {
   }) {
     final scaffold = ScaffoldMessenger.of(context);
     
-    // Determine background color
-    Color bgColor = const Color(0xFF1E1E2E); // Default dark surface
     IconData icon = Icons.check_circle_outline;
-    Color iconColor = Colors.green;
+    Color iconColor = const Color(0xFF3DDC97);
 
     if (isError) {
-      bgColor = const Color(0xFFE53935); // Brand Red
       icon = Icons.error_outline;
       iconColor = Colors.white;
     } else if (isWarning) {
-      bgColor = const Color(0xFFFB8C00); // Orange
       icon = Icons.warning_amber_outlined;
-      iconColor = Colors.white;
+      iconColor = AppColors.gold;
     }
 
     scaffold.clearSnackBars();
     scaffold.showSnackBar(
       SnackBar(
-        content: Row(
-          children: [
-            Icon(icon, color: iconColor, size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: isError || isWarning ? Colors.white : Colors.white70,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  fontFamily: 'Inter',
+        content: Semantics(
+          liveRegion: true,
+          label: '${isError ? 'Error: ' : isWarning ? 'Warning: ' : ''}$message',
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              Icon(icon, color: iconColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Colors.white),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        backgroundColor: bgColor.withValues(alpha: 0.95),
+        backgroundColor: isError ? AppColors.expenseDark : const Color(0xFF262633),
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.all(16),
         duration: const Duration(seconds: 3),
         elevation: 6,
       ),

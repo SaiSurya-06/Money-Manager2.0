@@ -1,16 +1,20 @@
+import 'coaching_engine.dart';
 import 'financial_brain.dart';
+import 'planner.dart';
 
 class DecisionResult {
   final bool isDecisionQuery;
   final String decisionText;
   final String recommendationText;
   final double purchaseAmount;
+  final bool isComfortable;
 
   DecisionResult({
     required this.isDecisionQuery,
     required this.decisionText,
     required this.recommendationText,
     required this.purchaseAmount,
+    this.isComfortable = false,
   });
 
   factory DecisionResult.empty() {
@@ -31,53 +35,63 @@ class DecisionEngine implements FinancialEngine {
       return context.copyWith(decision: DecisionResult.empty());
     }
 
-    final query = context.query.toLowerCase();
-    
-    // Parse purchase amount from query, e.g. "Can I buy a 50000 laptop" or "afford 30000"
-    final amtReg = RegExp(r'(?:buy|afford|purchase|price|cost|laptop|phone|iphone|car|rs\.?|₹)\s*(\d+)');
-    final match = amtReg.firstMatch(query);
-    double purchaseAmt = 0.0;
-    if (match != null) {
-      purchaseAmt = double.tryParse(match.group(1)!) ?? 0.0;
-    } else {
-      purchaseAmt = plan.minAmount ?? plan.maxAmount ?? 0.0;
-    }
+    final price = AssistantAmounts.price(context.query) ?? plan.minAmount ?? plan.maxAmount ?? 0.0;
 
-    if (purchaseAmt <= 0) {
-      return context.copyWith(
-        decision: DecisionResult(
+    DecisionResult answer(String text, String recommendation, {bool comfortable = false}) =>
+        DecisionResult(
           isDecisionQuery: true,
-          decisionText: "I couldn't identify the price of the item you want to purchase.",
-          recommendationText: "Please ask again specifying the amount (e.g. 'Can I buy a ₹50,000 laptop?').",
-          purchaseAmount: 0.0,
+          decisionText: text,
+          recommendationText: recommendation,
+          purchaseAmount: price,
+          isComfortable: comfortable,
+        );
+
+    if (price <= 0) {
+      return context.copyWith(
+        decision: answer(
+          "I couldn't identify the price of the item you want to purchase.",
+          'Please ask again and include the price.',
         ),
       );
     }
 
-    final double balance = context.rawData.netWorth;
-    final double expense = (context.metrics['totalExpense'] as num? ?? 2000.0).toDouble();
-    final double emergencyReserve = expense * 3.0; // 3 months of expenses
+    String money(int minor) => CoachingEngine.money(minor / 100);
+    // Spendable money: active accounts other than cards (a card balance is debt)
+    // and investments. Net worth also counts goal money, which is not spendable.
+    final spendable = context.rawData.balances
+        .where((b) => b['type'] != 'Credit Card' && b['type'] != 'Investment')
+        .fold<int>(0, (sum, b) => sum + (((b['balance'] as num?) ?? 0) * 100).round());
+    final priceMinor = (price * 100).round();
+    // Typical spending is the average of the full months before the period, not
+    // the part of this month that has passed.
+    final months = context.rawData.fullMonthSpendMinor;
+    final averageMinor = months.isEmpty ? 0 : (months.fold<int>(0, (a, b) => a + b) + months.length ~/ 2) ~/ months.length;
+    final reserveMinor = averageMinor * 3;
 
-    String decisionText = "";
-    String recommendationText = "";
-
-    if (balance >= purchaseAmt + emergencyReserve) {
-      decisionText = "Yes, you can comfortably afford this purchase of ₹${purchaseAmt.toStringAsFixed(0)}.";
-      recommendationText = "Your emergency reserve of 3 months (₹${emergencyReserve.toStringAsFixed(0)}) remains untouched, leaving a surplus of ₹${(balance - purchaseAmt - emergencyReserve).toStringAsFixed(0)}.";
-    } else if (balance >= purchaseAmt) {
-      decisionText = "Technically yes, you have the cash, but your emergency fund would fall below the safe 3-month boundary (₹${emergencyReserve.toStringAsFixed(0)}).";
-      recommendationText = "Your emergency buffer would drop to ₹${(balance - purchaseAmt).toStringAsFixed(0)}. Recommendation: Wait until you save an additional ₹${(purchaseAmt + emergencyReserve - balance).toStringAsFixed(0)} to maintain financial safety.";
+    final DecisionResult result;
+    if (spendable < priceMinor) {
+      result = answer(
+        'No. A purchase of ${money(priceMinor)} is more than your spendable balance of ${money(spendable)}.',
+        'You would need ${money(priceMinor - spendable)} more.',
+      );
+    } else if (averageMinor <= 0) {
+      result = answer(
+        'A purchase of ${money(priceMinor)} is within your spendable balance of ${money(spendable)}.',
+        'No spending is recorded in the full months before ${context.rawData.period}, so I cannot tell whether an emergency reserve would remain.',
+      );
     } else {
-      decisionText = "No, you cannot afford this purchase of ₹${purchaseAmt.toStringAsFixed(0)} right now.";
-      recommendationText = "This purchase exceeds your current net balances by ₹${(purchaseAmt - balance).toStringAsFixed(0)}. Try saving ₹3,000/month to accumulate the funds in ${((purchaseAmt - balance) / 3000.0).ceil()} months.";
+      final span = '${months.length} full ${months.length == 1 ? 'month' : 'months'}';
+      result = spendable >= priceMinor + reserveMinor
+          ? answer(
+              'Yes, you can comfortably afford this purchase of ${money(priceMinor)} from your spendable balance of ${money(spendable)}.',
+              'A reserve of three times your average monthly spending (${money(averageMinor)} over $span, so ${money(reserveMinor)}) would remain, with ${money(spendable - priceMinor - reserveMinor)} on top.',
+              comfortable: true,
+            )
+          : answer(
+              'You have enough for ${money(priceMinor)}, but less than three times your average monthly spending (${money(reserveMinor)}) would be left.',
+              'You would have ${money(spendable - priceMinor)} left. Saving another ${money(priceMinor + reserveMinor - spendable)} first would keep that reserve.',
+            );
     }
-
-    final result = DecisionResult(
-      isDecisionQuery: true,
-      decisionText: decisionText,
-      recommendationText: recommendationText,
-      purchaseAmount: purchaseAmt,
-    );
 
     return context.copyWith(decision: result);
   }

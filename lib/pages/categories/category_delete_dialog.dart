@@ -6,6 +6,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../models/category.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/categories_provider.dart';
+import '../../theme/app_theme.dart';
 
 /// Asks what should happen to a category's records and performs the choice.
 /// Returns a short confirmation message, or null when the user cancelled or
@@ -85,6 +86,9 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
   Widget build(BuildContext context) {
     final usage = widget.usage;
     final name = widget.category.name;
+    final text = Theme.of(context).textTheme;
+    final deleteStyle =
+        ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white);
 
     if (!usage.isInUse) {
       return AlertDialog(
@@ -93,6 +97,7 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           ElevatedButton(
+            style: deleteStyle,
             onPressed: () =>
                 Navigator.pop(context, const _Choice(CategoryDeleteAction.archive, null)),
             child: const Text('Delete'),
@@ -101,7 +106,8 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
       );
     }
 
-    final total = CurrencyFormatter.formatMinorUnits(usage.transactionTotalMinor, widget.currency);
+    final total = CurrencyFormatter.formatMinorUnits(
+        CurrencyFormatter.fromStored(usage.transactionTotalMinor, widget.currency), widget.currency);
     final targets = _targets();
     final canConfirm =
         _action != CategoryDeleteAction.moveToCategory || _targetId != null;
@@ -113,10 +119,18 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('This category contains ${usage.transactionCount} '
-                'transaction${usage.transactionCount == 1 ? '' : 's'} totaling $total'
-                '${usage.budgetCount > 0 ? ', ${usage.budgetCount} budget${usage.budgetCount == 1 ? '' : 's'}' : ''}'
-                '${usage.templateCount > 0 ? ', ${usage.templateCount} saved template${usage.templateCount == 1 ? '' : 's'}' : ''}.'),
+            Text.rich(TextSpan(
+              text: 'This category contains ${usage.transactionCount} '
+                  'transaction${usage.transactionCount == 1 ? '' : 's'} totaling ',
+              children: [
+                TextSpan(text: total, style: text.titleSmall),
+                if (usage.budgetCount > 0)
+                  TextSpan(text: ', ${usage.budgetCount} budget${usage.budgetCount == 1 ? '' : 's'}'),
+                if (usage.templateCount > 0)
+                  TextSpan(text: ', ${usage.templateCount} saved template${usage.templateCount == 1 ? '' : 's'}'),
+                const TextSpan(text: '.'),
+              ],
+            )),
             const SizedBox(height: 8),
             const Text('Choose what should happen to them. Nothing is changed until you confirm.'),
             RadioListTile<CategoryDeleteAction>(
@@ -141,10 +155,12 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
               onChanged: targets.isEmpty ? null : (v) => setState(() => _action = v!),
               title: const Text('Move to another category'),
             ),
-            if (_action == CategoryDeleteAction.moveToCategory)
+            if (_action == CategoryDeleteAction.moveToCategory) ...[
+              const SizedBox(height: 8),
               DropdownButtonFormField<int>(
                 isExpanded: true,
                 value: _targetId,
+                style: text.dropdown,
                 hint: const Text('Select a category'),
                 items: [
                   for (final c in targets)
@@ -152,12 +168,14 @@ class _DeleteDialogState extends ConsumerState<_DeleteDialog> {
                 ],
                 onChanged: (v) => setState(() => _targetId = v),
               ),
+            ],
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         ElevatedButton(
+          style: _action == CategoryDeleteAction.archive ? null : deleteStyle,
           onPressed: canConfirm
               ? () => Navigator.pop(context, _Choice(_action, _targetId))
               : null,

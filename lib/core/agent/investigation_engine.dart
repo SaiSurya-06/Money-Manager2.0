@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'coaching_engine.dart';
+import 'metrics_engine.dart';
 import 'financial_brain.dart';
 import 'execution_plan.dart';
 import 'retriever.dart';
@@ -8,6 +12,10 @@ class InvestigationResult {
   final List<String> spendingCauses;
   final List<String> anomalies;
   final bool isAnomalyDetected;
+  /// The days compared when either month is still running ("1–6 December 2026",
+  /// "1–6 November 2026"); null when whole months are compared.
+  final String? period;
+  final String? comparisonPeriod;
 
   InvestigationResult({
     required this.absoluteIncrease,
@@ -15,6 +23,8 @@ class InvestigationResult {
     required this.spendingCauses,
     required this.anomalies,
     required this.isAnomalyDetected,
+    this.period,
+    this.comparisonPeriod,
   });
 
   factory InvestigationResult.empty() {
@@ -29,6 +39,10 @@ class InvestigationResult {
 }
 
 class InvestigationEngine implements FinancialEngine {
+  final DateTime Function() now;
+
+  InvestigationEngine({DateTime Function()? now}) : now = now ?? DateTime.now;
+
   @override
   Future<FinancialContext> execute(FinancialContext context) async {
     final plan = context.plan;
@@ -48,7 +62,8 @@ class InvestigationEngine implements FinancialEngine {
       paymentMethod: plan.paymentMethod,
       timeFilter: plan.timeFilter,
       targetType: plan.targetType,
-      requiredTools: plan.requiredTools,
+      // Only its rows are compared.
+      requiredTools: const ['transaction'],
       requiredStrategies: plan.requiredStrategies,
       needsForecast: plan.needsForecast,
       needsDecision: plan.needsDecision,
@@ -56,79 +71,59 @@ class InvestigationEngine implements FinancialEngine {
       confidence: plan.confidence,
     );
 
-    final compData = await DatabaseRetriever.retrieve(compPlan);
+    var currentData = context.rawData;
+    var compData = await DatabaseRetriever.retrieve(compPlan);
 
-    double currentTotal = 0.0;
-    final currentCatGroup = <String, double>{};
-    final currentMerchGroup = <String, double>{};
-
-    for (var r in context.rawData.transactions) {
-      final amt = (r['amount'] as num).toDouble();
-      currentTotal += amt;
-      final cat = r['category']?.toString() ?? 'Other';
-      currentCatGroup[cat] = (currentCatGroup[cat] ?? 0.0) + amt;
-
-      final title = r['title']?.toString() ?? '';
-      currentMerchGroup[title] = (currentMerchGroup[title] ?? 0.0) + amt;
+    // When either month is still running, both are compared over the days so far: the 1st up to
+    // today, or to the end of a shorter month. An entry dated after today has not happened yet.
+    String? period;
+    String? comparisonPeriod;
+    final today = now();
+    bool running(int? month, int? year) => month == today.month && year == today.year;
+    if (plan.targetMonth != null &&
+        (running(plan.targetMonth, plan.targetYear) || running(plan.comparisonMonth, plan.comparisonYear))) {
+      int dayOf(Map<String, dynamic> r) => DateTime.tryParse('${r['date']}')?.day ?? 0;
+      int lastDay(int month, int year) => math.min(today.day, DateTime(year, month + 1, 0).day);
+      RetrievedData upTo(RetrievedData d, int last) => RetrievedData(
+            transactions: [for (final r in d.transactions) if (dayOf(r) <= last) r],
+            budgets: const [],
+            goals: const [],
+            balances: const [],
+            netWorth: 0,
+          );
+      String span(int month, int year, int last) =>
+          '${last == 1 ? '1' : '1–$last'} ${RetrievedData.periodName(month, year)}';
+      final (month, year) = (plan.targetMonth!, plan.targetYear ?? today.year);
+      final (otherMonth, otherYear) = (plan.comparisonMonth!, plan.comparisonYear ?? today.year);
+      final (last, otherLast) = (lastDay(month, year), lastDay(otherMonth, otherYear));
+      currentData = upTo(currentData, last);
+      compData = upTo(compData, otherLast);
+      period = span(month, year, last);
+      comparisonPeriod = span(otherMonth, otherYear, otherLast);
     }
 
-    double compTotal = 0.0;
-    final compCatGroup = <String, double>{};
-    final compMerchGroup = <String, double>{};
+    // Both months go through the same ledger rules as every other total.
+    Future<Map<String, dynamic>> metricsFor(ExecutionPlan p, RetrievedData d) async =>
+        (await MetricsEngine().execute(FinancialContext.initial(context.query, p, d))).metrics;
+    final current = await metricsFor(plan, currentData);
+    final previous = await metricsFor(compPlan, compData);
 
-    for (var r in compData.transactions) {
-      final amt = (r['amount'] as num).toDouble();
-      compTotal += amt;
-      final cat = r['category']?.toString() ?? 'Other';
-      compCatGroup[cat] = (compCatGroup[cat] ?? 0.0) + amt;
-
-      final title = r['title']?.toString() ?? '';
-      compMerchGroup[title] = (compMerchGroup[title] ?? 0.0) + amt;
-    }
-
-    final double absDiff = currentTotal - compTotal;
-    final double pctDiff = compTotal > 0 ? (absDiff / compTotal * 100) : 0.0;
+    final currentMinor = ((current['totalExpense'] as num) * 100).round();
+    final previousMinor = ((previous['totalExpense'] as num) * 100).round();
+    final absDiff = (currentMinor - previousMinor) / 100;
+    final double pctDiff = previousMinor > 0 ? ((currentMinor - previousMinor) / previousMinor * 100) : 0.0;
 
     final causes = <String>[];
     final anomalies = <String>[];
 
-    // Category difference tracking
-    final catDiffs = <String, double>{};
-    currentCatGroup.forEach((cat, amt) {
-      final compAmt = compCatGroup[cat] ?? 0.0;
-      final diff = amt - compAmt;
-      if (diff > 0) {
-        catDiffs[cat] = diff;
-      }
-    });
-
-    final sortedCatDiffs = catDiffs.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    for (var entry in sortedCatDiffs) {
-      causes.add("${entry.key} spending increased by +₹${entry.value.toStringAsFixed(0)}");
-      if (entry.value > 1000) {
-        anomalies.add("⚠️ **Anomaly**: Spikes in **${entry.key}** spending (+₹${entry.value.toStringAsFixed(0)}) compared to comparison month.");
-      }
-    }
-
-    // Merchant difference tracking
-    final merchDiffs = <String, double>{};
-    currentMerchGroup.forEach((merch, amt) {
-      final compAmt = compMerchGroup[merch] ?? 0.0;
-      final diff = amt - compAmt;
-      if (diff > 150) {
-        merchDiffs[merch] = diff;
-      }
-    });
-
-    final sortedMerchDiffs = merchDiffs.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    for (var entry in sortedMerchDiffs.take(3)) {
-      if (entry.value > 500) {
-        anomalies.add("🚨 **Habit alert**: Spending at **${entry.key}** went up by +₹${entry.value.toStringAsFixed(0)}.");
-      }
+    final previousShares = previous['categoryShares'] as Map<String, double>;
+    final catDiffs = [
+      for (final e in (current['categoryShares'] as Map<String, double>).entries)
+        if (e.value > (previousShares[e.key] ?? 0))
+          MapEntry(e.key, ((e.value - (previousShares[e.key] ?? 0)) * 100).round() / 100)
+    ]..sort((a, b) => b.value.compareTo(a.value));
+    for (final entry in catDiffs) {
+      causes.add("${entry.key} spending increased by +${CoachingEngine.money(entry.value)}");
     }
 
     final result = InvestigationResult(
@@ -137,8 +132,14 @@ class InvestigationEngine implements FinancialEngine {
       spendingCauses: causes,
       anomalies: anomalies,
       isAnomalyDetected: anomalies.isNotEmpty,
+      period: period,
+      comparisonPeriod: comparisonPeriod,
     );
 
-    return context.copyWith(investigation: result);
+    return context.copyWith(
+      investigation: result,
+      // A comparison over the days so far is worded and charted from their totals.
+      metrics: period != null && plan.responseType == 'comparison' ? {...context.metrics, ...current} : null,
+    );
   }
 }

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import '../../models/account.dart';
 import '../../models/transaction.dart';
-import '../database/database.dart';
 
 // UTC is used only as a timezone-independent representation of a calendar day.
 // The input's local calendar components are preserved.
@@ -193,12 +192,10 @@ class CardBilling {
     if (transaction.type == 'income') {
       return own ? transaction.amountMinorUnits : 0;
     }
-    if (transaction.type != 'expense' && transaction.type != 'transfer')
+    if (transaction.type != 'expense' && transaction.type != 'transfer') {
       return 0;
-    final destination = transaction.transferToAccountId ??
-        (transaction.type == 'expense'
-            ? AppDatabase.parseCreditCardTargetAccountId(transaction.note)
-            : AppDatabase.parseDestAccountId(transaction.note));
+    }
+    final destination = transaction.effectiveDestinationAccountId;
     final multiplier = (destination == accountId ? 1 : 0) - (own ? 1 : 0);
     return multiplier == 0 ? 0 : transaction.amountMinorUnits * multiplier;
   }
@@ -301,8 +298,9 @@ class CardBilling {
         : null;
     DateTime? oldestDue;
     for (final due in allocation.dues.skip(allocation.firstUnpaid)) {
-      if (oldestDue == null || due.date.isBefore(oldestDue))
+      if (oldestDue == null || due.date.isBefore(oldestDue)) {
         oldestDue = due.date;
+      }
     }
     var next = nextBillingDay(today);
     var ruleIndex =

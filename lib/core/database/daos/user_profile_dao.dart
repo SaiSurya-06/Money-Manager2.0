@@ -34,6 +34,12 @@ class UserProfileDao {
     }
   }
 
+  /// Every profile opens the same ledger, so they all show the same currency.
+  Future<int> setLedgerCurrency(String currency) async {
+    final db = await _dbProvider.database;
+    return db.update('user_profile', {'preferred_currency': currency});
+  }
+
   Future<int> replacePinHash(int id, String previous, String replacement) async {
     final db = await _dbProvider.database;
     return db.update(
@@ -64,6 +70,10 @@ class UserProfileDao {
       final db = await _dbProvider.database;
       final maps = await db.query('user_profile', orderBy: 'id ASC');
       return maps.map((m) => UserProfile.fromMap(m)).toList();
+    } on NewerDatabaseException {
+      rethrow; // the lock screen needs the type to ask for an update
+    } on DatabaseUpgradeException {
+      rethrow; // the start screen explains that the data is safe and offers a retry
     } catch (e) {
       throw Exception('UserProfileDao.getAllProfiles failed: $e');
     }
