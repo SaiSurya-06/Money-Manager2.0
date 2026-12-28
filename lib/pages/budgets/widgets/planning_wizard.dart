@@ -912,6 +912,17 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                   return;
                 }
 
+                final taken = {
+                  ...ref.read(categoriesProvider).categories.map((c) => c.name.toLowerCase()),
+                  ...ref.read(planningStateProvider).categoryBudgets.keys.map((n) => n.toLowerCase()),
+                }.difference(_deletedCategories); // one removed here can be added back
+                if (taken.contains(name.toLowerCase())) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('A category called "$name" already exists.'), backgroundColor: Colors.redAccent),
+                  );
+                  return;
+                }
+
                 // The category itself is created when the plan is saved (#57).
                 // 2. Add locally
                 setState(() {

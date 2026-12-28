@@ -4,6 +4,12 @@ import 'package:money_manager/models/account.dart';
 import 'package:money_manager/models/transaction.dart';
 
 void main() {
+  test('rupees group the Indian way wherever they are shown', () {
+    expect(Money.fromMajorUnits(139000, 'INR').format(), '₹1,39,000.00');
+    expect(Money.fromMajorUnits(-139000, 'INR').format(), '-₹1,39,000.00');
+    expect(Money.fromMajorUnits(139000, 'USD').format(), '\$139,000.00');
+  });
+
   group('F01: Financial Amount Precision - Money Unit Tests', () {
     test('₹100.10 + ₹200.20 + ₹300.30 equals ₹600.60 exactly without floating point drift', () {
       final m1 = Money.fromMajorUnits(100.10, 'INR');

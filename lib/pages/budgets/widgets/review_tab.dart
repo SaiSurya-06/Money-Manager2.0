@@ -93,7 +93,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                   // Reason Tags (visible if mood is neutral or bad)
                   if (_selectedMood != null) ...[
                     Text(
-                      _selectedMood == '😟' || _selectedMood == '😐'
+                      _selectedMood == 'bad' || _selectedMood == 'okay'
                           ? 'What unexpected events happened?'
                           : 'Any specific drivers this week?',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -165,6 +165,13 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
           const SizedBox(height: 24),
 
           ],
+
+          if (state.selectedMonth != currentMonth && summary.totalBudgetMinor <= 0 && checkins.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text('No budget or check-ins for this month.',
+                  textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+            ),
 
           // 2. Previous Check-ins History
           if (checkins.isNotEmpty) ...[

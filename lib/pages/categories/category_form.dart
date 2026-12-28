@@ -88,6 +88,19 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
     super.dispose();
   }
 
+  bool _saving = false;
+
+  /// One save at a time, so a double tap cannot add the category twice.
+  Future<void> _saveOnce() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _save();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -452,7 +465,9 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
                   if (c.id == null) return false;
                   final isOwn = widget.category != null && c.id == widget.category!.id;
                   final isDescendant = descendants.contains(c.id);
-                  return c.parentId == null && !isOwn && !isDescendant;
+                  // The present parent stays listed, whatever it has become since.
+                  return !isOwn && (c.id == widget.category?.parentId ||
+                      (c.parentId == null && !isDescendant && !c.isArchived && !c.isSystem));
                 }).toList();
 
                 return Column(
@@ -509,7 +524,7 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
 
               // Action Buttons
               ElevatedButton(
-                onPressed: _save,
+                onPressed: _saving ? null : _saveOnce,
                 child: Text(widget.category == null ? 'Create Category' : 'Save Changes'),
               ),
               

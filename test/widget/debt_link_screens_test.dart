@@ -23,8 +23,12 @@ class _Debts extends DebtsNotifier {
   }
 
   @override
+  Future<bool> deleteDebt(int id) async => false;
+
+  @override
   Future<bool> updateDebt(DebtLoan debt) async {
     saved.add(debt);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     return true;
   }
 }
@@ -94,6 +98,26 @@ void main() {
     final debts = await pumpForm(tester, _debt(2), [testBank(), _card()]);
     await chooseAndSave(tester, 'UAT_Visa', 'Not linked');
     expect(debts.saved.single.linkedAccountId, isNull);
+  });
+
+  testWidgets('a double tap saves a debt once', (tester) async {
+    final debts = await pumpForm(tester, _debt(null), [testBank()]);
+    await tester.ensureVisible(find.text('Save Changes'));
+    await tester.tap(find.text('Save Changes'));
+    await tester.tap(find.text('Save Changes'));
+    await settle(tester);
+    expect(debts.saved, hasLength(1));
+  });
+
+  testWidgets('a debt that could not be deleted says so and stays open', (tester) async {
+    await pumpForm(tester, _debt(null), [testBank()]);
+    await tester.ensureVisible(find.text('Stop Tracking'));
+    await tester.tap(find.text('Stop Tracking'));
+    await settle(tester);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    expect(find.text('The debt could not be deleted.'), findsOneWidget);
+    expect(find.text('Stop Tracking'), findsOneWidget);
   });
 
   testWidgets('#66 an account that is neither a card nor owing is not offered', (tester) async {

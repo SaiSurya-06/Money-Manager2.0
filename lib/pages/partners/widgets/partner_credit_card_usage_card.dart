@@ -402,9 +402,9 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'TOTAL SPEND THIS MONTH',
-                      style: TextStyle(
+                    Text(
+                      'TOTAL SPEND IN ${DateFormat('MMMM yyyy').format(_selectedMonth).toUpperCase()}',
+                      style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: Colors.grey,

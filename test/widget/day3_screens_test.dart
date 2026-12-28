@@ -230,6 +230,22 @@ void main() {
       expect(cancelled, 1);
     });
 
+    testWidgets('adding a name that exists keeps its limit', (tester) async {
+      await pump(tester, PlanningWizard(onCompleted: () {}, onCancel: () {}),
+          plan: PlanningState(
+              selectedMonth: '2026-12', currentStep: 3, salary: 80000, categoryBudgets: const {'Rent': 8000}));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Add Category to Needs'));
+      await tester.tap(find.text('Add Category to Needs'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Category Name'), 'rent');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('already exists'), findsOneWidget);
+      final container = ProviderScope.containerOf(tester.element(find.byType(PlanningWizard)));
+      expect(container.read(planningStateProvider).categoryBudgets, {'Rent': 8000});
+    });
+
     testWidgets('lists categories that arrive after the first build', (tester) async {
       await pump(tester, PlanningWizard(onCompleted: () {}, onCancel: () {}),
           plan: PlanningState(selectedMonth: '2026-12', currentStep: 3, salary: 80000),

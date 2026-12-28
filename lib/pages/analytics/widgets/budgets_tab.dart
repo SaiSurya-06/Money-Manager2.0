@@ -206,7 +206,7 @@ class BudgetsTab extends ConsumerWidget {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                '${diff == 0 ? '0.0%' : '${isUp ? '+' : ''}${pct.toStringAsFixed(1)}%'}' 
+                                '${diff == 0 ? '0.0%' : (item['prev'] as double) <= 0 ? 'New' : '${isUp ? '+' : ''}${pct.toStringAsFixed(1)}%'}' 
                                 ' (${CurrencyFormatter.format(diff.abs(), currency)})',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,

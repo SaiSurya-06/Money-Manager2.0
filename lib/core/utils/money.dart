@@ -101,7 +101,8 @@ class Money implements Comparable<Money> {
     final exp = getExponent(currency);
     final symbol = getSymbol(currency);
     final format = NumberFormat.currency(
-      locale: locale,
+      // Rupees group as 1,39,000 everywhere, not only where a caller asks for it.
+      locale: locale ?? (currency.toUpperCase() == 'INR' ? 'en_IN' : null),
       symbol: symbol,
       decimalDigits: exp,
     );

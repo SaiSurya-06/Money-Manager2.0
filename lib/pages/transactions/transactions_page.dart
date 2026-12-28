@@ -1759,7 +1759,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       final endDay = DateTime(end.year, end.month, end.day);
       final todayMidnight = DateTime(now.year, now.month, now.day);
 
-      if (start.day == 1 && DateTime(start.year, start.month + 1, 0).day == end.day && start.month == end.month) {
+      if (start.day == 1 && endDay == DateTime(start.year, start.month + 1, 0)) {
         dateLabel = DateFormat('MMMM yyyy').format(start);
       } else if (startDay == DateTime(thisMonthStart.year, thisMonthStart.month, thisMonthStart.day) &&
           endDay == DateTime(thisMonthEnd.year, thisMonthEnd.month, thisMonthEnd.day)) {
@@ -1771,7 +1771,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           endDay == todayMidnight) {
         dateLabel = 'Last 30 Days';
       } else {
-        final df = DateFormat('MMM dd');
+        final df = DateFormat(start.year == end.year && end.year == now.year ? 'MMM dd' : 'MMM dd, yyyy');
         dateLabel = '${df.format(start)} - ${df.format(end)}';
       }
     }
@@ -2039,7 +2039,8 @@ class _AdvancedFiltersSheetState extends ConsumerState<AdvancedFiltersSheet> {
       allTags.addAll(transactionTags(tx));
     }
 
-    final double currentMin = txState.minAmount ?? 0.0;
+    // The largest entry can be gone since the range was chosen.
+    final double currentMin = (txState.minAmount ?? 0.0).clamp(0.0, maxTransactionAmount);
     final double currentMax = (txState.maxAmount ?? maxTransactionAmount).clamp(currentMin, maxTransactionAmount);
 
     final authState = ref.watch(authProvider);

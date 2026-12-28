@@ -237,9 +237,14 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                                           );
                                         }
                                         final now = DateTime.now();
-                                        final diff = goal.targetDate!.difference(now);
+                                        final due = goal.targetDate!;
+                                        // Whole days, so a goal due today is not overdue yet.
+                                        final diff = DateTime.utc(due.year, due.month, due.day)
+                                            .difference(DateTime.utc(now.year, now.month, now.day));
                                         String countdownText = '';
-                                        if (diff.isNegative) {
+                                        if (goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount) {
+                                          countdownText = 'Reached';
+                                        } else if (diff.isNegative) {
                                           countdownText = 'Overdue';
                                         } else {
                                           final days = diff.inDays;

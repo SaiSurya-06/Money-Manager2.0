@@ -15,6 +15,7 @@ import 'package:money_manager/providers/budgets_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/debts_provider.dart';
 import 'package:money_manager/providers/money_intelligence_provider.dart';
+import 'package:money_manager/pages/budgets/widgets/review_tab.dart';
 import 'package:money_manager/providers/planning_state_provider.dart';
 import 'package:money_manager/providers/savings_goals_provider.dart';
 import 'package:money_manager/providers/transactions_provider.dart';
@@ -222,6 +223,17 @@ void main() {
       expect(find.text('Weekly Review'), findsOneWidget, reason: 'the Review tab is open');
       expect(find.textContaining(RegExp('Set Alert|Alert Reminder|When August starts')), findsNothing);
     });
+  });
+
+  testWidgets('the Weekly Review asks what went wrong after a bad week only', (tester) async {
+    final now = DateTime.now().toIso8601String().substring(0, 7);
+    await pump(tester, const Scaffold(body: ReviewTab()), plan: PlanningState(selectedMonth: now, isCompleted: true));
+    await tester.tap(find.text('😟'));
+    await tester.pumpAndSettle();
+    expect(find.text('What unexpected events happened?'), findsOneWidget);
+    await tester.tap(find.text('😀'));
+    await tester.pumpAndSettle();
+    expect(find.text('Any specific drivers this week?'), findsOneWidget);
   });
 
   group('#34 a reload keeps the tabs on screen', () {

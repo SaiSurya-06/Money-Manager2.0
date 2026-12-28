@@ -125,6 +125,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                       final totalInterest = debt.totalInterestPaid;
 
                       return Padding(
+                        key: ValueKey(debt.id), // an open schedule stays with its own debt
                         padding: const EdgeInsets.only(bottom: 16.0),
                         child: TiltCardGesture(
                           onTap: () => _openAddDebtSheet(stored),
@@ -145,7 +146,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          debt.type.toUpperCase(),
+                                          debt.type.toUpperCase().replaceAll('_', ' '),
                                           style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                                         ),
                                         for (final account in activeAccounts)
@@ -320,6 +321,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   late String _selectedType;
   late DateTime _selectedDate;
   int? _linkedAccountId;
+  bool _busy = false;
 
   final List<String> _types = ['loan', 'credit_card'];
 
@@ -367,6 +369,17 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     );
     if (picked != null) {
       setState(() => _selectedDate = picked);
+    }
+  }
+
+  /// One save or delete at a time, so a double tap cannot add the debt twice.
+  Future<void> _once(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -440,9 +453,12 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     if (confirmed != true) return;
 
     final success = await ref.read(debtsProvider.notifier).deleteDebt(widget.debt!.id!);
-    if (success && mounted) {
+    if (!mounted) return;
+    if (success) {
       ToastNotification.show(context, 'Debt tracker deleted.');
       Navigator.pop(context);
+    } else {
+      ToastNotification.show(context, ref.read(debtsProvider).errorMessage ?? 'The debt could not be deleted.', isError: true);
     }
   }
 
@@ -598,7 +614,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 24),
 
               ElevatedButton(
-                onPressed: _save,
+                onPressed: _busy ? null : () => _once(_save),
                 child: Text(widget.debt == null ? 'Track Debt' : 'Save Changes'),
               ),
               if (widget.debt != null) ...[
@@ -610,7 +626,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: _delete,
+                  onPressed: _busy ? null : () => _once(_delete),
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Stop Tracking', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),

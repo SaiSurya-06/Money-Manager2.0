@@ -20,6 +20,7 @@ import 'package:money_manager/providers/auth_provider.dart';
 import 'package:money_manager/providers/categories_provider.dart';
 import 'package:money_manager/providers/transaction_templates_provider.dart';
 import 'package:money_manager/providers/transactions_provider.dart' hide DateTimeRange;
+import 'package:money_manager/providers/transactions_provider.dart' as tp show DateTimeRange;
 import 'package:money_manager/widgets/common/picker_theme.dart';
 
 import 'ledger_widget_support.dart';
@@ -215,6 +216,31 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(container.read(transactionsProvider).filterCategoryId, testFood.id);
       expect(find.text('Food'), findsWidgets);
+    });
+
+    testWidgets('the filters open when the chosen amounts are above every entry left', (tester) async {
+      final container = await openLedger(tester, rows: [testExpense(1, 'UAT_Lunch')]);
+      container.read(transactionsProvider.notifier).setMinAmount(5000);
+      await tester.pumpAndSettle();
+      showModalBottomSheet<void>(
+          context: tester.element(find.byType(TransactionsPage)),
+          isScrollControlled: true,
+          builder: (_) => const AdvancedFiltersSheet());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Amount Range'), findsOneWidget);
+    });
+
+    testWidgets('a range over a year end is not labelled as one month', (tester) async {
+      final container = await openLedger(tester, rows: [testExpense(1, 'UAT_Lunch')]);
+      tester.view.physicalSize = const Size(1600, 900); // the date chip is the last in its row
+      final notifier = container.read(transactionsProvider.notifier);
+      notifier.setFilterDateRange(tp.DateTimeRange(start: DateTime(2024, 12), end: DateTime(2025, 12, 31)));
+      await tester.pumpAndSettle();
+      expect(find.text('Dec 01, 2024 - Dec 31, 2025'), findsOneWidget);
+      notifier.setFilterDateRange(tp.DateTimeRange(start: DateTime(2024, 12), end: DateTime(2024, 12, 31)));
+      await tester.pumpAndSettle();
+      expect(find.text('December 2024'), findsOneWidget);
     });
 
     testWidgets('No. 51 a failed load shows an error with Retry, not an empty ledger', (tester) async {

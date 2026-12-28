@@ -235,9 +235,9 @@ class _CombinedCreditCardSheetState extends ConsumerState<CombinedCreditCardShee
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'TOTAL USAGE THIS MONTH',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                    Text(
+                      'TOTAL USAGE IN ${DateFormat('MMMM yyyy').format(_selectedMonth).toUpperCase()}',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                     ),
                     const SizedBox(height: 2),
                     Text(

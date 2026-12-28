@@ -1560,7 +1560,8 @@ class _PartnerCalendarViewState extends State<_PartnerCalendarView> {
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
                         final tx = txs[i];
-                        final isExpense = tx.type == 'expense';
+                        // A transfer leaves the account it is listed under, as its details say.
+                        final isExpense = tx.type != 'income';
                         final amountColor = isExpense
                             ? AppColors.expense
                             : Colors.green;

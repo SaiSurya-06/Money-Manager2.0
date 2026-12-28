@@ -102,7 +102,16 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final newDailyBurn = burnRateDays > 0
         ? (dailyBurnRate - savingsAdjustment / burnRateDays).clamp(0.0, double.infinity)
         : 0.0;
-    final newRunwayDays = newDailyBurn > 0 ? (cashBalance / newDailyBurn) : double.infinity;
+    final runwayCash = cashBalance < 0 ? 0.0 : cashBalance;
+    final newRunwayDays = newDailyBurn > 0 ? (runwayCash / newDailyBurn) : double.infinity;
+    final oldRunwayDays = dailyBurnRate > 0 ? (runwayCash / dailyBurnRate) : double.infinity;
+    final runwayChange = newRunwayDays == oldRunwayDays
+        ? 'leave your runway unchanged'
+        : newRunwayDays.isInfinite
+            ? 'make your runway ∞'
+            : oldRunwayDays.isInfinite
+                ? 'bring your runway to ${newRunwayDays.toStringAsFixed(0)} days'
+                : '${newRunwayDays > oldRunwayDays ? 'increase' : 'reduce'} your runway by ${(newRunwayDays - oldRunwayDays).abs().toStringAsFixed(0)} days';
 
     final isSparseData = transactions.length < 10;
 
@@ -238,8 +247,8 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
                       Expanded(
                         child: Text(
                           savingsAdjustment > 0
-                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will ${newRunwayDays.isInfinite ? 'make your runway ∞' : 'increase your runway by ${(newRunwayDays - (dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0)).toStringAsFixed(0)} days'}!'
-                              : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will reduce your runway by ${((dailyBurnRate > 0 ? cashBalance / dailyBurnRate : 0) - (newRunwayDays.isInfinite ? 0.0 : newRunwayDays)).toStringAsFixed(0)} days!',
+                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will $runwayChange!'
+                              : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will $runwayChange!',
                           style: TextStyle(
                             color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
                             fontSize: 10, 
