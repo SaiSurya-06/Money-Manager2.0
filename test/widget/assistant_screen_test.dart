@@ -469,6 +469,20 @@ void main() {
     });
 
     await open(tester, welcome, ai: service);
+    // The ₹500 the AI answers with: an amount that is not in the records is asked for again.
+    await tester.runAsync(() async {
+      final db = await AppDatabase.instance.database;
+      final day = DateTime.now().toIso8601String().substring(0, 10);
+      final bank = await db.insert('account', {
+        'name': 'UAT_Bank', 'type': 'Bank', 'balance': 0, 'balance_minor': 0, 'initial_balance': 0,
+        'initial_balance_minor': 0, 'icon': 'x', 'color': '#000000', 'is_shared': 0, 'created_at': day,
+      });
+      final kind = await db.insert('category', {'name': 'UAT_Kind', 'icon': 'x', 'color': '000000', 'type': 'expense'});
+      await db.insert('transaction_log', {
+        'account_id': bank, 'category_id': kind, 'title': 'House rent', 'amount': 500, 'amount_minor': 50000,
+        'type': 'expense', 'date': day, 'created_at': day,
+      });
+    });
     await ask(tester, 'How much did I spend this month?');
     await settle(tester, () => asked.length == 1);
     write('You spent **₹500** this month.');
