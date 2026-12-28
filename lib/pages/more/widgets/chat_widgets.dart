@@ -35,7 +35,7 @@ Widget assistantText(String text, TextStyle style) {
   );
 }
 
-/// An answer as readable text: paragraphs, laid out lists, and its small lines muted underneath.
+/// An answer as readable text: paragraphs, laid out lists, and its small lines behind a button underneath.
 class ChatAnswerText extends StatelessWidget {
   const ChatAnswerText(this.text, {super.key});
   final String text;
@@ -67,11 +67,58 @@ class ChatAnswerText extends StatelessWidget {
                     ],
                   ),
           ),
-        if (notes.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(notes, style: TextStyle(fontSize: 12, height: 1.4, color: chatMuted(context))),
+        if (notes.isNotEmpty) ChatDetails(notes, key: ValueKey(notes)),
+      ],
+    );
+  }
+}
+
+/// What an answer rests on (its confidence, which model answered), hidden until its button is tapped.
+class ChatDetails extends StatefulWidget {
+  const ChatDetails(this.text, {super.key});
+  final String text;
+
+  @override
+  State<ChatDetails> createState() => _ChatDetailsState();
+}
+
+class _ChatDetailsState extends State<ChatDetails> {
+  bool _open = false;
+
+  void _toggle() {
+    setState(() => _open = !_open);
+    if (!_open) return;
+    // Under the newest answer the lines would open below the edge of the screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(context,
+          duration: const Duration(milliseconds: 200), alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = chatMuted(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MergeSemantics(
+          child: Semantics(
+            expanded: _open,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: muted,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.only(right: 12),
+              ),
+              onPressed: _toggle,
+              iconAlignment: IconAlignment.end,
+              icon: Icon(_open ? Icons.expand_less : Icons.expand_more, size: 20),
+              label: const Text('Details', style: TextStyle(fontSize: 12)),
+            ),
           ),
+        ),
+        if (_open) Text(widget.text, style: TextStyle(fontSize: 12, height: 1.4, color: muted)),
       ],
     );
   }

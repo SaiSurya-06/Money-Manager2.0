@@ -1949,16 +1949,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final txs = comp.data['transactions'] ?? 0;
         final accs = comp.data['accounts'] ?? 0;
         final dates = comp.data['dateRange'] ?? '';
-        return Padding(
-          padding: const EdgeInsets.only(top: 2.0),
-          child: Text(
-            [
-              if (comp.data['confidenceLine'] is String) comp.data['confidenceLine'] as String,
-              'Based on: $txs Transactions | $accs Accounts | $dates',
-            ].join('\n'),
-            style: TextStyle(fontSize: 12, height: 1.4, color: chatMuted(context)),
-          ),
-        );
+        final details = [
+          if (comp.data['confidenceLine'] is String) comp.data['confidenceLine'] as String,
+          'Based on: $txs Transactions | $accs Accounts | $dates',
+        ].join('\n');
+        return ChatDetails(details, key: ValueKey(details));
 
       case UiComponentType.evidenceCard:
         final checklist = List<String>.from(comp.data['checklist'] as List? ?? []);

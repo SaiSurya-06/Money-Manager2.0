@@ -497,7 +497,12 @@ void main() {
     unawaited(replies.last.close());
     await settle(tester, () => find.byTooltip('Send').evaluate().isNotEmpty && sendEnabled(tester));
     expect(find.text('You spent ₹500 this month.'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Confidence: ')), findsOneWidget);
+    final confidence = find.textContaining(RegExp(r'^Confidence: '));
+    expect(confidence, findsNothing, reason: 'kept behind its button');
+    await tapAnd(tester, find.text('Details'));
+    expect(confidence, findsOneWidget);
+    await tapAnd(tester, find.text('Details'));
+    expect(confidence, findsNothing);
 
     await ask(tester, 'and last month?');
     await settle(tester, () => asked.length == 2);
@@ -749,6 +754,7 @@ void main() {
     expect(find.text('•'), findsOneWidget);
     expect(find.text('Food: 500', findRichText: true), findsOneWidget);
     expect(find.text('1.'), findsOneWidget);
+    await tapAnd(tester, find.text('Details'));
     expect(find.text('Confidence: High (92%) · based on 6 full months'), findsOneWidget);
   });
 
