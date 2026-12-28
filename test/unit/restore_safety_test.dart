@@ -70,6 +70,29 @@ void main() {
     expect(File('${previous.path}.pending').existsSync(), isFalse);
   });
 
+  test('a JSON or CSV restore says how much it restored, not 0', () async {
+    await addAccount('Bank');
+    final db = await AppDatabase.instance.database;
+    final accounts = await accountNames();
+    await db.insert('transaction_log', {
+      'account_id': (await db.query('account', where: "name = 'Bank'")).single['id'],
+      'category_id': (await db.query('category', where: "type = 'expense'", limit: 1)).single['id'],
+      'title': 'Tea', 'amount': 20.0, 'amount_minor': 2000, 'type': 'expense',
+      'date': '2026-01-02', 'created_at': '2026-01-02',
+    });
+    final service = BackupService.instance;
+    for (final (format, text) in [
+      ('json', await service.exportDataToJson()),
+      ('csv', await service.exportDataToCsv()),
+    ]) {
+      final backup = File('${dir.path}/backup.$format');
+      await backup.writeAsString(text);
+      final result = await service.restoreFromFile(backup, format: format);
+      expect(result.success, isTrue, reason: '$format: ${result.errorMessage}');
+      expect((result.restoredAccounts, result.restoredTransactions), (accounts.length, 1), reason: format);
+    }
+  });
+
   test('a Drive restore leaves no downloaded copy behind (#77)', () async {
     await addAccount('Current');
     final service = BackupService.instance..enableSimulatedMode();

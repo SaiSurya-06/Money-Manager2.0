@@ -1176,9 +1176,14 @@ class BackupService {
         }
         // Replaces the older copy only once the import has succeeded.
         if (keep != null) await pending!.rename(keep.path);
-        return const RestoreResult(
+        final db = await AppDatabase.instance.database;
+        Future<int> count(String table) async =>
+            Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table')) ?? 0;
+        return RestoreResult(
           success: true,
           message: 'Data restored successfully.',
+          restoredAccounts: await count('account'),
+          restoredTransactions: await count('transaction_log'),
         );
       } catch (e, stack) {
         AppLogger.w('Restore from a $format file failed (${e.runtimeType})', tag: 'BackupService');
