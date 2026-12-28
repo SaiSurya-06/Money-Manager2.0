@@ -193,6 +193,11 @@ void main() {
     expect(find.textContaining('Last backup: 28 Dec 2026, 5:10 PM'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
 
+    status.value = const DriveBackupStatus(connected: true, failed: true);
+    await tester.pump();
+    expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+    expect(find.byIcon(Icons.warning_amber_outlined), findsOneWidget);
+
     status.value = const DriveBackupStatus(connected: true, failed: true, signInNeeded: true);
     await tester.pump();
     expect(find.textContaining('Backup has stopped. Tap to sign in to Google again.'), findsOneWidget);

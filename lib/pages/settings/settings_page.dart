@@ -1092,12 +1092,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                 // Only a real Google sign-in earns the green cloud (audit v2 No. 26).
                                 leading: IconTile(
                                   driveOn
-                                      ? Icons.cloud_done_outlined
+                                      ? (drive.failed ? Icons.warning_amber_outlined : Icons.cloud_done_outlined)
                                       : (BackupService.instance.isSimulatedMode
                                           ? Icons.phone_android
                                           : Icons.cloud_off_outlined),
                                   color: driveOn
-                                      ? palette.income
+                                      ? (drive.failed ? palette.gold : palette.income)
                                       : (BackupService.instance.isSimulatedMode ? palette.gold : palette.muted),
                                 ),
                                 title: Text(
