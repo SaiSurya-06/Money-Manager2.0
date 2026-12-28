@@ -2,4 +2,5 @@
 <resources>
     <!-- AppColors.darkBackground. The app opens dark unless its own light theme was chosen, whatever the phone's setting is. -->
     <color name="canvas">#0B0B10</color>
+    <color name="ic_launcher_background">#0F3D2E</color>
 </resources>

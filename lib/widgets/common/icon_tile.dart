@@ -26,20 +26,10 @@ class IconTile extends StatelessWidget {
   }
 }
 
-/// The wallet from the app's logo, without the words that cannot be read at this size.
+/// The app's logo, small.
 class LogoTile extends StatelessWidget {
   const LogoTile({super.key});
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.asset(
-          'assets/logo.png',
-          width: 32,
-          height: 32,
-          scale: 10,
-          fit: BoxFit.none,
-          alignment: Alignment.topCenter,
-        ),
-      );
+  Widget build(BuildContext context) => Image.asset('assets/logo.png', width: 32, height: 32, filterQuality: FilterQuality.medium);
 }
