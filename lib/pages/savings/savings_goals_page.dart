@@ -502,7 +502,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
             children: [
               if (held > 0) ...[
                 Text('This goal holds ${CurrencyFormatter.format(goal.currentAmount, currency)}. '
-                    'It will be returned to the account you choose, so your net worth does not change.'),
+                    'It will be returned to the account you choose.'),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
                   value: refundTo,

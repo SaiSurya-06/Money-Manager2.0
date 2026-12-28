@@ -46,6 +46,10 @@ flowchart TD
 
 **Where backups go.** Settings offers SQLite, JSON and CSV, each as a file you save with the system picker, as a share to another app, or as an upload to the hidden app-data folder of your Google Drive (the app asks Google only for the app-data permission). These files are not encrypted by the app.
 
+**Daily Google Drive backup.** Settings, Google Drive Connection. Once connected, the app stores a database backup when it is unlocked or left and the data changed, and at least once a day when it is used. A phone that is not opened sends nothing. Each phone has one file a day and the last 7 files are kept. An empty phone loads the newest backup as soon as it connects. A phone with other data is asked first, and stores nothing until the user chooses; so two phones can be used in turn, but not at the same time: their entries are not merged.
+
+**Google setup (developer).** Google sign-in works only for an app that is registered: in one Google Cloud project, enable the Google Drive API, set up the consent screen with the scope `.../auth/drive.appdata` and publish it, then create an OAuth client of type Android for every application ID and signing certificate (SHA-1) that is installed. All clients must be in the same project, or they do not share the backups.
+
 **Profiles and PINs.** Do not rely on a backup to carry PINs between devices: restoring keeps the profiles of the device you restore on.
 
 ---

@@ -1,6 +1,24 @@
-# Money Manager - Offline-First Financial Android App
+# Money Manager
 
-A fully featured, offline-first personal finance management application built using Flutter. Your data is stored in a local SQLite database on the device, and the app works without an internet connection. Google Drive backup and partner sync are optional features that use the network only when you turn them on. There is no analytics or advertising. See [PRIVACY.md](PRIVACY.md). Android is the only supported platform: the `web` and `windows` folders are unmodified Flutter templates that are not built, tested or supported.
+A personal finance app for Android that keeps your money records on your phone and works without an internet connection. Google Drive backup, partner sharing and the AI assistant are optional and use the network only when you turn them on. There is no analytics or advertising. See the [privacy page](PRIVACY.md).
+
+**[Download the latest version](https://github.com/SaiSurya-06/MoneyManager-App/releases/latest)** (Android 8.0 or newer). Already have the app? Make a backup first, then install over it. Do not uninstall it.
+
+---
+
+## New in version 1.1.4
+
+- **Assistant.** Ask about your own money, or add a record by typing it. It works on the phone without any key; connect your own AI service key for fuller answers. You can give it a name.
+- **New look** on every screen, in dark and light, and on the home screen widget.
+- **Google Drive backup.** Connect once; your data is saved to your own Google Drive and comes back on a new phone.
+- **Screenshots and screen sharing** are allowed.
+- **Restore** from JSON and CSV keeps old amounts and says what happened.
+- **Net worth** also shows what is left after credit card dues.
+- **Partner Sharing:** filter your partner's transactions.
+
+**Totals may look different after updating.** Expenses no longer counts a credit card bill payment on top of the purchases it pays for, so Expenses and Net Flow can change. None of your entries are removed.
+
+The `web` and `windows` folders are unmodified Flutter templates that are not built, tested or supported.
 
 ---
 
@@ -17,7 +35,7 @@ A fully featured, offline-first personal finance management application built us
 
 ---
 
-## Core Feature Overview
+## Features
 
 ### 1. Authentication & Security
 - **PIN Setup & Login:** First launch prompts for name, currency, and a 4-digit PIN. The PIN is stored only as a salted PBKDF2-HMAC-SHA256 hash, with the salt kept in Android secure storage. Five wrong attempts lock the profile for 30 minutes.
@@ -51,11 +69,24 @@ A fully featured, offline-first personal finance management application built us
 - **Invite code:** Creating a room produces an invite code (the server address, room, slot and encryption secret, gzipped and Base64Url encoded) that is shown as text and as a QR code. Your partner joins by pasting or scanning it. Treat the code as a secret. The app can test the connection to a server address and can disconnect from a room.
 - There is no offline snapshot export or import: both phones need to reach the same sync server.
 
+### 7. Assistant
+- Ask about balances, spending, budgets, goals, bills and debts from your own records, and open a note on how sure the answer is.
+- Add a record by typing it, for example the amount and what it was for; the category is suggested, it asks about anything missing, and you can change or undo the record after it is saved.
+- Keeps separate chats. Works without a key; with your own AI service key, answers are fuller and you control whether your figures are shared.
+
+### 8. Backup and Restore
+- **Google Drive (optional):** saved automatically after changes and at least once a day when you use the app. The last 7 copies are kept.
+- Manual backups and exports: SQLite, JSON and CSV.
+
+### 9. Planning
+- **Money Map:** a monthly plan with a daily safe-to-spend figure.
+- Savings goals, debts and loans, credit card statement and due dates, and monthly reports.
+
 ---
 
 ## Database Schema (SQLite)
 
-The SQLite database (`money_manager.db`, schema version 24) is shared by all profiles on the device. Core tables:
+The SQLite database (`money_manager.db`, schema version 25) is shared by all profiles on the device. Core tables:
 - **`user_profile`**: Holds user settings, preferred currency, theme preference, PIN hashes, biometrics configs, and reminder configurations.
 - **`account`**: Holds financial accounts metadata, color tags, icons, balances, and public sharing permissions.
 - **`category`**: Custom and seeded default transaction categories (Food, Rent, Salary, Transport, etc.).

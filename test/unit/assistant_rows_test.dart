@@ -162,12 +162,12 @@ void main() {
 
       final c = await ask('How much do I owe on my loans?');
       expect(c.plan.responseType, 'account_balance');
-      // 50,000.00 in the bank less the 2,40,000.00 loan, which no account holds.
+      // 50,000.00 in the bank; the loan is not taken off net worth.
       expect(c.coaching.summary, startsWith(
           'Your open debts and loans:\n• UAT_Car loan: ₹2,40,000.00 owed, paying ₹5,000.00 a month\n\n'
-          'Your net worth is **-₹1,90,000.00**.'));
+          'Your net worth is **₹50,000.00**.'));
       expect(c.coaching.summary, isNot(contains('UAT_Old loan')));
-      expect((await ask('What is my net worth?')).coaching.summary, startsWith('Your net worth is **-₹1,90,000.00**.'));
+      expect((await ask('What is my net worth?')).coaching.summary, startsWith('Your net worth is **₹50,000.00**.'));
       expect((await ask('Account balances')).coaching.summary, isNot(contains('UAT_Car loan')));
     });
 

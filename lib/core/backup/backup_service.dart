@@ -14,6 +14,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:csv/csv.dart';
 import 'package:sqflite/sqflite.dart';
 import '../database/database.dart';
+import '../constants/app_constants.dart';
 import '../database/category_rules.dart';
 import '../credit_cards/card_billing.dart';
 import '../utils/app_logger.dart';
@@ -115,19 +116,10 @@ class BackupService {
     _currentUser = null;
   }
 
-  Future<bool> signInSilently() async {
-    try {
-      _currentUser = await _googleSignIn.signInSilently();
-      return _currentUser != null;
-    } catch (e) {
-      AppLogger.w('Silent Google sign-in failed', error: e, tag: 'BackupService');
-      return false;
-    }
-  }
-
   Future<bool> signIn() async {
     try {
-      _currentUser = await _googleSignIn.signIn();
+      // The account chosen before, if there is one, without asking again.
+      _currentUser = await _googleSignIn.signInSilently() ?? await _googleSignIn.signIn();
       isSimulatedMode = false;
       return _currentUser != null;
     } catch (e, stack) {
@@ -147,6 +139,17 @@ class BackupService {
       AppLogger.w('Google sign-out error', error: e, tag: 'BackupService');
     }
   }
+
+  /// Drive with the account chosen before, or null when the user must sign in again.
+  Future<drive.DriveApi?> driveApi() async {
+    // The errors are kept, because no internet is not the same as an ended sign-in.
+    final user = _currentUser ??= await _googleSignIn.signInSilently(suppressErrors: false);
+    return user == null ? null : drive.DriveApi(GoogleAuthClient(await user.authHeaders));
+  }
+
+  /// Hands [use] a checked copy of the ledger, which is deleted afterwards.
+  Future<T> withSqliteSnapshot<T>(Future<T> Function(File snapshot) use) =>
+      _withExport((scratch) async => use(await createSqliteSnapshot(File(p.join(scratch.path, 'snapshot.db')))));
 
   // --- General Google Drive File Upload & Download Helpers ---
 
@@ -362,6 +365,13 @@ class BackupService {
     }).toList();
   }
 
+  /// The currency belongs to the amounts, so it comes with them: a new phone starts on USD, and
+  /// would otherwise show restored rupees as dollars.
+  static Map<String, Object?> _ledgerCurrencyOf(List<Map<String, Object?>> sourceProfiles) {
+    final currency = sourceProfiles.firstOrNull?['preferred_currency'];
+    return AppConstants.supportedCurrencies.contains(currency) ? {'preferred_currency': currency} : const {};
+  }
+
   /// Why the database refused a record, naming the column but never its value.
   static String _refusal(Object error) {
     final rule = RegExp(r'(NOT NULL|UNIQUE) constraint failed: \w+\.(\w+)').firstMatch(error.toString());
@@ -479,6 +489,8 @@ class BackupService {
       if (imported.isEmpty) {
         throw const FormatException('The backup contains no supported financial tables.');
       }
+      final currency = _ledgerCurrencyOf(sourceProfiles);
+      if (currency.isNotEmpty) await txn.update('user_profile', currency);
       final diagnostics = imported['diagnostic_profile'];
       if (diagnostics != null && diagnostics.isNotEmpty) {
         imported['diagnostic_profile'] = _restoreDiagnosticOwners(
@@ -1368,7 +1380,7 @@ class BackupService {
         }
         await txn.delete('user_profile');
         for (final profile in deviceProfiles) {
-          await txn.insert('user_profile', profile);
+          await txn.insert('user_profile', {...profile, ..._ledgerCurrencyOf(sourceProfiles)});
         }
         // Report files and profile numbers belong to the device that wrote the backup. The
         // list is rebuilt here, so it shows only reports that can be opened (audit v2 No. 90).
@@ -1446,8 +1458,10 @@ class BackupService {
         success: false,
         message: 'Restore operation failed.',
         errorMessage: retainRecoveryCopy
-            ? '$e. Recovery database saved at ${safetyBackupFile.path}.'
-            : '$e',
+            ? 'The restore stopped part-way. A copy of your data is kept on this phone. Please do not remove the app.'
+            : e is FormatException
+                ? e.message
+                : 'The file could not be restored. Your data is unchanged.',
       );
     } finally {
       try {

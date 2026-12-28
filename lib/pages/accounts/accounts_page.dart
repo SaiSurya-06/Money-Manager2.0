@@ -318,6 +318,11 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                               style: text.displayMedium,
                             ),
                           ),
+                          if (ref.watch(activeCardBalanceMinorProvider) < 0)
+                            Text(
+                              'After card dues: ${CurrencyFormatter.format((ref.watch(activeNetWorthMinorProvider) + ref.watch(activeCardBalanceMinorProvider)) / 100, currency)}',
+                              style: text.bodySmall,
+                            ),
                           const SizedBox(height: 4),
                           Text(
                             '${accountsState.activeAccounts.length} Active Accounts${accountsState.archivedAccounts.isNotEmpty ? ' (${accountsState.archivedAccounts.length} archived)' : ''}',

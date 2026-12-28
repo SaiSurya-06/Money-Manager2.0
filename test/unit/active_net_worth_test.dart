@@ -63,15 +63,16 @@ void main() {
     final card = _account(-25, type: 'Credit Card');
     final archived = _account(-7.77, type: 'Credit Card', archived: true);
     fixture.replace([asset, liability, card, archived]);
-    // Active card debt is a liability (#66); the archived card is not counted.
-    expect(container.read(activeNetWorthMinorProvider), 6501);
+    // Credit cards are left out of net worth and totalled on their own.
+    expect(container.read(activeNetWorthMinorProvider), 9001);
+    expect(container.read(activeCardBalanceMinorProvider), -2500);
 
     fixture
         .replace([asset.copyWith(isArchived: true), liability, card, archived]);
-    expect(container.read(activeNetWorthMinorProvider), -3500);
+    expect(container.read(activeNetWorthMinorProvider), -1000);
 
     fixture.replace([asset, liability, card.copyWith(balance: 5.03), archived]);
-    expect(container.read(activeNetWorthMinorProvider), 9504);
+    expect(container.read(activeNetWorthMinorProvider), 9001);
     fixture.replace([
       _account(50000),
       _account(10000),
@@ -81,9 +82,9 @@ void main() {
       _account(2000, type: 'Credit Card'),
       _account(0, type: 'Credit Card'),
     ]);
-    expect(container.read(activeNetWorthMinorProvider), 5700000);
+    expect(container.read(activeNetWorthMinorProvider), 8000000);
     fixture.replace([asset.copyWith(balance: 75.01), liability, card]);
-    expect(container.read(activeNetWorthMinorProvider), 4001);
+    expect(container.read(activeNetWorthMinorProvider), 6501);
     expect(asset.balanceMinorUnits, 10001);
     expect(card.balanceMinorUnits, -2500);
   });

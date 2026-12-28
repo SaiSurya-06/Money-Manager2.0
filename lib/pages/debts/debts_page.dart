@@ -513,7 +513,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   labelText: 'Linked account (optional)',
                   prefixIcon: Icon(Icons.link),
                   helperText: 'Choose the card or loan account that holds this same debt. '
-                      'Net worth then counts it once, using that account\'s balance.',
+                      'What is owed is then taken from that account\'s balance.',
                   helperMaxLines: 5,
                 ),
                 style: text.dropdown,

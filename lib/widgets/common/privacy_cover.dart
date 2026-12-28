@@ -4,8 +4,8 @@ import 'icon_tile.dart';
 import 'premium_background.dart';
 
 /// Hides the app's contents whenever it is not in front, so balances do not show in
-/// the app switcher on any platform (audit v2 No. 15). Android also blocks the
-/// switcher thumbnail itself with FLAG_SECURE.
+/// the app switcher on any platform (audit v2 No. 15). Android 13 and newer also
+/// takes no switcher thumbnail at all (MainActivity).
 class PrivacyCover extends StatefulWidget {
   const PrivacyCover({super.key, required this.child});
 

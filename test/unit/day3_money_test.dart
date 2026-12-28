@@ -396,8 +396,8 @@ void main() {
 
   group('dashboard and analytics', () {
     test('#28 account net worth on each day comes from account balances as of that day', () {
-      Map<String, Object?> acct(int id, int minor, String created, {String? archivedAt}) => {
-            'id': id, 'balance_minor': minor, 'created_at': created,
+      Map<String, Object?> acct(int id, int minor, String created, {String? archivedAt, String type = 'Bank'}) => {
+            'id': id, 'type': type, 'balance_minor': minor, 'created_at': created,
             'is_archived': archivedAt == null ? 0 : 1, 'archived_at': archivedAt,
           };
       Map<String, Object?> row(int account, String type, int minor, String date,
@@ -410,7 +410,7 @@ void main() {
         now: DateTime(2026, 12, 16, 9),
         accounts: [
           acct(1, 4000000, '2026-01-01'),
-          acct(2, -500000, '2026-01-01'),                                // card
+          acct(2, -500000, '2026-01-01', type: 'Credit Card'),
           acct(3, 250000, '2026-12-08'),                                 // opened on the 8th
           acct(4, 900000, '2026-01-01', archivedAt: '2026-12-15T10:00'),  // archived on the 15th
         ],
@@ -427,22 +427,22 @@ void main() {
       );
       int at(int day) => (points.firstWhere((p) => p.date.day == day && p.date.month == 12).amount * 100).round();
       expect(points, hasLength(31));
-      // Today: the three active accounts. The archived one is gone.
-      expect(at(16), 3750000);
+      // Today: accounts 1 and 3. The card is left out and the archived one is gone.
+      expect(at(16), 4250000);
       // Yesterday it was archived; the day before it still counted.
-      expect(at(15), 3759001);
-      expect(at(14), 4659001);
-      // The card payment on the 14th is between two accounts.
-      expect(at(13), 4659001);
-      // The card purchase on the 13th is a liability taken on that day.
-      expect(at(12), 4736778);
-      expect(at(11), 4736778);
+      expect(at(15), 4259001);
+      expect(at(14), 5159001);
+      // The card bill paid on the 14th left the bank that day.
+      expect(at(13), 5359051);
+      // The card purchase on the 13th does not move net worth.
+      expect(at(12), 5359051);
+      expect(at(11), 5359051);
       // A payment towards a standalone debt left an account on the 11th.
-      expect(at(10), 5186778);
-      expect(at(9), 4686778);
-      expect(at(8), 4686778);
+      expect(at(10), 5809051);
+      expect(at(9), 5309051);
+      expect(at(8), 5309051);
       // Account 3 did not exist on the 7th. Its balance before its transfer in was 2,200.
-      expect(at(7), 4686778 - 220000);
+      expect(at(7), 5309051 - 220000);
     });
 
     test('#28 an entry dated before the account was added brings the account in from that day', () {
@@ -463,7 +463,7 @@ void main() {
       expect(at(9), 0);
     });
 
-    test('#66 one INR net worth on every screen, with card debt counted once', () async {
+    test('#66 one INR net worth on every screen, credit cards left out', () async {
       await db.delete('account');
       final wallet = await account('UAT_Bank', 'Bank', 12345678);
       await account('UAT_Cash', 'Cash', 250057);
@@ -483,15 +483,14 @@ void main() {
         'color': '000000', 'icon': 'x', 'created_at': now.toIso8601String(),
       });
 
-      // 123456.78 + 2500.57 - 18765.43 (card) + 30000.25 (goal) - 45000.10 (loan)
-      const expected = 9219207;
+      // 123456.78 + 2500.57: no card, goal or loan.
+      const expected = 12595735;
 
       final accounts = container.read(accountsProvider.notifier);
       final debts = container.read(debtsProvider.notifier);
       final goals = container.read(savingsGoalsProvider.notifier);
       container.listen(derivedAnalyticsProvider, (_, __) {});
-      // The chart is account net worth: no goals, no standalone debts (#28).
-      Future<void> allScreensShow(int minor, int accountsMinor, String when) async {
+      Future<void> allScreensShow(int minor, String when) async {
         await accounts.loadAccounts();
         await debts.loadDebts();
         await goals.loadGoals();
@@ -509,8 +508,8 @@ void main() {
                 container.read(analyticsProvider).hasData &&
                 (container.read(analyticsProvider).totalBalance * 100).round() == minor &&
                 (container.read(analyticsProvider).netWorthData.last.amount * 100).round() ==
-                    accountsMinor,
-            'analytics total $minor, account chart $accountsMinor: $when');
+                    minor,
+            'analytics total and account chart $minor: $when');
         // Assistant.
         final fetched = await DatabaseRetriever.retrieve(ExecutionPlan(
           intent: 'balance', responseType: 'account_balance',
@@ -520,28 +519,28 @@ void main() {
         expect((fetched.netWorth * 100).round(), minor, reason: when);
       }
 
-      await allScreensShow(expected, 10719192, 'as stored');
+      await allScreensShow(expected, 'as stored');
 
       await dao.insertTransaction(Transaction(
         accountId: wallet, categoryId: food, title: 'UAT card bill', amount: 5000,
         type: 'expense', date: now, transferToAccountId: uatCard,
         recurrence: 'none', isPrivate: false, createdAt: now,
       ));
-      await allScreensShow(expected, 10719192, 'after paying the card');
+      await allScreensShow(expected - 500000, 'after paying the card');
 
       await debts.loadDebts();
       expect(await debts.recordPayment(loan, 5000, wallet), isTrue);
-      await allScreensShow(expected, 10219192, 'after a loan payment');
+      await allScreensShow(expected - 1000000, 'after a loan payment');
 
       await goals.loadGoals();
       expect(await goals.addContribution(goalId: goal, fromAccountId: wallet, amount: 2500), isTrue);
-      await allScreensShow(expected, 9969192, 'after a goal contribution');
+      await allScreensShow(expected - 1250000, 'after a goal contribution');
 
       await dao.insertTransaction(Transaction(
         accountId: uatCard, categoryId: food, title: 'UAT dinner', amount: 1234.56,
         type: 'expense', date: now, recurrence: 'none', isPrivate: false, createdAt: now,
       ));
-      await allScreensShow(expected - 123456, 9845736, 'after a card purchase');
+      await allScreensShow(expected - 1250000, 'after a card purchase');
     });
 
     Future<int> debtRow(String name, String type, int minor) => db.insert('debt_loan', {
@@ -551,16 +550,16 @@ void main() {
           'start_date': now.toIso8601String(), 'created_at': now.toIso8601String(),
         });
 
-    test('#66 distinct debts that share a name are each counted', () async {
+    test('#66 debts, linked or not, do not change net worth', () async {
       await db.delete('account');
-      await account('HDFC', 'Credit Card', -1000000);
-      expect((await NetWorth.load(db)).minor, -1000000);
-      await debtRow('HDFC', 'loan', 4500000);
-      expect((await NetWorth.load(db)).minor, -5500000);
+      await account('UAT_Bank', 'Bank', 5000000);
+      final card = await account('HDFC', 'Credit Card', -1000000);
+      final first = await debtRow('HDFC', 'loan', 4500000);
       await debtRow(' hdfc ', 'credit_card', 250000);
-      expect((await NetWorth.load(db)).minor, -5750000);
-      await debtRow('HDFC', 'loan', 100000);
-      expect((await NetWorth.load(db)).minor, -5850000);
+      expect((await NetWorth.load(db)).minor, 5000000);
+      await db.update('debt_loan', {'linked_account_id': card}, where: 'id = ?', whereArgs: [first]);
+      expect((await NetWorth.load(db)).minor, 5000000);
+      expect((await NetWorth.load(db)).cardsMinor, -1000000);
     });
 
     group('#66 linked debts', () {
@@ -574,34 +573,6 @@ void main() {
         visa = await account('Travel Visa', 'Credit Card', -1876543);
       });
 
-      test('a linked debt with a different name is counted once, from the account balance', () async {
-        final id = await debtRow('ICICI dues', 'credit_card', 1800000);
-        expect(await netWorth(), -3676543, reason: 'an existing duplicate stays until it is linked');
-        await link(id, visa);
-        expect(await netWorth(), -1876543);
-      });
-
-      test('distinct debts with the same name both count when only one is linked', () async {
-        final first = await debtRow('HDFC', 'credit_card', 1876543);
-        await debtRow('HDFC', 'loan', 4500000);
-        await link(first, visa);
-        expect(await netWorth(), -1876543 - 4500000);
-      });
-
-      test('a standalone debt still counts', () async {
-        await debtRow('Car loan', 'loan', 4500000);
-        expect(await netWorth(), -6376543);
-      });
-
-      test('a link to an archived or missing account does not hide the debt', () async {
-        final id = await debtRow('ICICI dues', 'credit_card', 1876543);
-        await link(id, visa);
-        await db.update('account', {'is_archived': 1}, where: 'id = ?', whereArgs: [visa]);
-        expect(await netWorth(), -1876543);
-        await link(id, 987654);
-        expect(await netWorth(), -1876543);
-      });
-
       test('an existing debt can be linked and unlinked', () async {
         await debtRow('ICICI dues', 'credit_card', 1876543);
         final notifier = container.read(debtsProvider.notifier);
@@ -610,15 +581,13 @@ void main() {
         expect(debt().linkedAccountId, isNull);
 
         expect(await notifier.updateDebt(debt().copyWith(linkedAccountId: visa)), isTrue);
-        expect(await netWorth(), -1876543);
         expect(await notifier.updateDebt(debt().copyWith(name: 'Renamed')), isTrue);
         expect(debt().linkedAccountId, visa, reason: 'an unrelated edit keeps the link');
         expect(await notifier.updateDebt(debt().copyWith(linkedAccountId: null)), isTrue);
         expect(debt().linkedAccountId, isNull);
-        expect(await netWorth(), -3753086);
       });
 
-      test('paying a linked debt pays down the linked account and leaves net worth unchanged', () async {
+      test('paying a linked debt pays down the linked account and net worth drops by the money paid', () async {
         final wallet = await account('UAT_Bank', 'Bank', 5000000);
         final id = await debtRow('ICICI dues', 'credit_card', 1876543);
         await link(id, visa);
@@ -632,7 +601,7 @@ void main() {
         expect(await minor('account', wallet), 4500000);
         expect(await minor('account', visa), -1376543);
         expect(await minor('debt_loan', id), 1376543);
-        expect(await netWorth(), before);
+        expect(await netWorth(), before - 500000);
         final row = (await db.query('transaction_log')).single;
         expect(row['type'], 'transfer');
         expect(row['transfer_to_account_id'], visa);
@@ -682,12 +651,10 @@ void main() {
         ];
       }
 
-      // bank 50,000.00 and a card owing 18,765.43, of which 1,234.56 was spent 5 days ago.
-      final expected = [
-        for (var i = 30; i >= 0; i--) i > 5 ? 5000000 - 1753087 : 5000000 - 1876543,
-      ];
+      // bank 50,000.00; the card owing 18,765.43 is left out on every day.
+      final expected = List.filled(31, 5000000);
 
-      test('card liabilities are included as of the date they arose', () async {
+      test('credit cards are left out on every day', () async {
         expect(await chart(), expected);
       });
 
@@ -695,7 +662,7 @@ void main() {
         expect(await chart(), expected);
         await debtRow('New loan', 'loan', 4500000);
         expect(await chart(), expected);
-        expect((container.read(analyticsProvider).totalBalance * 100).round(), 3123457 - 4500000);
+        expect((container.read(analyticsProvider).totalBalance * 100).round(), 5000000);
       });
 
       test('editing a standalone debt balance', () async {

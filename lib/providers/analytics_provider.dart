@@ -193,8 +193,8 @@ double goalShareOfSavings(double velocity, List<SavingsGoal> goals) {
 }
 
 /// Account net worth at the end of each of the last 31 days, oldest first (#28):
-/// the sum of account balances on that day, cards and loan accounts included.
-/// Goals and standalone debts are not accounts and are not in it.
+/// the sum of account balances on that day, credit cards left out.
+/// Goals and debts are not accounts and are not in it.
 ///
 /// Each balance is walked back from today's through [rows] (top-level ledger
 /// rows). An account counts from the earlier of its creation and its first
@@ -233,6 +233,7 @@ List<NetWorthPoint> netWorthSeries({
       });
 
   bool counts(Map<String, Object?> a, String on) {
+    if (a['type'] == 'Credit Card') return false;
     final archived = a['is_archived'] == 1;
     if (on == key(today)) return !archived;
     var from = day(a['created_at']!);
@@ -348,7 +349,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       };
 
       // 1. Calculate Summary Cards
-      // A. Net worth: assets minus liabilities (#66).
+      // A. Net worth: account balances, credit cards left out.
       final netWorth = await NetWorth.load(db);
       final totalBalance = netWorth.minor / 100;
 
@@ -545,7 +546,7 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsState> {
       final sortedNetWorth = netWorthSeries(
         now: now,
         accounts: await db.query('account',
-            columns: ['id', 'balance_minor', 'is_archived', 'archived_at', 'created_at']),
+            columns: ['id', 'type', 'balance_minor', 'is_archived', 'archived_at', 'created_at']),
         firstEntryDay: {
           for (final r in firstEntries) r['id'] as int: (r['first'] as String).substring(0, 10),
         },

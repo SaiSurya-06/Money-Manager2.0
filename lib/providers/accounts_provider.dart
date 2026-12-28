@@ -210,6 +210,10 @@ final accountsProvider =
   return AccountsNotifier();
 });
 
+/// What the cards hold in total: negative while something is owed.
+final activeCardBalanceMinorProvider = Provider<int>((ref) =>
+    NetWorth(ref.watch(accountsProvider.select((state) => state.accounts)), const [], const []).cardsMinor);
+
 /// Current net worth in minor units. Historical chart scope is independent.
 final activeNetWorthMinorProvider = Provider<int>((ref) {
   return NetWorth(

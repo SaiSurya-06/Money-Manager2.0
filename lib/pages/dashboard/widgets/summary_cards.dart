@@ -30,6 +30,9 @@ import '../../analytics/widgets/overview_tab.dart' show safeTodayNote;
 
 class SummaryCards extends ConsumerStatefulWidget {
   final double totalBalance;
+
+  /// Negative while the credit cards are owed something; net worth leaves it out.
+  final double cardBalance;
   final double monthlyIncome;
   final double monthlyExpenses;
   final double netSavings;
@@ -43,6 +46,7 @@ class SummaryCards extends ConsumerStatefulWidget {
   const SummaryCards({
     super.key,
     required this.totalBalance,
+    this.cardBalance = 0,
     required this.monthlyIncome,
     required this.monthlyExpenses,
     required this.netSavings,
@@ -270,6 +274,13 @@ class _SummaryCardsState extends ConsumerState<SummaryCards> {
                         ],
                       ),
                     ),
+                    if (_isNetWorthVisible && widget.cardBalance < 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'After card dues: ${CurrencyFormatter.format(widget.totalBalance + widget.cardBalance, widget.currency)}',
+                        style: text.bodySmall,
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [

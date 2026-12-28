@@ -10,7 +10,7 @@ import '../../models/transaction.dart';
 /// * Goal move: money moved into, out of or back from a savings goal. It is
 ///   stored as an expense or income in `entry_kind`/`entry_owner_id`, moves
 ///   balances, and is internal like a transfer: never income, spending,
-///   savings or budget use (the goal itself is an asset in net worth).
+///   savings or budget use.
 /// * Totals use top-level, non-internal rows. Category figures use split parts
 ///   in place of a parent that has parts. A part takes type, date, budget flag
 ///   and destination from its parent.
