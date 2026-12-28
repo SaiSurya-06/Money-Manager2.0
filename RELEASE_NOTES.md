@@ -7,6 +7,9 @@
 - **Google Drive backup (optional).** Connect once in Settings. Your data is then stored in your own Google Drive when it changes and at least once a day when you use the app, and comes back when you connect on a new phone.
 - **Restore.** JSON and CSV restores keep old amounts, and say how many records they restored or why they failed.
 - **Partner Sharing:** the partner's transactions can be filtered.
+- **Screenshots and screen sharing** are allowed. Anything on screen, including balances, can be captured.
+
+**Totals may look different after updating.** Expenses no longer counts a credit card bill payment on top of the purchases it pays for, so Expenses and Net Flow can change. None of your entries are removed.
 
 **Updating from Build 117:** make a backup first, then install over your current app. Do not uninstall it.
 

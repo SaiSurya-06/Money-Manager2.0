@@ -1,9 +1,8 @@
 package com.example.money_manager
 
 import android.content.Intent
-import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -14,10 +13,9 @@ class MainActivity: FlutterFragmentActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Keeps balances out of screenshots and the Recents thumbnail. Test builds
-        // (debuggable) allow screenshots so testers can report what they see.
-        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
-            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Users may screenshot and share the screen; only the Recents thumbnail is kept blank.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
         }
         handleIntent(intent)
     }
