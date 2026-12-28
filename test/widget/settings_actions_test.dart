@@ -257,6 +257,33 @@ void main() {
     await settle(tester, 500);
   });
 
+  testWidgets('a CSV restore asks before it creates the accounts it needs', (tester) async {
+    await pumpSettings(tester, signIn: true);
+    final csv = File('${dir.path}/picked.csv');
+    await tester.runAsync(() => csv.writeAsString(
+        'Date,Title,Amount,Type,Category,Account\n2026-01-02,Tea,20,expense,Food,UAT_New')); // real I/O
+    FilePicker.platform = _Picker(csv.path);
+    await settle(tester, 300);
+
+    await tapText(tester, 'Restore Database');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Browse File').last);
+    await tester.pump();
+    await tester.tap(find.text('Browse File').last);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Replace'));
+    await tester.pump();
+    await waitFor(tester, () => shown('Create 1 account?') || shown('Restore failed'));
+    expect(find.textContaining('UAT_New'), findsOneWidget, reason: restoreMessages(tester));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Create and restore'));
+    await tester.pump();
+    await waitFor(tester, () => shown('Restored successfully') || shown('Restore failed') || shown('could not be completed'));
+
+    expect(find.textContaining('Restored successfully'), findsOneWidget, reason: restoreMessages(tester));
+    await settle(tester, 500);
+  });
+
   testWidgets('erasing everything resets planning, Money Map and the assistant (#35)', (tester) async {
     await pumpSettings(tester, signIn: true);
     final planning = container.read(planningStateProvider.notifier);

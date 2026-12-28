@@ -1297,7 +1297,7 @@ class BackupService {
             BackupExportException(:final message) => message,
             FileSystemException() =>
               'This file is not a ${format.toUpperCase()} backup, or it could not be read. Your data is unchanged.',
-            _ => 'The file could not be restored (${e.runtimeType}). Your data is unchanged.',
+            _ => 'The file could not be restored. Your data is unchanged.',
           },
         );
       } finally {
