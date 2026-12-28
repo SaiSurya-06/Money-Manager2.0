@@ -19,7 +19,7 @@ Money Manager is an Android app that keeps your financial data on your device. T
 
 Nothing is sent unless you start or enable one of these features.
 
-- **Google Drive backup (optional).** If you sign in with Google and choose Backup, the backup file is uploaded to the hidden app-data folder of your own Google Drive. The app asks Google only for the "app data folder" permission, so it cannot see your other Drive files. Restore downloads the file again.
+- **Google Drive backup (optional).** If you connect Google Drive in Settings, a copy of your data is uploaded to the hidden app-data folder of your own Google Drive: at least once a day when you use the app, and when you open or leave the app after a change. The last 7 backup files are kept and older ones are deleted. It contains your financial records and your chats with the assistant, not your PIN, AI key or partner secrets, and it is not encrypted by the app. Disconnect in Settings to stop it. The app asks Google only for the "app data folder" permission, so it cannot see your other Drive files. Restore downloads the file again.
 - **Partner sync (optional).** Snapshots of shared accounts are encrypted on your device and sent to a sync server that you deploy and control: a Google Apps Script web app (from `assets/gas_sync_template.js`) or the self-hosted Node.js server in `sync-server/`. You enter its address in the app; there is no default server and none run by the maintainer. The encryption secret is generated on your device and shared with your partner through the invitation. Accounts and transactions marked private are not included. The server's operator, which is you, can see the room code, request times, network addresses and the size of the encrypted data, but not its contents.
 - **Exports and shares you start.** CSV, JSON, Excel and PDF exports, SQLite backups, and share or QR codes are written or sent only to the place you choose. These files are not encrypted by the app, so keep them private.
 
@@ -34,7 +34,7 @@ Nothing is sent unless you start or enable one of these features.
 
 - The Android automatic cloud backup and device-to-device transfer exclude the ledger, reports, partner data and widget values.
 - Backups you make inside the app (SQLite, JSON) contain your financial records and profile settings. They do not contain the PIN hash, the error log or the partner secrets. Store them privately.
-- A Drive backup is a separate copy under your Google account; Google's own terms apply to it.
+- A Drive backup is a separate copy under your Google account; Google's own terms apply to it. To delete it, open Google Drive on the web, then Settings, Manage apps, Money Manager, and delete the hidden app data.
 
 ## Analytics
 

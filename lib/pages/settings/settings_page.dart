@@ -3,14 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/transactions_provider.dart';
-import '../../providers/planning_state_provider.dart';
-import '../../providers/money_map_view_model.dart';
-import '../../providers/money_intelligence_provider.dart';
-import '../../providers/analytics_provider.dart';
-import '../../providers/diagnostic_provider.dart';
 import '../../core/ai/ai_connection_store.dart';
 import '../../core/ai/assistant_name.dart';
 import '../../core/constants/app_constants.dart';
@@ -29,6 +25,9 @@ import '../../widgets/common/icon_tile.dart';
 import '../../widgets/common/page_hero.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/backup/backup_service.dart';
+import '../../core/backup/drive_backup.dart';
+import '../../providers/restored_ledger.dart';
+import '../../widgets/common/drive_outcome.dart';
 import '../../core/services/data_eraser.dart';
 import '../../providers/partner_sync_provider.dart';
 import '../../core/localization/app_localizations.dart';
@@ -76,6 +75,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     WidgetPrivacy.isHidden().then((hidden) {
       if (mounted) setState(() => _widgetHidden = hidden);
     });
+    DriveBackup.instance.refreshStatus();
   }
 
   @override
@@ -215,18 +215,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
       debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
       assistantNameProvider, aiConnectionProvider,
-      ..._derivedProviders,
+      ...ledgerDerivedProviders,
     ]) {
       container.invalidate(provider);
     }
   }
-
-  /// Screens built from the ledger rather than reading it: planning, Money Map and the
-  /// assistant. They keep their own copy, so erase and restore must reset them (audit v2 No. 35).
-  static final List<ProviderOrFamily> _derivedProviders = [
-    planningStateProvider, moneyMapViewModelProvider, moneyIntelligenceProvider,
-    analyticsProvider, diagnosticProvider,
-  ];
 
   Future<void> _uninstallAppData() async {
     final choice = await showDialog<String>(
@@ -563,6 +556,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             return;
           }
         }
+        if (format == 'sqlite' && !BackupService.instance.isSimulatedMode) {
+          final outcome = DriveBackup.instance.status.value.connected
+              ? await DriveBackup.instance.run(force: true)
+              : await DriveBackup.instance.connect();
+          if (mounted) await showDriveOutcome(this.context, outcome);
+          return;
+        }
         success = await BackupService.instance.backupToGoogleDrive(format);
       }
 
@@ -587,6 +587,84 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ToastNotification.show(this.context, 'Unable to complete the backup. Please retry.', isError: true);
       }
     }
+  }
+
+  static String _driveText(DriveBackupStatus drive) {
+    if (!drive.connected) {
+      return 'Connect once. Your data is then backed up to your Google Drive every day, and comes back when you connect on a new phone.';
+    }
+    final last = drive.lastBackup;
+    return [
+      if (drive.signInNeeded)
+        'Backup has stopped. Tap to sign in to Google again.'
+      else if (drive.failed)
+        'The last backup did not work. The app tries again when you next open it.'
+      else
+        'Daily backup is on.',
+      if (last != null) 'Last backup: ${DateFormat('d MMM y, h:mm a').format(last)}',
+    ].join('\n');
+  }
+
+  Future<void> _onDriveTile() async {
+    final service = BackupService.instance;
+    final drive = DriveBackup.instance;
+    if (service.isSimulatedMode) {
+      await service.signOut();
+      if (!mounted) return;
+      setState(() {});
+      ToastNotification.show(context, 'Signed out of backup services.');
+      return;
+    }
+    if (drive.status.value.connected && !drive.status.value.signInNeeded) {
+      final backUp = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Google Drive'),
+          content: const Text('Your data is backed up when you open or leave the app, if it changed. '
+              'If you disconnect, the daily backup stops. The backups on your Drive stay there.'),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: AppPalette.of(context).expense),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Disconnect'),
+            ),
+            ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Back up now')),
+          ],
+        ),
+      );
+      if (backUp == null || !mounted) return;
+      if (backUp) {
+        ToastNotification.show(context, 'Starting backup...');
+        final outcome = await drive.run(force: true);
+        if (mounted) await showDriveOutcome(context, outcome);
+      } else {
+        await drive.disconnect();
+        if (mounted) ToastNotification.show(context, 'Google Drive is disconnected. The daily backup is off.');
+      }
+      return;
+    }
+    // Choosing a Google account can take longer than the app stays unlocked in the background.
+    final outcome = await ref.read(authProvider.notifier).whilePickerOpen(drive.connect);
+    if (!mounted) return;
+    if (outcome != DriveOutcome.cancelled) return showDriveOutcome(context, outcome);
+    final onDevice = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Connection Failed'),
+        content: const Text(
+          'Could not connect to Google Drive. You can keep copies on this device only instead.\n\n'
+          'These copies are not an off-device backup: they are lost with the phone or a data wipe.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(context, true), child: const Text('Keep copies on this device')),
+        ],
+      ),
+    );
+    if (onDevice != true || !mounted) return;
+    setState(service.enableSimulatedMode);
+    ToastNotification.show(context, 'Copies will stay on this device only.');
   }
 
   Future<void> _showRestoreOptionsSheet(BuildContext context) async {
@@ -735,22 +813,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             return;
           }
         }
-        result = await BackupService.instance.restoreFromGoogleDriveWithResult(format, confirmNewAccounts: _confirmNewAccounts);
+        result = format == 'sqlite' && !BackupService.instance.isSimulatedMode
+            ? await DriveBackup.instance.restoreNewest()
+            : await BackupService.instance.restoreFromGoogleDriveWithResult(format, confirmNewAccounts: _confirmNewAccounts);
       }
 
       if (mounted) {
         if (result.success) {
-          ref.read(accountsProvider.notifier).loadAccounts();
-          ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
-          ref.read(authProvider.notifier).checkProfile();
-          ref.read(categoriesProvider.notifier).loadCategories();
-          ref.read(budgetsProvider.notifier).loadBudgetsForCurrentMonth();
-          ref.read(debtsProvider.notifier).loadDebts();
-          ref.read(savingsGoalsProvider.notifier).loadGoals();
-          ref.read(transactionTemplatesProvider.notifier).loadTemplates();
-          for (final provider in _derivedProviders) {
-            ref.invalidate(provider);
-          }
+          reloadRestoredLedger(ProviderScope.containerOf(context, listen: false));
 
           ToastNotification.show(
             context,
@@ -1008,77 +1078,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             onTap: () => _showRestoreOptionsSheet(context),
                           ),
                           const Divider(height: 1, indent: 72),
-                          ListTile(
-                            // Only a real Google sign-in earns the green cloud (audit v2 No. 26).
-                            leading: IconTile(
-                              BackupService.instance.isSignedIn
-                                  ? Icons.cloud_done_outlined
-                                  : (BackupService.instance.isSimulatedMode
-                                      ? Icons.phone_android
-                                      : Icons.cloud_off_outlined),
-                              color: BackupService.instance.isSignedIn
-                                  ? palette.income
-                                  : (BackupService.instance.isSimulatedMode ? palette.gold : palette.muted),
-                            ),
-                            title: Text(
-                              BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive Connection',
-                            ),
-                            subtitle: Text(
-                              BackupService.instance.isSignedIn
-                                  ? 'Signed in as ${BackupService.instance.currentUser?.email}'
-                                  : (BackupService.instance.isSimulatedMode
+                          ValueListenableBuilder(
+                            valueListenable: DriveBackup.instance.status,
+                            builder: (context, drive, _) {
+                              final driveOn = drive.connected && !drive.signInNeeded;
+                              return ListTile(
+                                // Only a real Google sign-in earns the green cloud (audit v2 No. 26).
+                                leading: IconTile(
+                                  driveOn
+                                      ? Icons.cloud_done_outlined
+                                      : (BackupService.instance.isSimulatedMode
+                                          ? Icons.phone_android
+                                          : Icons.cloud_off_outlined),
+                                  color: driveOn
+                                      ? palette.income
+                                      : (BackupService.instance.isSimulatedMode ? palette.gold : palette.muted),
+                                ),
+                                title: Text(
+                                  BackupService.instance.isSimulatedMode ? 'Local copy only' : 'Google Drive Connection',
+                                ),
+                                subtitle: Text(
+                                  BackupService.instance.isSimulatedMode
                                       ? 'Copies stay on this device. This is not a cloud backup.'
-                                      : 'Secure your financial history on Google Drive.'),
-                            ),
-                            onTap: () async {
-                              if (BackupService.instance.isSignedIn || BackupService.instance.isSimulatedMode) {
-                                await BackupService.instance.signOut();
-                                if (!context.mounted) return;
-                                setState(() {});
-                                ToastNotification.show(context, 'Signed out of backup services.');
-                              } else {
-                                final success = await BackupService.instance.signIn();
-                                if (!context.mounted) return;
-                                setState(() {});
-                                if (success) {
-                                  ToastNotification.show(
-                                    context,
-                                    'Google Drive Backup connected successfully!'
-                                  );
-                                } else {
-                                  if (mounted) {
-                                    showDialog<void>(
-                                      context: context,
-                                      builder: (BuildContext ctx) {
-                                        return AlertDialog(
-                                          title: const Text('Connection Failed'),
-                                          content: const Text(
-                                            'Could not connect to Google Drive. You can keep copies on this device only instead.\n\n'
-                                            'These copies are not an off-device backup: they are lost with the phone or a data wipe.',
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.pop(ctx);
-                                              },
-                                              child: const Text('Cancel'),
-                                            ),
-                                            ElevatedButton(
-                                              onPressed: () {
-                                                BackupService.instance.enableSimulatedMode();
-                                                Navigator.pop(ctx);
-                                                setState(() {});
-                                                ToastNotification.show(context, 'Copies will stay on this device only.');
-                                              },
-                                              child: const Text('Keep copies on this device'),
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    );
-                                  }
-                                }
-                              }
+                                      : _driveText(drive),
+                                ),
+                                onTap: _onDriveTile,
+                              );
                             },
                           ),
                         ],

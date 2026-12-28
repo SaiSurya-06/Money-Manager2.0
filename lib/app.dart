@@ -4,6 +4,7 @@ import 'widgets/common/route_not_found_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'core/backup/drive_backup.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/monthly_pdf_report_service.dart';
 import 'core/utils/app_logger.dart';
@@ -11,6 +12,7 @@ import 'providers/auth_provider.dart';
 import 'providers/day_rollover.dart';
 
 import 'widgets/navigation/scaffold_with_bottom_nav_bar.dart';
+import 'widgets/common/drive_outcome.dart';
 import 'widgets/common/privacy_cover.dart';
 import 'core/utils/once_per_profile.dart';
 
@@ -225,12 +227,24 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
     final auth = ref.read(authProvider.notifier);
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
       auth.appBackgrounded();
+      if (state == AppLifecycleState.paused) unawaited(DriveBackup.instance.run(leaving: true));
     } else if (state == AppLifecycleState.resumed) {
       auth.appResumed();
       if (ref.read(authProvider).status == AuthStatus.authenticated) {
         ref.read(dayRolloverProvider).onResumed();
       }
     }
+  }
+
+  /// The daily Drive backup, once the dashboard has loaded. Silent unless another phone stored
+  /// newer data, which only the user can decide about.
+  Future<void> _driveBackup() async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted) return;
+    final outcome = await DriveBackup.instance.run();
+    final context = _rootNavigatorKey.currentContext;
+    if (context == null || !context.mounted || ref.read(authProvider).status != AuthStatus.authenticated) return;
+    await showDriveOutcome(context, outcome, quiet: true);
   }
 
   @override
@@ -254,6 +268,7 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
       if (previous?.status != AuthStatus.authenticated && next.status == AuthStatus.authenticated) {
         // The app may have locked on resume after a day change; reload once it is unlocked (#93).
         ref.read(dayRolloverProvider).onResumed();
+        unawaited(_driveBackup());
       }
       final catchUpProfile = next.profile?.id;
       // Once per profile, not once per process: a second profile also gets its reports.

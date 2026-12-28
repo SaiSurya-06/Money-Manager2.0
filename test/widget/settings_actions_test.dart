@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/core/backup/backup_service.dart';
+import 'package:money_manager/core/backup/drive_backup.dart';
 import 'package:money_manager/core/database/daos/user_profile_dao.dart';
 import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/models/user_profile.dart';
@@ -174,6 +175,26 @@ void main() {
     expect(find.text('Copies stay on this device. This is not a cloud backup.'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
     expect(find.byIcon(Icons.phone_android), findsOneWidget);
+  });
+
+  testWidgets('the Drive tile says when the last backup was, and when Google must be asked again', (tester) async {
+    await pumpSettings(tester);
+    await settle(tester, 300);
+    final status = DriveBackup.instance.status;
+    addTearDown(() => status.value = const DriveBackupStatus());
+    expect(find.textContaining('Connect once.'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+
+    status.value = DriveBackupStatus(connected: true, lastBackup: DateTime(2026, 12, 28, 17, 10));
+    await tester.pump();
+    expect(find.textContaining('Daily backup is on.'), findsOneWidget);
+    expect(find.textContaining('Last backup: 28 Dec 2026, 5:10 PM'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
+
+    status.value = const DriveBackupStatus(connected: true, failed: true, signInNeeded: true);
+    await tester.pump();
+    expect(find.textContaining('Backup has stopped. Tap to sign in to Google again.'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
   });
 
   testWidgets('the owner can keep the widget figure hidden (#15)', (tester) async {
