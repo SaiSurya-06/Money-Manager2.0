@@ -5,11 +5,13 @@ import 'package:intl/intl.dart';
 
 import '../../models/account.dart';
 import '../../models/transaction.dart';
+import '../../core/finance/partner_filter.dart';
 import '../../providers/partner_sync_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../transactions/transaction_list_item.dart';
 import '../../theme/app_theme.dart';
+import 'widgets/partner_filter_button.dart';
 
 class PartnerDetailPage extends ConsumerStatefulWidget {
   final Account account;
@@ -23,6 +25,7 @@ class PartnerDetailPage extends ConsumerStatefulWidget {
 class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  PartnerFilter _filter = const PartnerFilter();
 
   @override
   void dispose() {
@@ -92,7 +95,9 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
     }).toList();
 
     // Locally filter transactions based on search query
+    final filter = _filter.on(accountTxs);
     final filteredTxs = accountTxs.where((tx) {
+      if (!filter.shows(tx)) return false;
       if (_searchQuery.isEmpty) return true;
       final q = _searchQuery.toLowerCase();
       final titleMatch = tx.title.toLowerCase().contains(q);
@@ -219,8 +224,11 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
               decoration: InputDecoration(
                 hintText: 'Search account transactions...',
                 prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(tooltip: 'Clear', 
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_searchQuery.isNotEmpty)
+                      IconButton(tooltip: 'Clear',
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
@@ -228,8 +236,14 @@ class _PartnerDetailPageState extends ConsumerState<PartnerDetailPage> {
                             _searchQuery = '';
                           });
                         },
-                      )
-                    : null,
+                      ),
+                    PartnerFilterButton(
+                      filter: filter,
+                      rows: accountTxs,
+                      onChanged: (chosen) => setState(() => _filter = chosen),
+                    ),
+                  ],
+                ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               style: TextStyle(color: textColor, fontSize: 13),

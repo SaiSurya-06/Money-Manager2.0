@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:intl/intl.dart';
 import '../../core/utils/motion.dart';
 
+import '../../core/finance/partner_filter.dart';
 import '../../providers/partner_sync_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import '../../widgets/common/toast_notification.dart';
@@ -20,6 +21,7 @@ import '../transactions/transaction_list_item.dart';
 import '../../core/utils/share_code_encoder.dart';
 import '../../models/transaction.dart';
 import 'widgets/partner_credit_card_usage_card.dart';
+import 'widgets/partner_filter_button.dart';
 import '../../theme/app_theme.dart';
 
 
@@ -46,6 +48,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
   bool _testingSuccess = false;
   String? _generatedInviteCode;
   String _searchQuery = '';
+  PartnerFilter _filter = const PartnerFilter();
 
   late AnimationController _syncIconController;
 
@@ -250,6 +253,7 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
         _generatedInviteCode = null;
         _urlController.clear();
         _joinCodeController.clear();
+        _filter = const PartnerFilter(); // not for the next partner
       });
       ToastNotification.show(context, 'Disconnected.');
     }
@@ -1070,7 +1074,9 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
     }
 
     // Filter transactions locally
+    final filter = _filter.on(syncState.partnerTransactions);
     final filtered = syncState.partnerTransactions.where((tx) {
+      if (!filter.shows(tx)) return false;
       if (_searchQuery.isEmpty) return true;
       final q = _searchQuery.toLowerCase();
       final titleMatch = tx.title.toLowerCase().contains(q);
@@ -1095,8 +1101,11 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
             decoration: InputDecoration(
               hintText: 'Search partner transactions...',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(tooltip: 'Clear', 
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_searchQuery.isNotEmpty)
+                    IconButton(tooltip: 'Clear',
                       icon: const Icon(Icons.clear),
                       onPressed: () {
                         _searchController.clear();
@@ -1104,8 +1113,14 @@ class _PartnersPageState extends ConsumerState<PartnersPage> with SingleTickerPr
                           _searchQuery = '';
                         });
                       },
-                    )
-                  : null,
+                    ),
+                  PartnerFilterButton(
+                    filter: filter,
+                    rows: syncState.partnerTransactions,
+                    onChanged: (chosen) => setState(() => _filter = chosen),
+                  ),
+                ],
+              ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             ),
             style: TextStyle(color: textColor, fontSize: 13),
