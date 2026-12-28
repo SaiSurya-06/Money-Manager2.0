@@ -1,4 +1,14 @@
-# Money Manager 1.1.4 — stabilization candidate (supersedes 1.1.2 Build 96 notes below)
+# Money Manager 1.1.4
+
+## New in this release
+
+- **Assistant.** Ask about your own money and add a record by typing it. It works on the phone without any key; connect your own AI service key for fuller answers (see the Privacy page for what is then sent). You can give the assistant a name.
+- **New look** for every screen, in dark and light, and for the home screen widget.
+- **Google Drive backup (optional).** Connect once in Settings. Your data is then stored in your own Google Drive when it changes and at least once a day when you use the app, and comes back when you connect on a new phone.
+- **Restore.** JSON and CSV restores keep old amounts, and say how many records they restored or why they failed.
+- **Partner Sharing:** the partner's transactions can be filtered.
+
+**Updating from Build 117:** make a backup first, then install over your current app. Do not uninstall it.
 
 ## Which build updates your existing app in place
 
