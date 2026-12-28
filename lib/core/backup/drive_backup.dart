@@ -18,10 +18,14 @@ import 'backup_service.dart';
 /// no longer accepts the saved sign-in, so nothing is backed up until the user connects again.
 class DriveBackupStatus {
   final bool connected;
+
+  /// The Google account: a new phone has to choose the same one.
+  final String? email;
   final DateTime? lastBackup;
   final bool failed;
   final bool signInNeeded;
-  const DriveBackupStatus({this.connected = false, this.lastBackup, this.failed = false, this.signInNeeded = false});
+  const DriveBackupStatus(
+      {this.connected = false, this.email, this.lastBackup, this.failed = false, this.signInNeeded = false});
 }
 
 enum DriveOutcome {
@@ -87,6 +91,7 @@ class DriveBackup {
   void _show(Map<String, dynamic> saved, {bool failed = false, bool signInNeeded = false}) =>
       status.value = DriveBackupStatus(
         connected: saved['connected'] == true,
+        email: saved['email'] as String?,
         lastBackup: DateTime.tryParse(saved['at'] as String? ?? ''),
         failed: failed,
         signInNeeded: signInNeeded,
@@ -94,8 +99,12 @@ class DriveBackup {
 
   /// Reads whether this phone is connected, for the Settings tile.
   Future<void> refreshStatus() async {
-    final saved = await _load();
-    if (status.value.connected != (saved['connected'] == true) || status.value.lastBackup == null) _show(saved);
+    try {
+      final saved = await _load();
+      if (status.value.connected != (saved['connected'] == true) || status.value.lastBackup == null) _show(saved);
+    } catch (e) {
+      AppLogger.w('Drive connection not read (${e.runtimeType})', tag: 'DriveBackup');
+    }
   }
 
   /// Signs in and turns the daily backup on. An empty phone loads the backup straight away.
@@ -106,7 +115,8 @@ class DriveBackup {
           if (!await _signIn()) return DriveOutcome.cancelled;
           final device = (await _load())['device'] ?? _newDeviceId();
           // Without the older marks: this can be another Google account.
-          await _save({'connected': true, 'device': device});
+          final email = BackupService.instance.currentUser?.email;
+          await _save({'connected': true, 'device': device, if (email != null) 'email': email});
         } catch (e) {
           AppLogger.w('Drive connection failed (${e.runtimeType})', tag: 'DriveBackup');
           return DriveOutcome.failed;
@@ -275,7 +285,7 @@ class DriveBackup {
     final list = await api.files
         .list(
           spaces: 'appDataFolder',
-          q: "name contains '$_prefix' and trashed = false",
+          q: 'trashed = false',
           orderBy: 'modifiedTime desc',
           pageSize: 100,
           $fields: 'files(id,name,modifiedTime,appProperties)',
@@ -283,7 +293,7 @@ class DriveBackup {
         .timeout(_timeout);
     return [
       for (final f in list.files ?? const <drive.File>[])
-        if (f.id != null && (f.name ?? '').endsWith('.db')) f,
+        if (f.id != null && (f.name ?? '').startsWith(_prefix) && f.name!.endsWith('.db')) f,
     ];
   }
 

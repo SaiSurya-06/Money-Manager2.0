@@ -128,6 +128,13 @@ void main() {
     expect(google.files.map((f) => f.name), isNot(contains('money_manager_backup_2026-12-28.db')));
   });
 
+  test('other files in the folder are not taken for a backup', () async {
+    google.files.add(_File('csv', 'money_manager_backup.csv', null, [1], google.now.add(const Duration(days: 1))));
+    await spend('Tea', 2050);
+    expect(await backup.connect(), DriveOutcome.uploaded);
+    expect(google.files, hasLength(2));
+  });
+
   test('an empty phone never stores its empty data', () async {
     expect(await backup.connect(), DriveOutcome.nothing);
     expect(await backup.run(force: true), DriveOutcome.nothing);
@@ -232,7 +239,10 @@ class _Drive {
         return _json({
           'files': [
             for (final f in newestFirst)
-              {'id': f.id, 'name': f.name, 'modifiedTime': f.modified.toIso8601String(), 'appProperties': f.properties},
+              {
+                'id': f.id, 'name': f.name, 'modifiedTime': f.modified.toIso8601String(),
+                if (f.properties != null) 'appProperties': f.properties, // Drive leaves empty fields out
+              },
           ],
         });
       case 'GET':

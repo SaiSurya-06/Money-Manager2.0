@@ -185,9 +185,11 @@ void main() {
     expect(find.textContaining('Connect once.'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
 
-    status.value = DriveBackupStatus(connected: true, lastBackup: DateTime(2026, 12, 28, 17, 10));
+    status.value = DriveBackupStatus(
+        connected: true, email: 'uat@example.com', lastBackup: DateTime(2026, 12, 28, 17, 10));
     await tester.pump();
     expect(find.textContaining('Daily backup is on.'), findsOneWidget);
+    expect(find.textContaining('Google account: uat@example.com'), findsOneWidget);
     expect(find.textContaining('Last backup: 28 Dec 2026, 5:10 PM'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
 

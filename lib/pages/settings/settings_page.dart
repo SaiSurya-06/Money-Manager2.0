@@ -601,6 +601,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         'The last backup did not work. The app tries again when you next open it.'
       else
         'Daily backup is on.',
+      if (drive.email != null) 'Google account: ${drive.email}',
       if (last != null) 'Last backup: ${DateFormat('d MMM y, h:mm a').format(last)}',
     ].join('\n');
   }
@@ -638,7 +639,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         final outcome = await drive.run(force: true);
         if (mounted) await showDriveOutcome(context, outcome);
       } else {
-        await drive.disconnect();
+        try {
+          await drive.disconnect();
+        } catch (_) {
+          if (mounted) ToastNotification.show(context, 'Could not disconnect. Please try again.', isError: true);
+          return;
+        }
         if (mounted) ToastNotification.show(context, 'Google Drive is disconnected. The daily backup is off.');
       }
       return;
