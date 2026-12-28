@@ -8,13 +8,15 @@ class RouteNotFoundPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('This page could not be found.', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text('This page could not be found.',
+                  textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () => context.go('/dashboard'),

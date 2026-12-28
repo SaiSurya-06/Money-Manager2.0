@@ -48,7 +48,7 @@ class _NotificationsBlockedNoticeState extends State<NotificationsBlockedNotice>
       child: Text(
         'Notifications are blocked for Money Manager, so reminders will not appear. '
         'Allow them in Android Settings > Apps > Money Manager > Notifications.',
-        style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.error),
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error),
       ),
     );
   }

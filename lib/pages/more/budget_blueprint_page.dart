@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:excel/excel.dart' hide Border;
+import 'package:excel/excel.dart' hide Border, TextSpan;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
@@ -15,7 +15,10 @@ import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/budgets_provider.dart';
 import '../../widgets/common/glassmorphism_card.dart';
-import '../../widgets/common/premium_background.dart';
+import '../../widgets/common/menu_text.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/segment_track.dart';
+import '../../widgets/common/status_pill.dart';
 import '../../theme/app_theme.dart';
 
 class BudgetBlueprintPage extends ConsumerStatefulWidget {
@@ -153,7 +156,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Custom percentages must sum to exactly 100%"),
-          backgroundColor: Colors.redAccent,
+          backgroundColor: AppColors.expenseDark,
         ),
       );
       return;
@@ -193,7 +196,6 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense),
             child: const Text("Apply"),
           ),
         ],
@@ -243,7 +245,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       content: Text(saved
           ? 'Blueprint applied: ${limits.length} budgets saved for $currentMonth.'
           : 'The budgets could not be saved. Nothing was changed.'),
-      backgroundColor: saved ? Colors.green : Colors.redAccent,
+      backgroundColor: saved ? null : AppColors.expenseDark,
     ));
     if (saved && mounted) Navigator.pop(context);
   }
@@ -274,7 +276,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       );
     } catch (e, st) {
       AppLogger.log('Blueprint PDF export failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Blueprint');
-      messenger.showSnackBar(const SnackBar(content: Text('Could not export the PDF. Please try again.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Could not export the PDF. Please try again.'), backgroundColor: AppColors.expenseDark));
     }
   }
 
@@ -324,118 +326,76 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       );
     } catch (e, st) {
       AppLogger.log('Blueprint Excel export failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'Blueprint');
-      messenger.showSnackBar(const SnackBar(content: Text('Could not export the spreadsheet. Please try again.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Could not export the spreadsheet. Please try again.'), backgroundColor: AppColors.expenseDark));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
-
     final currencyCode = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final currencySymbol = CurrencyFormatter.getSymbol(currencyCode);
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: Text(
-          "Budgeting Blueprint",
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-            color: textColor,
-          ),
-        ),
+        flexibleSpace: const GlassBar(),
+        title: const BarTitle("Budgeting Blueprint"),
       ),
-      body: PremiumBackground(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildInputsForm(isDark, currencySymbol),
-              if (_hasGenerated) ...[
-                const SizedBox(height: 24),
-                _buildVisualSummaryCard(isDark),
-                const SizedBox(height: 24),
-                _buildBlueprintResults(isDark, currencySymbol),
-                const SizedBox(height: 24),
-                _buildRecommendationsCard(isDark, currencySymbol),
-                const SizedBox(height: 24),
-                _buildExportSection(currencySymbol),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: const LinearGradient(
-                        colors: [AppColors.expense, Color(0xFFFF5252)],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.expense.withValues(alpha: 0.25),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ElevatedButton.icon(
-                      onPressed: _inputsValid ? _applyBudgets : null,
-                      icon: const Icon(Icons.check_circle_outline, color: Colors.white),
-                      label: const Text(
-                        "Apply Blueprint to Budgets",
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+      body: SingleChildScrollView(
+        clipBehavior: Clip.none, // the hero is also painted behind the app bar
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const PageHero(child: PageName("Budgeting Blueprint")),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildInputsForm(currencySymbol),
+                  if (_hasGenerated) ...[
+                    const SizedBox(height: 24),
+                    _buildBlueprintResults(currencySymbol),
+                    const SizedBox(height: 24),
+                    _buildRecommendationsCard(currencySymbol),
+                    const SizedBox(height: 8),
+                    _buildExportSection(currencySymbol),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _inputsValid ? _applyBudgets : null,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text("Apply Blueprint to Budgets"),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 40),
-              ],
-            ],
-          ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildInputsForm(bool isDark, String currencySymbol) {
+  Widget _buildInputsForm(String currencySymbol) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     return GlassmorphismCard(
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              "PLAN DETAILS",
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                letterSpacing: 1.0,
-              ),
-            ),
+            Text("PLAN DETAILS", style: text.titleSmall),
             const SizedBox(height: 16),
             TextFormField(
               controller: _incomeController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 15),
               decoration: InputDecoration(
                 labelText: "Monthly Net Income",
                 prefixText: "$currencySymbol ",
-                border: const OutlineInputBorder(),
               ),
               validator: (val) {
                 if (val == null || val.trim().isEmpty) return "Income is required";
@@ -449,11 +409,13 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
             TextFormField(
               controller: _fixedExpensesController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 15),
               decoration: InputDecoration(
-                labelText: "Estimated Fixed Expenses (Rent, Bills)",
+                // Whole at large text too, where the label is wider than the field.
+                label: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text("Estimated Fixed Expenses (Rent, Bills)"),
+                ),
                 prefixText: "$currencySymbol ",
-                border: const OutlineInputBorder(),
               ),
               validator: (val) {
                 if (val == null || val.trim().isEmpty) return "Fixed expenses required";
@@ -467,11 +429,9 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
             TextFormField(
               controller: _savingsGoalController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 15),
               decoration: InputDecoration(
                 labelText: "Savings / Goal Target",
                 prefixText: "$currencySymbol ",
-                border: const OutlineInputBorder(),
               ),
               validator: (val) {
                 if (val == null || val.trim().isEmpty) return "Savings target required";
@@ -481,65 +441,40 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                 return null;
               },
             ),
-            const SizedBox(height: 20),
-            const Text(
-              "BUDGETING STRATEGY",
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                letterSpacing: 0.5,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: isDark ? Colors.white24 : Colors.black26),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedStrategy,
-                  isExpanded: true,
-                  items: _strategies.map((s) {
-                    return DropdownMenuItem<String>(
-                      value: s,
-                      child: Text(s, style: const TextStyle(fontSize: 14)),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() {
-                        _selectedStrategy = val;
-                      });
-                      if (_hasGenerated) _recalculate();
-                    }
-                  },
-                ),
-              ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              value: _selectedStrategy,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: "BUDGETING STRATEGY"),
+              style: text.dropdown,
+              items: _strategies.map((s) {
+                return DropdownMenuItem<String>(
+                  value: s,
+                  child: MenuText(s),
+                );
+              }).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() {
+                    _selectedStrategy = val;
+                  });
+                  if (_hasGenerated) _recalculate();
+                }
+              },
             ),
             if (_selectedStrategy != "Custom Strategy") ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Builder(builder: (context) {
                 final shares = blueprintTargets(_selectedStrategy, 100);
                 return Text(
                   "Needs ${shares.needs.toStringAsFixed(0)}% · Wants ${shares.wants.toStringAsFixed(0)}% · Savings ${shares.savings.toStringAsFixed(0)}% of income",
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  style: text.bodySmall,
                 );
               }),
             ],
             if (_selectedStrategy == "Custom Strategy") ...[
-              const SizedBox(height: 20),
-              const Text(
-                "CUSTOM PERCENTAGES (MUST SUM TO 100%)",
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey,
-                  letterSpacing: 0.5,
-                ),
-              ),
+              const SizedBox(height: 16),
+              Text("CUSTOM PERCENTAGES (MUST SUM TO 100%)", style: text.labelMedium),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -551,7 +486,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Needs %",
-                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 16),
                       ),
                     ),
                   ),
@@ -564,7 +499,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Wants %",
-                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 16),
                       ),
                     ),
                   ),
@@ -577,7 +512,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: "Savings %",
-                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 16),
                       ),
                     ),
                   ),
@@ -585,44 +520,19 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
               ),
               const SizedBox(height: 8),
               Center(
-                child: Badge(
-                  backgroundColor: _isCustomValid ? Colors.green : Colors.red,
-                  label: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    child: Text(
-                      _isCustomValid ? "Valid: 100%" : "Invalid sum: $_customTotalSum% (Must be 100%)",
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ),
+                child: StatusPill(
+                  _isCustomValid ? "Valid: 100%" : "Invalid sum: $_customTotalSum% (Must be 100%)",
+                  color: _isCustomValid ? palette.income : palette.expense,
                 ),
               ),
             ],
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
-              height: 48,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF6C63FF), Color(0xFF3F51B5)],
-                  ),
-                ),
-                child: ElevatedButton(
-                  onPressed: _generateBlueprint,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    "Generate Blueprint",
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
+              // Once there is a blueprint, applying it is the page's filled button.
+              child: _hasGenerated
+                  ? OutlinedButton(onPressed: _generateBlueprint, child: const Text("Generate Blueprint"))
+                  : ElevatedButton(onPressed: _generateBlueprint, child: const Text("Generate Blueprint")),
             ),
           ],
         ),
@@ -633,104 +543,102 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
   String _percentOfIncome(double amount) =>
       _income > 0 ? (amount / _income * 100).toStringAsFixed(0) : '0';
 
-  Widget _buildVisualSummaryCard(bool isDark) {
-    final sections = [
-      PieChartSectionData(
-        value: _targetNeeds,
-        color: Colors.blueAccent,
-        title: 'Needs\n${_percentOfIncome(_targetNeeds)}%',
-        radius: 65,
-        titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-      ),
-      PieChartSectionData(
-        value: _targetWants,
-        color: Colors.orangeAccent,
-        title: 'Wants\n${_percentOfIncome(_targetWants)}%',
-        radius: 65,
-        titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-      ),
-      PieChartSectionData(
-        value: _targetSavings,
-        color: Colors.greenAccent,
-        title: 'Savings\n${_percentOfIncome(_targetSavings)}%',
-        radius: 65,
-        titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-      ),
+  Widget _buildVisualSummaryCard() {
+    final text = Theme.of(context).textTheme;
+    final gold = AppPalette.of(context).goldSteps;
+    final parts = [
+      ('Needs', _targetNeeds, gold[0]),
+      ('Wants', _targetWants, gold[1]),
+      ('Savings', _targetSavings, gold[2]),
     ];
 
     return GlassmorphismCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "ALLOCATION BLUEPRINT CHART",
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 180,
-            child: PieChart(
-              PieChartData(
-                sections: sections,
-                centerSpaceRadius: 40,
-                sectionsSpace: 3,
-                borderData: FlBorderData(show: false),
+          Text("ALLOCATION BLUEPRINT CHART", style: text.titleSmall),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              SizedBox.square(
+                dimension: 112,
+                child: PieChart(
+                  PieChartData(
+                    sections: [
+                      for (final (_, target, color) in parts)
+                        PieChartSectionData(value: target, color: color, showTitle: false, radius: 16),
+                    ],
+                    centerSpaceRadius: 40,
+                    sectionsSpace: 2,
+                    borderData: FlBorderData(show: false),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  spacing: 8,
+                  children: [
+                    for (final (name, target, color) in parts)
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(name, style: text.bodyMedium)),
+                          const SizedBox(width: 8),
+                          Text('${_percentOfIncome(target)}%', style: text.titleSmall),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBlueprintResults(bool isDark, String currencySymbol) {
+  Widget _buildBlueprintResults(String currencySymbol) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          "Blueprint Breakdown ($_selectedStrategy)",
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 12),
+        Text("Blueprint Breakdown ($_selectedStrategy)", style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        _buildVisualSummaryCard(),
+        const SizedBox(height: 8),
         _buildBlueprintCard(
           title: "Needs (Fixed & Vital)",
           target: _targetNeeds,
           actual: _actualNeedsAvg,
-          color: Colors.blueAccent,
           subtitle: "Categories you classify as Needs",
           currencySymbol: currencySymbol,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildBlueprintCard(
           title: "Wants (Variable & Flexible)",
           target: _targetWants,
           actual: _actualWantsAvg,
-          color: Colors.orangeAccent,
           subtitle: _unlistedAvg > 0
               ? "Categories you classify as Wants, plus ${_money(_unlistedAvg)} a month in Uncategorized or archived categories"
               : "Categories you classify as Wants",
           currencySymbol: currencySymbol,
         ),
-        const SizedBox(height: 12),
-        _buildClassificationCard(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildBlueprintCard(
           title: "Savings & Goals",
           target: _targetSavings,
           actual: 0.0,
-          color: Colors.greenAccent,
           subtitle: "Savings Goals, Investments, Debt Payoff",
           currencySymbol: currencySymbol,
           hideActual: true,
         ),
+        const SizedBox(height: 8),
+        _buildClassificationCard(),
       ],
     );
   }
@@ -742,39 +650,35 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         .toList()
       ..sort((a, b) => (_categoryNames[a] ?? '').toLowerCase().compareTo((_categoryNames[b] ?? '').toLowerCase()));
     if (ids.isEmpty) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
     return GlassmorphismCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "CLASSIFY YOUR CATEGORIES",
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1.0),
-          ),
+          Text("CLASSIFY YOUR CATEGORIES", style: text.titleSmall),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             "Needs and Wants follow this choice and are saved with the budgets you apply. "
             "Savings is saved only for a category that already has a budget this month.",
-            style: TextStyle(fontSize: 11, color: Colors.grey),
+            style: text.bodySmall,
           ),
           for (final id in ids) ...[
-            const SizedBox(height: 12),
-            Text(_categoryNames[id] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 16),
+            Text(_categoryNames[id] ?? '', style: text.labelLarge),
             const SizedBox(height: 4),
-            SegmentedButton<String>(
-              key: ValueKey('blueprint-group-$id'),
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(value: 'needs', label: Text('Needs')),
-                ButtonSegment(value: 'wants', label: Text('Wants')),
-                ButtonSegment(value: 'savings', label: Text('Savings')),
-              ],
-              selected: {_categoryTypes[id] ?? 'wants'},
-              onSelectionChanged: (value) {
-                _categoryTypes[id] = value.first;
-                _recalculate();
-              },
-            ),
+            SegmentTrack(key: ValueKey('blueprint-group-$id'), [
+              for (final (type, label) in const [('needs', 'Needs'), ('wants', 'Wants'), ('savings', 'Savings')])
+                (
+                  label: label,
+                  selected: (_categoryTypes[id] ?? 'wants') == type,
+                  onTap: () {
+                    if ((_categoryTypes[id] ?? 'wants') == type) return;
+                    _categoryTypes[id] = type;
+                    _recalculate();
+                  },
+                  color: null,
+                ),
+            ]),
           ],
         ],
       ),
@@ -785,85 +689,65 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     required String title,
     required double target,
     required double actual,
-    required Color color,
     required String subtitle,
     required String currencySymbol,
     bool hideActual = false,
   }) {
     final percent = target > 0 ? (actual / target) : 0.0;
     final progress = percent.clamp(0.0, 1.0);
-    final statusColor = percent > 1.0 ? AppColors.expense : color;
+    final text = Theme.of(context).textTheme;
+    final overColor = percent > 1.0 ? AppPalette.of(context).expense : null;
 
     return GlassmorphismCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
+          Text(title, style: text.titleSmall),
+          Text(subtitle, style: text.bodySmall),
+          const SizedBox(height: 12),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(
+                text: "Target: ",
+                style: text.labelMedium,
+                children: [TextSpan(text: _money(target), style: text.titleLarge)],
               ),
-              Text(
-                "Target: ${_money(target)}",
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey,
-                ),
-              ),
-            ],
+            ),
           ),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 10, color: Colors.grey),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (!hideActual) ...[
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  "Actual Average: ${_money(actual)}",
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: percent > 1.0 ? AppColors.expense : null,
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "Actual Average: ${_money(actual)}",
+                      style: text.labelLarge?.copyWith(color: overColor),
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   "${(percent * 100).toStringAsFixed(0)}%",
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: statusColor,
-                  ),
+                  style: text.titleSmall?.copyWith(color: overColor),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            ClipRRect(
+            LinearProgressIndicator(
+              value: progress,
+              color: overColor,
               borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress,
-                backgroundColor: Colors.grey.withValues(alpha: 0.2),
-                color: statusColor,
-                minHeight: 8,
-              ),
             ),
           ] else ...[
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Row(
               children: [
-                Text(
-                  "Set this aside yourself each month",
-                  style: TextStyle(fontSize: 12, color: Colors.green),
-                ),
-                Icon(Icons.savings_outlined, color: Colors.green),
+                Icon(Icons.savings_outlined, size: 20, color: AppPalette.of(context).gold),
+                const SizedBox(width: 8),
+                Expanded(child: Text("Set this aside yourself each month", style: text.bodyMedium)),
               ],
             ),
           ]
@@ -872,14 +756,15 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     );
   }
 
-  Widget _buildRecommendationsCard(bool isDark, String currencySymbol) {
+  Widget _buildRecommendationsCard(String currencySymbol) {
+    final palette = AppPalette.of(context);
     final list = <Widget>[];
 
     // Heuristics
     if (_actualNeedsAvg > _targetNeeds) {
       list.add(_buildRecommendationRow(
         icon: Icons.warning_amber_rounded,
-        color: AppColors.expense,
+        color: palette.expense,
         text: "Your average Needs spending (${_money(_actualNeedsAvg)}) is higher than the recommended ${_money(_targetNeeds)}. Review bills or contracts to see where you can trim fixed costs.",
       ));
     } else if (!_categoryTypes.containsValue('needs') &&
@@ -888,26 +773,26 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       // listed categories, as the Classify card shows only those.
       list.add(_buildRecommendationRow(
         icon: Icons.info_outline,
-        color: Colors.blueAccent,
+        color: palette.gold,
         text: "No category is marked as Needs yet. Mark rent, bills, EMIs and groceries as Needs under Classify your categories.",
       ));
     } else {
       list.add(_buildRecommendationRow(
         icon: Icons.check_circle_outline,
-        color: Colors.green,
+        color: palette.income,
         text: "Your Needs spending is well within limits! This creates a great margin for savings.",
       ));
     }
 
     for (final warning in _figures.shareWarnings(_money)) {
-      list.add(_buildRecommendationRow(icon: Icons.warning_amber_rounded, color: AppColors.expense, text: warning));
+      list.add(_buildRecommendationRow(icon: Icons.warning_amber_rounded, color: palette.expense, text: warning));
     }
 
     if (_actualWantsAvg > _targetWants) {
       final excess = _actualWantsAvg - _targetWants;
       list.add(_buildRecommendationRow(
         icon: Icons.lightbulb_outline,
-        color: Colors.orangeAccent,
+        color: palette.gold,
         text: "Your Wants spending exceeds the target by ${_money(excess)}. We recommend adding budget limits on discretionary categories (like Entertainment and Food) to save ${_money(excess)}.",
       ));
     }
@@ -915,7 +800,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     if (_fixedExpenses + _savingsGoal > _income) {
       list.add(_buildRecommendationRow(
         icon: Icons.error_outline,
-        color: AppColors.expense,
+        color: palette.expense,
         text: "Warning: Your combined fixed expenses and savings goal exceed your total income! Consider adjusting your savings target down or finding additional income sources.",
       ));
     } else {
@@ -923,7 +808,7 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       if (leftover > 0) {
         list.add(_buildRecommendationRow(
           icon: Icons.savings_outlined,
-          color: Colors.green,
+          color: palette.income,
           text: "You have ${_money(leftover)} left over each month after fixed expenses and savings. You can allocate this surplus to extra debt payoff or accelerate your savings goals!",
         ));
       }
@@ -933,16 +818,8 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "BLUEPRINT INSIGHTS",
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 16),
+          Text("BLUEPRINT INSIGHTS", style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
           ...list,
         ],
       ),
@@ -955,20 +832,14 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
     required String text,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, color: color, size: 20),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.4,
-              ),
-            ),
+            child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
           ),
         ],
       ),
@@ -981,24 +852,18 @@ class _BudgetBlueprintPageState extends ConsumerState<BudgetBlueprintPage> {
         Expanded(
           child: OutlinedButton.icon(
             onPressed: () => _exportToPDF(currencySymbol),
-            icon: const Icon(Icons.picture_as_pdf, color: Colors.redAccent),
+            icon: const Icon(Icons.picture_as_pdf),
             label: const Text("Export PDF"),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12)),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 8),
         Expanded(
           child: OutlinedButton.icon(
             onPressed: () => _exportToExcel(currencySymbol),
-            icon: const Icon(Icons.table_chart, color: Colors.green),
+            icon: const Icon(Icons.table_chart),
             label: const Text("Export Excel"),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12)),
           ),
         ),
       ],

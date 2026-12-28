@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/account.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/common/color_swatch_button.dart';
+import '../../widgets/common/menu_text.dart';
+import '../../widgets/common/notice.dart';
 import '../../widgets/common/toast_notification.dart';
 import 'package:intl/intl.dart';
 import '../../core/credit_cards/card_billing.dart';
@@ -270,9 +273,14 @@ class _AccountFormState extends ConsumerState<AccountForm> {
   }
 
   Widget _billingFields(String currency) {
+    final note = Theme.of(context).textTheme.bodySmall;
     if (_billingUnreadable) {
-      return const Text(
-          'Saved billing settings could not be read. Other account edits are available.');
+      return Notice(
+        icon: Icons.error_outline,
+        color: AppPalette.of(context).expense,
+        child: const Text(
+            'Saved billing settings could not be read. Other account edits are available.'),
+      );
     }
 
     final day = _validDay(_billingStartController.text);
@@ -322,18 +330,23 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 ? 'Enter a day from 1 to 31'
                 : null,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (next != null) ...[
-            Text('Next statement ${dateFormat.format(next)}'),
-            Text('Payment due ${dateFormat.format(rule!.dueFor(next))}'),
+            Text('Next statement ${dateFormat.format(next)}', style: note),
+            const SizedBox(height: 4),
+            Text('Payment due ${dateFormat.format(rule!.dueFor(next))}', style: note),
           ],
-          if (_savedBilling != null)
+          if (_savedBilling != null) ...[
+            const SizedBox(height: 4),
             Text(
-                'Schedule changes apply from ${dateFormat.format(effective)}. Existing statement due dates stay in place.'),
+                'Schedule changes apply from ${dateFormat.format(effective)}. Existing statement due dates stay in place.',
+                style: note),
+          ],
           if (_savedBilling == null && outstanding > 0) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             Text(
                 'Classify ${CurrencyFormatter.format(outstanding / 100, currency)} outstanding through ${dateFormat.format(today)}. This keeps your ledger balance intact.'),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _initialBilledController,
               keyboardType:
@@ -346,10 +359,12 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   ? 'Enter an amount up to the outstanding balance'
                   : null,
             ),
-            if (billed != null && billed <= outstanding)
-              Text(
-                  'Initial unbilled ${CurrencyFormatter.format((outstanding - billed) / 100, currency)}'),
-            if (billed != null && billed > 0)
+            if (billed != null && billed <= outstanding) ...[
+              const SizedBox(height: 8),
+              Text('Initial unbilled ${CurrencyFormatter.format((outstanding - billed) / 100, currency)}', style: note),
+            ],
+            if (billed != null && billed > 0) ...[
+              const SizedBox(height: 16),
               OutlinedButton.icon(
                 icon: const Icon(Icons.event_outlined),
                 label: Text(_initialDue == null
@@ -367,6 +382,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   }
                 },
               ),
+            ],
           ],
         ],
       ],
@@ -415,10 +431,6 @@ class _AccountFormState extends ConsumerState<AccountForm> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gold,
-                foregroundColor: Colors.black,
-              ),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Archive Account'),
             ),
@@ -451,7 +463,7 @@ class _AccountFormState extends ConsumerState<AccountForm> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.expense,
+              backgroundColor: AppColors.expenseDark,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -473,7 +485,8 @@ class _AccountFormState extends ConsumerState<AccountForm> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency =
         ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
 
@@ -496,49 +509,25 @@ class _AccountFormState extends ConsumerState<AccountForm> {
       minimumDue: double.tryParse(_minimumDueController.text),
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: EdgeInsets.only(
-        top: 20,
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Form(
         key: _formKey,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header Drag Handle
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
               Text(
                 widget.account == null ? 'Create New Account' : 'Edit Account',
-                style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold),
-                textAlign: TextAlign.center,
+                style: text.titleLarge,
               ),
               const SizedBox(height: 16),
 
               // Dynamic Card Preview
               AccountFormPreview(account: previewAccount, currency: currency),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
 
               // Name Field
               TextFormField(
@@ -611,9 +600,9 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                   labelText: 'Account Type',
                   prefixIcon: Icon(Icons.category_outlined),
                 ),
-                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                style: text.dropdown,
                 items: _types.map((type) {
-                  return DropdownMenuItem(value: type, child: Text(type));
+                  return DropdownMenuItem(value: type, child: MenuText(type));
                 }).toList(),
                 onChanged: (val) {
                   if (val != null) {
@@ -631,61 +620,37 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 },
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
 
-              // Color Selection Row
-              const Text(
-                'Color Tag',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13),
-              ),
+              // Color Selection: all of them in view, so the chosen one is never off the edge
+              Text('Color Tag', style: text.labelMedium),
               const SizedBox(height: 8),
-              SizedBox(
-                height: 48,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _colors.length,
-                  itemBuilder: (context, index) {
-                    final item = _colors[index];
-                    final hexStr = '0xFF${item["hex"]!.replaceAll("#", "")}';
-                    final color = Color(int.parse(hexStr));
-                    final isSelected = _selectedColor == item['hex'];
-
-                    return GestureDetector(
-                      onTap: () =>
-                          setState(() => _selectedColor = item['hex']!),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        margin: const EdgeInsets.only(right: 12),
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: isSelected
-                              ? Border.all(
-                                  color: isDark ? Colors.white : Colors.black,
-                                  width: 3)
-                              : null,
-                        ),
+              Transform.translate(
+                offset: const Offset(-4, 0), // the circles line up with the margin, not their touch targets
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in _colors)
+                      ColorSwatchButton(
+                        color: Color(int.parse('0xFF${item["hex"]!.replaceAll("#", "")}')),
+                        label: item['name']!,
+                        selected: _selectedColor == item['hex'],
+                        size: 40,
+                        ringColor: palette.ink,
+                        onTap: () => setState(() => _selectedColor = item['hex']!),
                       ),
-                    );
-                  },
+                  ],
                 ),
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
 
               // Icon Selection Row
-              const Text(
-                'Card Icon',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13),
-              ),
+              Text('Card Icon', style: text.labelMedium),
               const SizedBox(height: 8),
               SizedBox(
-                height: 52,
+                height: 48,
                 child: ListView.builder(
                   scrollDirection: Axis.horizontal,
                   itemCount: _icons.length,
@@ -707,29 +672,21 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                       iconData = Icons.trending_up;
                     }
 
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedIcon = key),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        margin: const EdgeInsets.only(right: 12),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.expense.withValues(alpha: 0.15)
-                              : (isDark
-                                  ? Colors.white.withValues(alpha: 0.04)
-                                  : Colors.black.withValues(alpha: 0.03)),
-                          borderRadius: BorderRadius.circular(12),
-                          border: isSelected
-                              ? Border.all(
-                                  color: AppColors.expense, width: 2)
-                              : null,
-                        ),
-                        child: Icon(
-                          iconData,
-                          color: isSelected
-                              ? AppColors.expense
-                              : Colors.grey,
+                    return Semantics(
+                      button: true,
+                      selected: isSelected,
+                      label: item['name'],
+                      child: GestureDetector(
+                        onTap: () => setState(() => _selectedIcon = key),
+                        child: Container(
+                          width: 48,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            color: isSelected ? palette.goldTint : palette.well,
+                            borderRadius: BorderRadius.circular(12),
+                            border: isSelected ? Border.all(color: palette.gold, width: 2) : null,
+                          ),
+                          child: Icon(iconData, color: isSelected ? palette.gold : palette.muted),
                         ),
                       ),
                     );
@@ -737,23 +694,18 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                 ),
               ),
 
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               SwitchListTile(
                 key: const Key('account-shared-switch'),
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Share with partner',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                ),
+                title: const Text('Share with partner'),
                 subtitle: const Text(
                   'Sends this account, its balance and its non-private transactions to a connected partner.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 value: _isShared,
-                activeColor: AppColors.expense,
                 onChanged: (val) => setState(() => _isShared = val),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               // Save Action Button
               ElevatedButton(
@@ -763,15 +715,8 @@ class _AccountFormState extends ConsumerState<AccountForm> {
               ),
 
               if (widget.account != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.gold,
-                    side: const BorderSide(color: AppColors.gold),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
                   onPressed: _toggleArchive,
                   icon: Icon(widget.account!.isArchived
                       ? Icons.unarchive_outlined
@@ -780,22 +725,14 @@ class _AccountFormState extends ConsumerState<AccountForm> {
                     widget.account!.isArchived
                         ? 'Restore Account'
                         : 'Archive Account',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.expense,
-                    side: const BorderSide(color: AppColors.expense),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
+                  style: OutlinedButton.styleFrom(foregroundColor: palette.expense, iconColor: palette.expense),
                   onPressed: _delete,
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete Account',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Delete Account'),
                 ),
               ],
             ],

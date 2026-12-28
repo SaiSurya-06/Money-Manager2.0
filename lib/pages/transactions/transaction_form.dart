@@ -17,6 +17,12 @@ import '../../core/utils/money.dart';
 import '../categories/category_form.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/color_swatch_button.dart';
+import '../../widgets/common/glass_sheet.dart';
+import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/menu_text.dart';
+import '../../widgets/common/notice.dart';
+import '../../widgets/common/picker_theme.dart';
+import '../../widgets/common/segment_track.dart';
 
 class TransactionForm extends ConsumerStatefulWidget {
   final Transaction? transaction;
@@ -311,17 +317,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       initialDate: _selectedDate,
       firstDate: InputRules.dateLimits(_selectedDate).first,
       lastDate: InputRules.dateLimits(_selectedDate).last,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.expense,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: pickerTheme,
     );
     if (picked != null) {
       setState(() {
@@ -342,17 +338,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       initialDate: initial,
       firstDate: first,
       lastDate: last,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.expense,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: pickerTheme,
     );
     if (picked != null) {
       setState(() {
@@ -594,7 +580,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.expense,
+              backgroundColor: AppColors.expenseDark,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -620,7 +606,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   Widget build(BuildContext context) {
     final accounts = ref.watch(accountsProvider).accounts;
     final categoriesState = ref.watch(categoriesProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     // Archived/protected categories are hidden from new entries, but the
     // category already saved on the transaction being edited must stay
@@ -711,86 +698,52 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         if (didPop) return;
         final confirmed = await showDialog<bool>(
           context: context,
-          builder: (context) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            return AlertDialog(
-              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
-              title: const Text('Discard Changes?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              content: const Text('You have unsaved changes. Are you sure you want to discard them?'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancel'),
+          builder: (context) => AlertDialog(
+            title: const Text('Discard Changes?'),
+            content: const Text('You have unsaved changes. Are you sure you want to discard them?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.expenseDark,
+                  foregroundColor: Colors.white,
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.expense,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Discard'),
-                ),
-              ],
-            );
-          },
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
         );
         if (confirmed == true && context.mounted) {
           Navigator.of(context).pop();
         }
       },
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.insetDark : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 24,
-          bottom: 24,
-        ),
-        child: SingleChildScrollView(
-          child: Form(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Pull Bar Indicator
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              
               Text(
                 widget.transaction == null ? 'Log Transaction' : 'Edit Transaction',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  ),
+                style: text.titleLarge,
               ),
               
               const SizedBox(height: 16),
 
               // Transaction Type Selector Row
-              Row(
-                children: [
-                  _buildTypeButton('expense', 'Expense', AppColors.expense),
-                  const SizedBox(width: 8),
-                  _buildTypeButton('income', 'Income', isDark ? AppColors.income : AppColors.incomeLight),
-                  const SizedBox(width: 8),
-                  _buildTypeButton('transfer', 'Transfer', isDark ? AppColors.goldHighlightDk : AppColors.gold),
-                ],
-              ),
+              SegmentTrack([
+                _typeSegment('expense', 'Expense', palette.expense),
+                _typeSegment('income', 'Income', palette.income),
+                _typeSegment('transfer', 'Transfer', null),
+              ]),
               
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
 
               // Title Field
               TextFormField(
@@ -817,9 +770,16 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               
               const SizedBox(height: 16),
 
-              // Amount Field
+              // Amount Field: the figure this sheet is about, in the colour of its type
               TextFormField(
                 controller: _amountController,
+                style: text.displaySmall?.copyWith(
+                  color: switch (_selectedType) {
+                    'income' => palette.income,
+                    'expense' => palette.expense,
+                    _ => palette.ink,
+                  },
+                ),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Amount',
@@ -847,24 +807,17 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           labelText: _selectedType == 'transfer' ? 'Source Account' : 'Account',
                           prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                         ),
-                        dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                        style: text.dropdown,
                         items: sourceChoices.map((acc) {
                           return DropdownMenuItem(
                             value: acc.id,
                             enabled: !acc.isArchived,
                             child: Row(
                               children: [
-                                Text(acc.name),
+                                Flexible(child: MenuText(acc.name)),
                                 if (acc.isArchived) ...[
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    '(Archived)',
-                                    style: TextStyle(
-                                      color: Colors.redAccent,
-                                      fontSize: 11,
-                                      fontStyle: FontStyle.italic,
-                                    ),
-                                  ),
+                                  const SizedBox(width: 8),
+                                  Text('(Archived)', style: text.bodySmall?.copyWith(color: palette.expense)),
                                 ],
                               ],
                             ),
@@ -881,7 +834,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
+                      icon: Icon(Icons.add_circle_outline, color: palette.gold),
                       onPressed: () => _showQuickAddAccountDialog(context),
                       tooltip: 'Quick Add Account',
                     ),
@@ -890,27 +843,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 () {
                   final selectedAcc = accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
                   if (selectedAcc != null && selectedAcc.isArchived && selectedAcc.id == original?.accountId) {
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6.0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber),
-                            SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Archived account. Select an active account to change this association.',
-                                style: TextStyle(color: Colors.amber, fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
+                    return const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Notice(
+                        icon: Icons.warning_amber_rounded,
+                        child: Text('Archived account. Select an active account to change this association.'),
                       ),
                     );
                   }
@@ -927,7 +864,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                      (original?.effectiveDestinationAccountId == account.id &&
                         account.id == _selectedCreditCardAccountId))))
                 const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
+                  padding: EdgeInsets.only(bottom: 16),
                   child: Text('Recurring posting is paused. Select an active account to resume future occurrences.'),
                 ),
 
@@ -941,9 +878,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     labelText: 'Destination Account',
                     prefixIcon: Icon(Icons.account_balance_wallet_outlined),
                   ),
-                  dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                  style: text.dropdown,
                   items: transferChoices.map((acc) {
-                    return DropdownMenuItem(value: acc.id, enabled: !acc.isArchived, child: Text(acc.isArchived ? '${acc.name} (Archived)' : acc.name));
+                    return DropdownMenuItem(value: acc.id, enabled: !acc.isArchived, child: MenuText(acc.isArchived ? '${acc.name} (Archived)' : acc.name));
                   }).toList(),
                   onChanged: (val) {
                     if (val != null) {
@@ -960,9 +897,8 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               if (_selectedType != 'transfer') ...[
                 SwitchListTile(
                   value: _isSplitMode,
-                  activeColor: AppColors.expense,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Split transaction across categories', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  title: const Text('Split transaction across categories'),
                   onChanged: (val) {
                     setState(() {
                       _isSplitMode = val;
@@ -983,90 +919,38 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               // Category vs Person toggle and dropdown (Shown only if not in split mode and not transfer)
               if (_selectedType != 'transfer' && !_isSplitMode && !isLoadingCategories) ...[
                 // Categorize By Segmented Toggle (Category vs Person)
-                const Text(
-                  'Categorize By',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                ),
+                Text('Categorize By', style: text.labelMedium),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _categorizeMode = 'category';
-                            if (standardCategories.isNotEmpty) {
-                              _selectedCategoryId = standardCategories.first.id;
-                            }
-                          });
-                        },
-                        child: Container(
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: _categorizeMode == 'category'
-                                ? AppColors.expense
-                                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: _categorizeMode == 'category'
-                                  ? AppColors.expense
-                                  : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Category',
-                              style: TextStyle(
-                                color: _categorizeMode == 'category' ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                                fontWeight: _categorizeMode == 'category' ? FontWeight.bold : FontWeight.w500,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _categorizeMode = 'person';
-                            if (personCategories.isNotEmpty) {
-                              _selectedCategoryId = personCategories.first.id;
-                            } else {
-                              _selectedCategoryId = null;
-                            }
-                          });
-                        },
-                        child: Container(
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: _categorizeMode == 'person'
-                                ? Colors.purple
-                                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: _categorizeMode == 'person'
-                                  ? Colors.purple
-                                  : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Person',
-                              style: TextStyle(
-                                color: _categorizeMode == 'person' ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                                fontWeight: _categorizeMode == 'person' ? FontWeight.bold : FontWeight.w500,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                SegmentTrack([
+                  (
+                    label: 'Category',
+                    selected: _categorizeMode == 'category',
+                    color: null,
+                    onTap: () {
+                      setState(() {
+                        _categorizeMode = 'category';
+                        if (standardCategories.isNotEmpty) {
+                          _selectedCategoryId = standardCategories.first.id;
+                        }
+                      });
+                    },
+                  ),
+                  (
+                    label: 'Person',
+                    selected: _categorizeMode == 'person',
+                    color: null,
+                    onTap: () {
+                      setState(() {
+                        _categorizeMode = 'person';
+                        if (personCategories.isNotEmpty) {
+                          _selectedCategoryId = personCategories.first.id;
+                        } else {
+                          _selectedCategoryId = null;
+                        }
+                      });
+                    },
+                  ),
+                ]),
                 const SizedBox(height: 16),
 
                 // Now show the actual dropdown or "Add Person" message
@@ -1081,11 +965,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             labelText: 'Category',
                             prefixIcon: Icon(Icons.category_outlined),
                           ),
-                          dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                          style: text.dropdown,
                           items: standardCategories.map((cat) {
                             return DropdownMenuItem(
                               value: cat.id,
-                              child: Text(cat.name),
+                              child: MenuText(cat.name),
                             );
                           }).toList(),
                           onChanged: (val) {
@@ -1102,7 +986,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       ),
                       const SizedBox(width: 8),
                       IconButton(
-                        icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
+                        icon: Icon(Icons.add_circle_outline, color: palette.gold),
                         onPressed: () => _showQuickAddCategoryDialog(context),
                         tooltip: 'Quick Add Category',
                       ),
@@ -1112,16 +996,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Icon(Icons.auto_awesome, size: 12, color: Colors.purple),
+                        Icon(Icons.auto_awesome, size: 16, color: palette.gold),
                         const SizedBox(width: 4),
-                        Text(
-                          'AI Auto-categorized',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.purple[200] : Colors.purple[700],
-                            ),
-                        ),
+                        Text('AI Auto-categorized', style: text.labelMedium),
                       ],
                     ),
                   ],
@@ -1146,7 +1023,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                   labelText: 'Sub-category (Optional)',
                                   prefixIcon: Icon(Icons.subdirectory_arrow_right),
                                 ),
-                                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                                style: text.dropdown,
                                 items: [
                                   const DropdownMenuItem<int?>(
                                     value: null,
@@ -1155,7 +1032,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                   ...subcategories.map((sub) {
                                     return DropdownMenuItem<int?>(
                                       value: sub.id,
-                                      child: Text(sub.name),
+                                      child: MenuText(sub.name),
                                     );
                                   }),
                                 ],
@@ -1168,7 +1045,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             ),
                             const SizedBox(width: 8),
                             IconButton(
-                              icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
+                              icon: Icon(Icons.add_circle_outline, color: palette.gold),
                               onPressed: () => _showQuickAddSubcategoryDialog(context),
                               tooltip: 'Quick Add Sub-category',
                             ),
@@ -1190,11 +1067,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                               labelText: 'Select Person',
                               prefixIcon: Icon(Icons.person_outline),
                             ),
-                            dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                            style: text.dropdown,
                             items: personCategories.map((cat) {
                               return DropdownMenuItem(
                                 value: cat.id,
-                                child: Text(cat.name),
+                                child: MenuText(cat.name),
                               );
                             }).toList(),
                             onChanged: (val) {
@@ -1210,7 +1087,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(Icons.add_circle_outline, color: AppColors.expense),
+                          icon: Icon(Icons.add_circle_outline, color: palette.gold),
                           onPressed: () => _showQuickAddPersonDialog(context),
                           tooltip: 'Quick Add Person',
                         ),
@@ -1218,40 +1095,28 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     ),
                     const SizedBox(height: 16),
                   ] else ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.purple.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.purple.withValues(alpha: 0.2)),
-                      ),
+                    GlassmorphismCard(
+                      width: double.infinity,
                       child: Column(
                         children: [
                           const Text(
                             'No persons registered yet. Add a person category first.',
-                            style: TextStyle(fontSize: 13, color: Colors.purple),
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.purple,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(120, 36),
-                            ),
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
                             onPressed: () async {
-                              final added = await showModalBottomSheet<bool>(
+                              final added = await showGlassSheet<bool>(
                                 context: context,
                                 isScrollControlled: true,
-                                backgroundColor: Colors.transparent,
                                 builder: (context) => const CategoryForm(),
                               );
                               if (added == true) {
                                 // Categories provider will auto refresh
                               }
                             },
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Add Person Category', style: TextStyle(fontSize: 12)),
+                            icon: const Icon(Icons.add, size: 20),
+                            label: const Text('Add Person Category'),
                           ),
                         ],
                       ),
@@ -1275,10 +1140,10 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             a.id == oldCardId && a.id == _selectedCreditCardAccountId))).toList();
                     if (creditCards.isEmpty) {
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 16.0),
+                        padding: const EdgeInsets.only(bottom: 16),
                         child: Text(
                           'No Credit Card accounts found. Please add a Credit Card account in the Accounts tab first.',
-                          style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                          style: text.bodyMedium?.copyWith(color: palette.expense),
                         ),
                       );
                     }
@@ -1295,9 +1160,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             labelText: 'Select Credit Card to Pay',
                             prefixIcon: Icon(Icons.credit_card_outlined),
                           ),
-                          dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                          style: text.dropdown,
                           items: creditCards.map((cc) {
-                            return DropdownMenuItem(value: cc.id, enabled: !cc.isArchived, child: Text(cc.isArchived ? '${cc.name} (Archived)' : cc.name));
+                            return DropdownMenuItem(value: cc.id, enabled: !cc.isArchived, child: MenuText(cc.isArchived ? '${cc.name} (Archived)' : cc.name));
                           }).toList(),
                           onChanged: (val) {
                             if (val != null) {
@@ -1317,20 +1182,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
               // Split transaction details allocation UI
               if (_selectedType != 'transfer' && _isSplitMode && !isLoadingCategories && filteredCategories.isNotEmpty) ...[
-                Text('Category Splits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? Colors.white70 : Colors.black87)),
+                Text('Category Splits', style: text.titleSmall),
                 const SizedBox(height: 8),
                 ...List.generate(_splits.length, (idx) {
                   final split = _splits[idx];
-                  return Container(
+                  return Padding(
                     key: ValueKey(split['key']),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
-                    ),
-                    child: Column(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassmorphismCard(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
@@ -1342,10 +1201,10 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                                 // An older split saved with Credit Card Payment shows no choice until the user picks one.
                                 value: splitCategories.any((c) => c.id == split['categoryId']) ? split['categoryId'] as int? : null,
                                 hint: const Text('Choose a category'),
-                                decoration: const InputDecoration(labelText: 'Split Category', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                                decoration: const InputDecoration(labelText: 'Split Category', contentPadding: EdgeInsets.all(12)),
+                                style: text.dropdown,
                                 items: splitCategories.map((cat) {
-                                  return DropdownMenuItem(value: cat.id, child: Text(cat.name));
+                                  return DropdownMenuItem(value: cat.id, child: MenuText(cat.name));
                                 }).toList(),
                                 onChanged: (val) {
                                   if (val != null) {
@@ -1362,7 +1221,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                               child: TextFormField(
                                 initialValue: (split['amount'] as num) > 0 ? split['amount'].toString() : '',
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: const InputDecoration(labelText: 'Amount', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                decoration: const InputDecoration(labelText: 'Amount', contentPadding: EdgeInsets.all(12)),
                                 validator: (v) => (v == null || v.isEmpty) ? 'Required' : InputRules.amountError(v) == null ? null : 'Invalid',
                                 onChanged: (val) {
                                   final amt = (InputRules.minorUnits(val) ?? 0) / 100.0;
@@ -1374,7 +1233,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             ),
                             if (_splits.length > 1) ...[
                               IconButton(tooltip: 'Remove', 
-                                icon: const Icon(Icons.remove_circle_outline, color: AppColors.expense),
+                                icon: Icon(Icons.remove_circle_outline, color: palette.expense),
                                 onPressed: () {
                                   setState(() {
                                     _splits.removeAt(idx);
@@ -1387,7 +1246,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                         const SizedBox(height: 8),
                         TextFormField(
                           initialValue: split['note'] as String?,
-                          decoration: const InputDecoration(labelText: 'Split Note (Optional)', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                          decoration: const InputDecoration(labelText: 'Split Note (Optional)'),
                           onChanged: (val) {
                             setState(() {
                               _splits[idx]['note'] = val;
@@ -1395,7 +1254,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                           },
                         ),
                       ],
-                    ),
+                    )),
                   );
                 }),
                 Align(
@@ -1411,7 +1270,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                         });
                       });
                     },
-                    icon: const Icon(Icons.add, size: 16),
+                    icon: const Icon(Icons.add, size: 20),
                     label: const Text('Add Split Category'),
                   ),
                 ),
@@ -1427,31 +1286,26 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     final diff = (totalMinor - allocatedMinor) / 100.0;
                     final isMatched = totalMinor == allocatedMinor;
                     
+                    final tone = isMatched ? palette.income : palette.expense;
+                    final style = text.titleSmall?.copyWith(color: tone);
                     return Container(
-                      padding: const EdgeInsets.all(10),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isMatched ? Colors.green.withValues(alpha: 0.08) : AppColors.expense.withValues(alpha: 0.08),
+                        color: tone.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: isMatched ? Colors.green.withValues(alpha: 0.2) : AppColors.expense.withValues(alpha: 0.2)),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 16,
                         children: [
                           Text(
                             'Sum: ${CurrencyFormatter.symbol}${allocatedSum.toStringAsFixed(2)} / ${CurrencyFormatter.symbol}${totalAmount.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isMatched ? Colors.green : AppColors.expense,
-                            ),
+                            style: style,
                           ),
                           Text(
                             isMatched ? 'Fully Allocated' : 'Remaining: ${CurrencyFormatter.symbol}${diff.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isMatched ? Colors.green : AppColors.expense,
-                            ),
+                            style: style,
                           ),
                         ],
                       ),
@@ -1462,48 +1316,44 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               ],
 
 
+              GlassmorphismCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      key: const Key('transaction-private-switch'),
+                      title: const Text('Private'),
+                      subtitle: const Text(
+                        'Not sent to your partner. A shared account balance still includes it.',
+                      ),
+                      value: _isPrivate,
+                      onChanged: (val) => setState(() => _isPrivate = val),
+                    ),
 
-              SwitchListTile(
-                key: const Key('transaction-private-switch'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Private',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    // Deduct from Budget toggle (Only visible for Expense transactions)
+                    if (_selectedType == 'expense') ...[
+                      const Divider(height: 1, indent: 16),
+                      SwitchListTile(
+                        title: const Text('Deduct from Budget'),
+                        subtitle: const Text(
+                          'Include this expense in monthly budget tracking and daily rollover',
+                        ),
+                        value: _isBudgetIncluded,
+                        onChanged: (val) {
+                          setState(() {
+                            _isBudgetIncluded = val;
+                          });
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-                subtitle: const Text(
-                  'Not sent to your partner. A shared account balance still includes it.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                value: _isPrivate,
-                activeColor: AppColors.expense,
-                onChanged: (val) => setState(() => _isPrivate = val),
               ),
-
-              // Deduct from Budget toggle (Only visible for Expense transactions)
-              if (_selectedType == 'expense') ...[
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Deduct from Budget',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  subtitle: const Text(
-                    'Include this expense in monthly budget tracking and daily rollover',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  value: _isBudgetIncluded,
-                  activeColor: AppColors.expense,
-                  onChanged: (val) {
-                    setState(() {
-                      _isBudgetIncluded = val;
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-              ],
+              const SizedBox(height: 24),
 
               // Date Picker
               InkWell(
+                borderRadius: BorderRadius.circular(12),
                 onTap: _selectDate,
                 child: InputDecorator(
                   decoration: const InputDecoration(
@@ -1512,7 +1362,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   ),
                   child: Text(
                     DateFormat('MMMM dd, yyyy').format(_selectedDate),
-                    style: const TextStyle(fontSize: 14),
+                    style: text.bodyLarge,
                   ),
                 ),
               ),
@@ -1554,7 +1404,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   labelText: 'Recurrence',
                   prefixIcon: Icon(Icons.autorenew),
                 ),
-                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                style: text.dropdown,
                 items: _recurrenceOptions.map((opt) {
                   return DropdownMenuItem(value: opt, child: Text(opt.toUpperCase()));
                 }).toList(),
@@ -1575,6 +1425,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               // Recurrence End Date Picker
               if (_selectedRecurrence != 'none') ...[
                 InkWell(
+                  borderRadius: BorderRadius.circular(12),
                   onTap: _selectRecurrenceEndDate,
                   child: InputDecorator(
                     decoration: const InputDecoration(
@@ -1585,22 +1436,21 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       _selectedRecurrenceEndDate != null
                           ? DateFormat('MMMM dd, yyyy').format(_selectedRecurrenceEndDate!)
                           : 'Select end date',
-                      style: const TextStyle(fontSize: 14),
+                      style: text.bodyLarge,
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
               ],
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 8),
 
               // Save as Template switch (only when logging new transaction)
               if (widget.transaction == null) ...[
                 SwitchListTile(
                   value: _saveAsTemplate,
-                  activeColor: AppColors.expense,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Save as Quick-Add Template', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  title: const Text('Save as Quick-Add Template'),
                   onChanged: (val) {
                     setState(() {
                       _saveAsTemplate = val;
@@ -1612,21 +1462,21 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
 
               // Save Action Button
               ElevatedButton(
+                style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _save,
                 child: Text(widget.transaction == null ? 'Log Transaction' : 'Save Changes'),
               ),
               if (widget.transaction != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.expense,
-                    side: const BorderSide(color: AppColors.expense),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    foregroundColor: palette.expense,
+                    iconColor: palette.expense,
+                    minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: _delete,
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete Transaction', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Delete Transaction'),
                 ),
               ],
               SizedBox(height: MediaQuery.of(context).viewInsets.bottom),
@@ -1634,68 +1484,40 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 
-  Widget _buildTypeButton(String type, String label, Color color) {
-    final active = _selectedType == type;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  ({String label, bool selected, VoidCallback onTap, Color? color}) _typeSegment(String type, String label, Color? color) {
+    return (
+      label: label,
+      selected: _selectedType == type,
+      color: color,
+      onTap: () {
+        setState(() {
+          _selectedType = type;
+          _initializedMode = false;
 
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedType = type;
-            _initializedMode = false;
-            
-            // Re-evaluate defaults on type change
-            final categoriesState = ref.read(categoriesProvider);
-            if (!categoriesState.isLoading) {
-              final filtered = categoriesState.selectableCategories.where((cat) {
-                if (cat.parentId != null) return false;
-                if (_selectedType == 'income') {
-                  return cat.type == 'income' || cat.type == 'both' || cat.type == 'person';
-                } else if (_selectedType == 'expense') {
-                  return cat.type == 'expense' || cat.type == 'both' || cat.type == 'person';
-                }
-                return cat.type != 'person';
-              }).toList();
-              if (filtered.isNotEmpty) {
-                if (_selectedCategoryId == null || !filtered.any((c) => c.id == _selectedCategoryId)) {
-                  _selectedCategoryId = filtered.first.id;
-                  _selectedSubcategoryId = null;
-                }
+          // Re-evaluate defaults on type change
+          final categoriesState = ref.read(categoriesProvider);
+          if (!categoriesState.isLoading) {
+            final filtered = categoriesState.selectableCategories.where((cat) {
+              if (cat.parentId != null) return false;
+              if (_selectedType == 'income') {
+                return cat.type == 'income' || cat.type == 'both' || cat.type == 'person';
+              } else if (_selectedType == 'expense') {
+                return cat.type == 'expense' || cat.type == 'both' || cat.type == 'person';
+              }
+              return cat.type != 'person';
+            }).toList();
+            if (filtered.isNotEmpty) {
+              if (_selectedCategoryId == null || !filtered.any((c) => c.id == _selectedCategoryId)) {
+                _selectedCategoryId = filtered.first.id;
+                _selectedSubcategoryId = null;
               }
             }
-          });
-        },
-        child: Container(
-          height: 48,
-          decoration: BoxDecoration(
-            color: active 
-                ? color 
-                : (isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02)),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: active 
-                  ? color 
-                  : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-              width: 1,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                fontSize: 13,
-                ),
-            ),
-          ),
-        ),
-      ),
+          }
+        });
+      },
     );
   }
 
@@ -1718,7 +1540,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   }
 
   void _showQuickAddCategoryDialog(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
     String selectedType = _selectedType == 'transfer' ? 'expense' : _selectedType;
     String selectedColor = '757575'; // default Grey
@@ -1737,9 +1558,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final palette = AppPalette.of(context);
             return AlertDialog(
-              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
-              title: const Text('Quick Add Category', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              title: const Text('Quick Add Category'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1754,25 +1575,23 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       textCapitalization: TextCapitalization.sentences,
                     ),
                     const SizedBox(height: 16),
-                    const Text('Type', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    Text('Type', style: Theme.of(context).textTheme.labelMedium),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        _buildDialogTypeBtn(setDialogState, 'expense', 'Expense', AppColors.expense, selectedType, (type) {
-                          selectedType = type;
-                        }),
-                        const SizedBox(width: 8),
-                        _buildDialogTypeBtn(setDialogState, 'income', 'Income', isDark ? AppColors.income : AppColors.incomeLight, selectedType, (type) {
-                          selectedType = type;
-                        }),
-                        const SizedBox(width: 8),
-                        _buildDialogTypeBtn(setDialogState, 'both', 'Both', isDark ? AppColors.goldHighlightDk : AppColors.gold, selectedType, (type) {
-                          selectedType = type;
-                        }),
-                      ],
-                    ),
+                    SegmentTrack([
+                      for (final (type, label, color) in [
+                        ('expense', 'Expense', palette.expense),
+                        ('income', 'Income', palette.income),
+                        ('both', 'Both', null),
+                      ])
+                        (
+                          label: label,
+                          selected: selectedType == type,
+                          color: color,
+                          onTap: () => setDialogState(() => selectedType = type),
+                        ),
+                    ]),
                     const SizedBox(height: 16),
-                    const Text('Select Color', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    Text('Select Color', style: Theme.of(context).textTheme.labelMedium),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -1781,7 +1600,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                             color: Color(int.parse('0xFF${entry.value}')),
                             label: 'Colour ${entry.key + 1} of ${popularColors.length}',
                             selected: selectedColor == entry.value,
-                            ringColor: isDark ? Colors.white : Colors.black,
+                            ringColor: palette.ink,
                             onTap: () => setDialogState(() => selectedColor = entry.value),
                           ),
                       ],
@@ -1795,10 +1614,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.expense,
-                    foregroundColor: Colors.white,
-                  ),
                   onPressed: () async {
                     final name = nameController.text.trim();
                     if (name.isEmpty) return;
@@ -1832,45 +1647,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     );
   }
 
-  Widget _buildDialogTypeBtn(
-    StateSetter setDialogState,
-    String type,
-    String label,
-    Color color,
-    String currentSelectedType,
-    ValueChanged<String> onSelected,
-  ) {
-    final active = currentSelectedType == type;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setDialogState(() {
-            onSelected(type);
-          });
-        },
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(
-            color: active ? color : (isDark ? const Color(0xFF282838) : Colors.black.withValues(alpha: 0.02)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showQuickAddSubcategoryDialog(BuildContext context) {
     if (_selectedCategoryId == null) return;
 
@@ -1880,15 +1656,13 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       orElse: () => const Category(name: '', icon: 'category', color: '757575', isDefault: false),
     );
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
 
     showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
-          title: Text('Quick Add Sub-category under ${parentCat.name}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          title: Text('Quick Add Sub-category under ${parentCat.name}'),
           content: TextField(
             controller: nameController,
             decoration: const InputDecoration(
@@ -1903,10 +1677,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                foregroundColor: Colors.white,
-              ),
               onPressed: () async {
                 final name = nameController.text.trim();
                 if (name.isEmpty) return;
@@ -1938,15 +1708,13 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   }
 
   void _showQuickAddPersonDialog(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
 
     showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
-          title: const Text('Quick Add Person', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          title: const Text('Quick Add Person'),
           content: TextField(
             controller: nameController,
             decoration: const InputDecoration(
@@ -1961,10 +1729,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                foregroundColor: Colors.white,
-              ),
               onPressed: () async {
                 final name = nameController.text.trim();
                 if (name.isEmpty) return;
@@ -1997,7 +1761,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   }
 
   void _showQuickAddAccountDialog(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameController = _ownedController();
     final balanceController = _ownedController('0');
     String selectedType = 'Bank';
@@ -2011,8 +1774,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? AppColors.dialogDark : Colors.white,
-              title: const Text('Quick Add Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              title: const Text('Quick Add Account'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2032,7 +1794,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                       decoration: const InputDecoration(
                         labelText: 'Account Type',
                       ),
-                      dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                      style: Theme.of(context).textTheme.dropdown,
                       items: types.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
                       onChanged: (val) {
                         if (val != null) {
@@ -2059,10 +1821,6 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.expense,
-                    foregroundColor: Colors.white,
-                  ),
                   onPressed: () async {
                     final name = nameController.text.trim();
                     if (name.isEmpty) return;

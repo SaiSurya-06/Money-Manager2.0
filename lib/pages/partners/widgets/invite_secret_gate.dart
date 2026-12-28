@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../widgets/common/notice.dart';
+
 /// Keeps the invite code off screen, and its copy and share actions out of
 /// reach, until the user has been told that the code itself grants access (#74).
 class InviteSecretGate extends StatefulWidget {
@@ -43,15 +45,14 @@ class _InviteSecretGateState extends State<InviteSecretGate> {
   @override
   Widget build(BuildContext context) {
     if (!_revealed) {
-      return OutlinedButton.icon(
+      return FilledButton.icon(
         onPressed: _reveal,
         icon: const Icon(Icons.lock_outline),
         label: const Text('Show invite code'),
       );
     }
     return Column(children: [
-      const Text(_warning,
-          textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+      const Notice(icon: Icons.lock_outline, child: Text(_warning)),
       const SizedBox(height: 16),
       widget.child,
     ]);

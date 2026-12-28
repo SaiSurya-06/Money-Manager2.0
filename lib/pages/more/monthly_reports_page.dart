@@ -5,6 +5,12 @@ import 'package:printing/printing.dart';
 
 import '../../core/services/monthly_pdf_report_service.dart';
 import '../../providers/auth_provider.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/empty_state.dart';
+import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/notice.dart';
+import '../../widgets/common/page_hero.dart';
 
 class MonthlyReportsPage extends ConsumerWidget {
   const MonthlyReportsPage({super.key});
@@ -14,14 +20,15 @@ class MonthlyReportsPage extends ConsumerWidget {
     final auth = ref.watch(authProvider);
     final profileId = auth.profile?.id;
     return Scaffold(
-      appBar: AppBar(title: const Text('Monthly Financial Reports')),
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(flexibleSpace: const GlassBar(), title: const Text('Monthly Financial Reports')),
       body: auth.status == AuthStatus.authenticated && profileId != null
           ? _MonthlyReportBrowser(
               key: ValueKey(profileId),
               profileId: profileId,
               currency: auth.profile?.preferredCurrency ?? 'INR',
             )
-          : const Center(child: Text('Sign in to view monthly reports.')),
+          : const EmptyState('Sign in to view monthly reports.', icon: Icons.lock_outline),
     );
   }
 }
@@ -120,9 +127,11 @@ class _MonthlyReportBrowserState extends State<_MonthlyReportBrowser> {
       }
       await Navigator.of(context).push<void>(MaterialPageRoute(
         builder: (_) => Scaffold(
+          backgroundColor: Colors.transparent,
           appBar: AppBar(title: Text(_title(report))),
           body: PdfPreview(
             build: (_) async => bytes,
+            scrollViewDecoration: const BoxDecoration(), // the page's own light, not the preview's grey
             allowPrinting: false,
             allowSharing: false,
             canChangePageFormat: false,
@@ -158,85 +167,151 @@ class _MonthlyReportBrowserState extends State<_MonthlyReportBrowser> {
     final now = DateTime.now();
     // A month that has not started has nothing to report.
     final atCurrentMonth = !_month.isBefore(DateTime(now.year, now.month));
+    final text = Theme.of(context).textTheme;
+    final failed = _status?.startsWith('Could not') ?? false;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.none, // the hero and what scrolls up are seen through the bar
+      padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
       children: [
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            IconButton(
-              tooltip: 'Previous month',
-              onPressed: _busy
-                  ? null
-                  : () => setState(
-                      () => _month = DateTime(_month.year, _month.month - 1)),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Text(DateFormat.yMMMM().format(_month),
-                style: Theme.of(context).textTheme.titleLarge),
-            IconButton(
-              tooltip: 'Next month',
-              onPressed: _busy || atCurrentMonth
-                  ? null
-                  : () => setState(
-                      () => _month = DateTime(_month.year, _month.month + 1)),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-        if (_busy) const LinearProgressIndicator(),
-        if (_status != null)
-          Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(_status!),
-              )),
-        if (selected.isEmpty && !_busy)
-          const ListTile(title: Text('No available report for this month')),
-        for (final report in selected)
-          ListTile(
-            title: Text(_title(report)),
-            onTap: _busy ? null : () => _useAsset(report, 'Open'),
-            trailing: PopupMenuButton<String>(
-              enabled: !_busy,
-              tooltip: 'Actions for ${_title(report)}',
-              onSelected: (action) => _useAsset(report, action),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'Open', child: Text('Open')),
-                PopupMenuItem(value: 'Share', child: Text('Share')),
-                PopupMenuItem(value: 'Print', child: Text('Print')),
-              ],
-            ),
+        PageHero(
+          padding: const EdgeInsets.fromLTRB(16, 8, 4, 24), // the last arrow's own padding makes up the margin
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(DateFormat.yMMMM().format(_month), style: text.headlineMedium),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Previous month',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(
+                            () => _month = DateTime(_month.year, _month.month - 1)),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  IconButton(
+                    tooltip: 'Next month',
+                    onPressed: _busy || atCurrentMonth
+                        ? null
+                        : () => setState(
+                            () => _month = DateTime(_month.year, _month.month + 1)),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+              // Its room stays when it goes, so nothing below it jumps.
+              Container(
+                height: 8,
+                margin: const EdgeInsets.only(top: 8, right: 12),
+                child: _busy
+                    ? const LinearProgressIndicator(borderRadius: BorderRadius.all(Radius.circular(4)))
+                    : null,
+              ),
+              if (_status != null && !failed)
+                Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8, right: 12),
+                      child: Text(_status!, style: text.bodyMedium),
+                    )),
+            ],
           ),
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton(
-              onPressed:
-                  _busy ? null : () => _generate(replace: selected.isNotEmpty),
-              child: Text(selected.isEmpty ? 'Generate' : 'Regenerate'),
-            ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _showHistory = !_showHistory),
-              child: Text(
-                  _showHistory ? 'Hide report history' : 'Show report history'),
-            ),
-          ],
         ),
-        if (_showHistory)
-          for (final month in historic)
-            ListTile(
-              title:
-                  Text(DateFormat.yMMMM().format(DateTime.parse('$month-01'))),
-              selected: month == _monthKey,
-              onTap: _busy
-                  ? null
-                  : () => setState(() => _month = DateTime.parse('$month-01')),
-            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (failed) ...[
+                Semantics(
+                  liveRegion: true,
+                  child: Notice(
+                    icon: Icons.error_outline,
+                    color: AppPalette.of(context).expense,
+                    child: Text(_status!),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (selected.isEmpty)
+                Visibility(
+                  visible: !_busy,
+                  maintainSize: true, // or the buttons below jump up by its height while a report is made
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: const EmptyState('No available report for this month', icon: Icons.picture_as_pdf_outlined),
+                )
+              else
+                GlassmorphismCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (final (i, report) in selected.indexed) ...[
+                        if (i > 0) const Divider(indent: 72),
+                        ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4), // the menu pads itself
+                          leading: const IconTile(Icons.picture_as_pdf_outlined),
+                          title: Text(_title(report), style: text.titleSmall),
+                          onTap: _busy ? null : () => _useAsset(report, 'Open'),
+                          trailing: PopupMenuButton<String>(
+                            enabled: !_busy,
+                            tooltip: 'Actions for ${_title(report)}',
+                            onSelected: (action) => _useAsset(report, action),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'Open', child: Text('Open')),
+                              PopupMenuItem(value: 'Share', child: Text('Share')),
+                              PopupMenuItem(value: 'Print', child: Text('Print')),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed:
+                    _busy ? null : () => _generate(replace: selected.isNotEmpty),
+                child: Text(selected.isEmpty ? 'Generate' : 'Regenerate'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _showHistory = !_showHistory),
+                child: Text(
+                    _showHistory ? 'Hide report history' : 'Show report history'),
+              ),
+              if (_showHistory && historic.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                GlassmorphismCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (final (i, month) in historic.indexed) ...[
+                        if (i > 0) const Divider(indent: 16),
+                        ListTile(
+                          title:
+                              Text(DateFormat.yMMMM().format(DateTime.parse('$month-01'))),
+                          selected: month == _monthKey,
+                          onTap: _busy
+                              ? null
+                              : () => setState(() => _month = DateTime.parse('$month-01')),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }

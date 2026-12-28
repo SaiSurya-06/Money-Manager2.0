@@ -6,6 +6,7 @@ import '../../models/budget.dart';
 import '../../core/finance/ledger_rules.dart';
 import '../../widgets/common/analytics_load_guard.dart';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -20,7 +21,8 @@ import '../../providers/monthly_budget_summary_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../models/category.dart';
 import '../../models/transaction.dart';
-import '../../widgets/common/premium_background.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import '../../core/utils/motion.dart';
@@ -362,8 +364,19 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
       final boundary = _repaintKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) return;
       
-      final image = await boundary.toImage(pixelRatio: 3.0);
+      final canvasColor = AppPalette.of(context).canvas;
+      final tab = await boundary.toImage(pixelRatio: 3.0);
+      // On screen the tab lies on the page's light, so on its own it is see-through; the image gets the plain page.
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..drawColor(canvasColor, BlendMode.src)
+        ..drawImage(tab, Offset.zero, Paint());
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(tab.width, tab.height);
+      picture.dispose();
+      tab.dispose();
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (byteData == null) return;
       
       final pngBytes = byteData.buffer.asUint8List();
@@ -404,8 +417,6 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
     // The chip shows the filter that is applied: both read the same provider (Audit v2 #63).
     final selectedRange = ref.watch(analyticsDateRangeProvider);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     // The spinner is for the first load only; a reload after an edit keeps the screen,
     // its scroll position and inputs, and the figures update in place (Audit v2 #34).
     final bool isLoading = (analyticsState.isLoading && !analyticsState.hasData) ||
@@ -414,159 +425,172 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
 
     if (isLoading) {
       return Scaffold(
+        backgroundColor: Colors.transparent,
         appBar: AppBar(title: const Text('Trend Analytics')),
-        body: const Center(
-          child: CircularProgressIndicator(color: AppColors.expense),
-        ),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: Row(
+        flexibleSpace: const GlassBar(),
+        title: const Row(
           children: [
-            Image.asset('assets/logo.png', height: 26, width: 26),
-            const SizedBox(width: 8),
+            LogoTile(),
+            SizedBox(width: 8),
             // Opened as Trend Analytics; Advanced Analytics is the other screen (AN-14).
-            const Text('Trend Analytics'),
+            Flexible(child: Text('Trend Analytics')),
           ],
         ),
+        // The load guard below replaces the figures before anything has loaded; these controls go with them.
+        bottom: analyticsState.errorMessage != null && !analyticsState.hasData ? null : _controls(selectedRange),
       ),
-      body: AnalyticsLoadGuard(child: PremiumBackground(
+      body: AnalyticsLoadGuard(
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
           duration: entranceDuration(context),
           curve: Curves.easeOutQuart,
-          builder: (context, value, child) {
-            return Transform.translate(
-              offset: Offset(0, 30 * (1 - value)),
-              child: Opacity(
-                opacity: value,
-                child: child,
+          builder: (context, value, child) => Opacity(opacity: value, child: child),
+          // Active Tab View (Wrapped inside RepaintBoundary for Sharing)
+          child: RepaintBoundary(
+            key: _repaintKey,
+            child: SizedBox.expand(
+              child: SingleChildScrollView(
+                clipBehavior: Clip.none, // the hero and what scrolls up are seen through the bar
+                padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
+                child: () {
+                  switch (_activeTab) {
+                    case 0:
+                      return const OverviewTab();
+                    case 1:
+                      return const ChartsTab();
+                    case 2:
+                      return const BudgetsTab();
+                    case 3:
+                      return const ProjectionsTab();
+                    case 4:
+                      return const MerchantsTagsTab();
+                    case 5:
+                      return const MonthlyReportsTab();
+                    case 6:
+                      return const TrendsTab();
+                    case 7:
+                      return const LifestyleInflationTab();
+                    default:
+                      return const SizedBox.shrink();
+                  }
+                }(),
               ),
-            );
-          },
-          child: Column(
-            children: [
-               // Date Range Selector Banner / Share Action Bar
-               Padding(
-                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                 child: Row(
-                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                   children: [
-                     FilterChip(
-                       avatar: Icon(Icons.date_range, size: 16, color: selectedRange != null ? Colors.white : Colors.grey),
-                       // The other tabs show this month and its comparisons, so say what the range filters (AN-02).
-                       label: Text.rich(
-                         TextSpan(
-                           text: selectedRange == null
-                               ? "Filter by Date Range"
-                               : "${DateFormat('MMM dd, yyyy').format(selectedRange.start)} - ${DateFormat('MMM dd, yyyy').format(selectedRange.end)}",
-                           children: const [
-                             TextSpan(
-                               text: '\nMerchants & Tags and Trends only',
-                               style: TextStyle(fontSize: 9, fontWeight: FontWeight.normal),
-                             ),
-                           ],
-                         ),
-                         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                       ),
-                       onSelected: (_) => _selectCustomDateRange(),
-                       selected: selectedRange != null,
-                       selectedColor: AppColors.expense,
-                     ),
-                     if (selectedRange != null)
-                       IconButton(
-                         icon: const Icon(Icons.clear, size: 18),
-                         onPressed: () {
-                           ref.read(analyticsDateRangeProvider.notifier).state = null;
-                         },
-                         tooltip: 'Reset Filter',
-                       ),
-                     const Spacer(),
-                     IconButton(
-                       icon: const Icon(Icons.share, size: 18),
-                       onPressed: _shareTabAsImage,
-                       tooltip: 'Share current view as image',
-                     ),
-                   ],
-                 ),
-               ),
-               // Pill tabs selector
-              Container(
-                height: 48,
-                margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _buildTabPill(0, 'Overview', Icons.analytics_outlined),
-                    _buildTabPill(1, 'Charts', Icons.bar_chart_outlined),
-                    _buildTabPill(2, 'Budgets & MoM', Icons.compare_arrows_outlined),
-                    _buildTabPill(3, 'Projections', Icons.timeline_outlined),
-                    _buildTabPill(4, 'Merchants & Tags', Icons.tag_outlined),
-                    _buildTabPill(5, 'Monthly Reports', Icons.picture_as_pdf_outlined),
-                    _buildTabPill(6, 'Trends', Icons.trending_up),
-                    _buildTabPill(7, 'Lifestyle Inflation', Icons.local_fire_department),
-                  ],
-                ),
-              ),
-
-              // Active Tab View (Wrapped inside solid container and RepaintBoundary for Sharing)
-              Expanded(
-                child: RepaintBoundary(
-                  key: _repaintKey,
-                  child: Container(
-                    color: isDark ? const Color(0xFF0F0F1A) : Colors.grey[100],
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      child: () {
-                        switch (_activeTab) {
-                          case 0:
-                            return const OverviewTab();
-                          case 1:
-                            return const ChartsTab();
-                          case 2:
-                            return const BudgetsTab();
-                          case 3:
-                            return const ProjectionsTab();
-                          case 4:
-                            return const MerchantsTagsTab();
-                          case 5:
-                            return const MonthlyReportsTab();
-                          case 6:
-                            return const TrendsTab();
-                          case 7:
-                            return const LifestyleInflationTab();
-                          default:
-                            return const SizedBox.shrink();
-                        }
-                      }(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      )),
+      ),
+    );
+  }
+
+  /// The date filter with the share button, and the tabs. They are part of the app bar's glass.
+  PreferredSizeWidget _controls(DateTimeRange? selectedRange) {
+    final text = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final filterHeight = math.max(48.0, scaler.scale(32) + 16);
+    final tabsHeight = math.max(48.0, scaler.scale(20) + 28);
+    return PreferredSize(
+      preferredSize: Size.fromHeight(filterHeight + tabsHeight + 8),
+      child: Column(
+        children: [
+          Container(
+            height: filterHeight,
+            padding: const EdgeInsets.only(left: 16, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: FilterChip(
+                          avatar: Icon(Icons.date_range,
+                              color: selectedRange == null ? null : AppPalette.of(context).gold),
+                          avatarBoxConstraints: const BoxConstraints.tightFor(width: 16), // or as wide as two lines are high
+                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6), // in line with the tabs' symbols below
+                          // The other tabs show this month and its comparisons, so say what the range filters (AN-02).
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text.rich(
+                              TextSpan(
+                                text: selectedRange == null
+                                    ? "Filter by Date Range"
+                                    : "${DateFormat('MMM dd, yyyy').format(selectedRange.start)} - ${DateFormat('MMM dd, yyyy').format(selectedRange.end)}",
+                                children: [
+                                  TextSpan(text: '\nMerchants & Tags and Trends only', style: text.labelSmall),
+                                ],
+                              ),
+                              maxLines: 2, // a chip allows one, which hid the second
+                            ),
+                          ),
+                          showCheckmark: false,
+                          onSelected: (_) => _selectCustomDateRange(),
+                          selected: selectedRange != null,
+                        ),
+                      ),
+                      if (selectedRange != null)
+                        IconButton(
+                          icon: const Icon(Icons.clear, size: 20),
+                          onPressed: () {
+                            ref.read(analyticsDateRangeProvider.notifier).state = null;
+                          },
+                          tooltip: 'Reset Filter',
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.share, size: 20),
+                  onPressed: _shareTabAsImage,
+                  tooltip: 'Share current view as image',
+                ),
+              ],
+            ),
+          ),
+          Container(
+            height: tabsHeight,
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                _buildTabPill(0, 'Overview', Icons.analytics_outlined),
+                _buildTabPill(1, 'Charts', Icons.bar_chart_outlined),
+                _buildTabPill(2, 'Budgets & MoM', Icons.compare_arrows_outlined),
+                _buildTabPill(3, 'Projections', Icons.timeline_outlined),
+                _buildTabPill(4, 'Merchants & Tags', Icons.tag_outlined),
+                _buildTabPill(5, 'Monthly Reports', Icons.picture_as_pdf_outlined),
+                _buildTabPill(6, 'Trends', Icons.trending_up),
+                _buildTabPill(7, 'Lifestyle Inflation', Icons.local_fire_department),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildTabPill(int index, String label, IconData icon) {
     final active = _activeTab == index;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8.0),
+      padding: const EdgeInsets.only(right: 8),
       child: Builder(builder: (chipContext) => ChoiceChip(
         label: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: active ? Colors.white : Colors.grey),
-            const SizedBox(width: 6),
+            Icon(icon, size: 16, color: active ? palette.gold : palette.muted),
+            const SizedBox(width: 8),
             Text(label),
           ],
         ),
+        showCheckmark: false,
         selected: active,
         onSelected: (selected) {
           if (selected) {
@@ -575,13 +599,6 @@ class _TrendAnalyticsPageState extends ConsumerState<TrendAnalyticsPage> {
             Scrollable.ensureVisible(chipContext, alignment: 0.5, duration: const Duration(milliseconds: 250));
           }
         },
-        selectedColor: AppColors.expense,
-        backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.04),
-        labelStyle: TextStyle(
-          color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-          fontWeight: active ? FontWeight.bold : FontWeight.normal,
-          fontSize: 12,
-        ),
       )),
     );
   }

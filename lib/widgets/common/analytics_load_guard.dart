@@ -15,7 +15,7 @@ class AnalyticsLoadGuard extends ConsumerWidget {
     if (error == null) return child;
     final notice = Material(
       color: Theme.of(context).colorScheme.errorContainer,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       child: ListTile(
         leading: const Icon(Icons.error_outline),
         title: Text(hasData ? '$error Showing the last figures that loaded.' : error),
@@ -27,11 +27,11 @@ class AnalyticsLoadGuard extends ConsumerWidget {
       ),
     );
     if (!hasData) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: notice));
+      return Center(child: Padding(padding: const EdgeInsets.all(16), child: notice));
     }
     return Stack(children: [
       child,
-      Positioned(left: 12, right: 12, bottom: 12, child: notice),
+      Positioned(left: 16, right: 16, bottom: 16, child: notice),
     ]);
   }
 }

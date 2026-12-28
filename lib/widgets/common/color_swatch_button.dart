@@ -43,7 +43,13 @@ class ColorSwatchButton extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: selected ? Border.all(color: ringColor, width: 2) : null,
               ),
-              child: selected ? Icon(Icons.check, size: size * 0.55, color: Colors.white) : null,
+              child: selected
+                  ? Icon(
+                      Icons.check,
+                      size: size / 2,
+                      color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
+                    )
+                  : null,
             ),
           ),
         ),

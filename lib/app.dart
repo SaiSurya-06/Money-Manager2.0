@@ -292,16 +292,17 @@ class _MoneyManagerAppState extends ConsumerState<MoneyManagerApp>
         darkTheme: AppTheme.darkTheme,
         themeMode: themeMode,
         home: Scaffold(
+          backgroundColor: Colors.transparent,
           body: Center(
             child: authState.errorMessage == null
-                ? const CircularProgressIndicator(color: AppColors.expense)
+                ? const CircularProgressIndicator()
                 : Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(authState.errorMessage!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         FilledButton(
                           onPressed: ref.read(authProvider.notifier).checkProfile,
                           child: const Text('Retry'),

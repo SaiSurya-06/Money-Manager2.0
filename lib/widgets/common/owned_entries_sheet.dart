@@ -64,7 +64,7 @@ class _OwnedEntriesSheetState extends State<OwnedEntriesSheet> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expense, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(dialog, true),
             child: const Text('Undo'),
           ),
@@ -83,19 +83,20 @@ class _OwnedEntriesSheetState extends State<OwnedEntriesSheet> {
   @override
   Widget build(BuildContext context) {
     final entries = _entries;
+    final text = Theme.of(context).textTheme;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
+            SizedBox(width: double.infinity, child: Text(widget.title, style: text.titleLarge)),
+            const SizedBox(height: 16),
             if (entries == null)
               const Center(child: CircularProgressIndicator())
             else if (entries.isEmpty)
-              const Text('Nothing recorded yet.', style: TextStyle(color: Colors.grey))
+              Text('Nothing recorded yet.', style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted))
             else
               Flexible(
                 child: ListView(
@@ -103,7 +104,7 @@ class _OwnedEntriesSheetState extends State<OwnedEntriesSheet> {
                   children: [
                     for (final e in entries)
                       ListTile(
-                        dense: true,
+                        contentPadding: EdgeInsets.zero,
                         title: Text('${_label(e)}  ${CurrencyFormatter.format((e['amount_minor'] as int) / 100, widget.currency)}'),
                         subtitle: Text('${e['date']}'),
                         trailing: IconButton(

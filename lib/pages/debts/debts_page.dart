@@ -7,13 +7,18 @@ import '../../providers/debts_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../models/debt_loan.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/status_pill.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/owned_entries_sheet.dart';
 import '../../widgets/common/picker_theme.dart';
 import '../../models/account.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
+import '../../widgets/common/menu_text.dart';
 
 /// A yearly rate as typed, with up to two decimals: 8.65, 10, 10.35.
 String _rate(double percent) => NumberFormat('0.##').format(percent);
@@ -27,10 +32,9 @@ class DebtsPage extends ConsumerStatefulWidget {
 
 class _DebtsPageState extends ConsumerState<DebtsPage> {
   void _openAddDebtSheet([DebtLoan? debt]) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => DebtFormSheet(debt: debt),
     );
   }
@@ -50,7 +54,7 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
   }
 
   void _showHistory(DebtLoan debt, String currency) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => OwnedEntriesSheet(
@@ -72,233 +76,188 @@ class _DebtsPageState extends ConsumerState<DebtsPage> {
     final debtsState = ref.watch(debtsProvider);
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final activeAccounts = ref.watch(accountsProvider).activeAccounts;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Debt & Loan Tracker'),
+        flexibleSpace: const GlassBar(),
+        title: const BarTitle('Debt & Loan Tracker'),
         actions: [
-          IconButton(tooltip: 'Add', 
+          IconButton(
+            tooltip: 'Add',
             onPressed: () => _openAddDebtSheet(),
             icon: const Icon(Icons.add_circle_outline),
           ),
         ],
       ),
-      body: debtsState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
-          : debtsState.debts.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.credit_score_outlined, size: 64, color: Colors.grey.withValues(alpha: 0.5)),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'No loans or debts tracked yet.',
-                        style: TextStyle(color: Colors.grey, fontSize: 14),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () => _openAddDebtSheet(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Debt / Loan'),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16.0),
-                  children: [
-                    StrategyComparisonCard(
-                        debts: [for (final d in debtsState.debts) d.withLinkedBalance(activeAccounts)],
-                        currency: currency),
-                    ...debtsState.debts.map((stored) {
-                      // A linked debt shows what its account owes; the form still edits what is stored.
-                      final debt = stored.withLinkedBalance(activeAccounts);
-                      final paidAmount = (debt.originalAmount - debt.balance).clamp(0.0, double.infinity);
-                      final progress = debt.originalAmount > 0 
-                          ? (paidAmount / debt.originalAmount).clamp(0.0, 1.0)
-                          : 0.0;
-                      
-                      final payoffMonths = debt.monthsToPayoff;
-                      final totalInterest = debt.totalInterestPaid;
+      // The hero stays in place while the debts below it reload after a change.
+      body: ListView(
+        clipBehavior: Clip.none, // the hero is also painted behind the app bar
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          const PageHero(child: PageName('Debt & Loan Tracker')),
+          if (debtsState.isLoading)
+            const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+          else if (debtsState.debts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 64),
+              child: EmptyState(
+                'No loans or debts tracked yet.',
+                icon: Icons.credit_score_outlined,
+                action: ElevatedButton.icon(
+                  onPressed: () => _openAddDebtSheet(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add Debt / Loan'),
+                ),
+              ),
+            )
+          else ...[
+            StrategyComparisonCard(
+                debts: [for (final d in debtsState.debts) d.withLinkedBalance(activeAccounts)],
+                currency: currency),
+            ...debtsState.debts.map((stored) {
+              // A linked debt shows what its account owes; the form still edits what is stored.
+              final debt = stored.withLinkedBalance(activeAccounts);
+              final paidAmount = (debt.originalAmount - debt.balance).clamp(0.0, double.infinity);
+              final progress = debt.originalAmount > 0
+                  ? (paidAmount / debt.originalAmount).clamp(0.0, 1.0)
+                  : 0.0;
 
-                      return Padding(
-                        key: ValueKey(debt.id), // an open schedule stays with its own debt
-                        padding: const EdgeInsets.only(bottom: 16.0),
-                        child: TiltCardGesture(
-                          onTap: () => _openAddDebtSheet(stored),
-                          child: GlassmorphismCard(
-                            padding: const EdgeInsets.all(18.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
+              final payoffMonths = debt.monthsToPayoff;
+              final totalInterest = debt.totalInterestPaid;
+
+              return Padding(
+                key: ValueKey(debt.id), // an open schedule stays with its own debt
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: GlassmorphismCard(
+                  padding: EdgeInsets.zero,
+                  child: InkWell(
+                    onTap: () => _openAddDebtSheet(stored),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(child: Text(debt.name, style: text.titleMedium)),
+                                  const SizedBox(width: 8),
+                                  StatusPill(debt.type.toUpperCase().replaceAll('_', ' ')),
+                                ],
+                              ),
+                              for (final account in activeAccounts)
+                                if (account.id == debt.linkedAccountId)
+                                  Text('Linked to ${account.name}', style: text.bodySmall),
+                              const SizedBox(height: 4),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  CurrencyFormatter.format(debt.balance, currency),
+                                  style: text.titleLarge?.copyWith(color: palette.expense),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Progress bar
+                          LinearProgressIndicator(value: progress, borderRadius: BorderRadius.circular(4)),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 8,
+                            children: [
+                              Text('Paid: ${CurrencyFormatter.format(paidAmount, currency)}', style: text.bodySmall),
+                              Text(
+                                'Goal: ${CurrencyFormatter.format(debt.originalAmount, currency)} (${(progress * 100).toStringAsFixed(0)}%)',
+                                style: text.bodySmall,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Projections
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end, // figures stay level when a label wraps
+                            children: [
+                              for (final (label, value, flex) in [
+                                ('Interest Rate', '${_rate(debt.interestRate)}%', 3),
+                                ('Monthly Payment', CurrencyFormatter.format(debt.monthlyPayment, currency), 4),
+                                ('Start Date', DateFormat('MMM yyyy').format(debt.startDate), 3),
+                              ])
+                                Expanded(
+                                  flex: flex,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          debt.name,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          debt.type.toUpperCase().replaceAll('_', ' '),
-                                          style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold, letterSpacing: 1.0),
-                                        ),
-                                        for (final account in activeAccounts)
-                                          if (account.id == debt.linkedAccountId)
-                                            Text(
-                                              'Linked to ${account.name}',
-                                              style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                            ),
+                                        Text(label, style: text.labelMedium),
+                                        const SizedBox(height: 4),
+                                        FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: text.titleSmall)),
                                       ],
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.expense.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        CurrencyFormatter.format(debt.balance, currency),
-                                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.expense, fontSize: 15),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                
-                                // Progress bar
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Paid: ${CurrencyFormatter.format(paidAmount, currency)}',
-                                      style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                    ),
-                                    Text(
-                                      'Goal: ${CurrencyFormatter.format(debt.originalAmount, currency)} (${(progress * 100).toStringAsFixed(0)}%)',
-                                      style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: LinearProgressIndicator(
-                                    value: progress,
-                                    minHeight: 6,
-                                    backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.04),
-                                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.expense),
                                   ),
                                 ),
-                                const SizedBox(height: 16),
-
-                                // Projections
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text('Interest Rate', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                                        const SizedBox(height: 2),
-                                        Text('${_rate(debt.interestRate)}%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                      ],
-                                    ),
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text('Monthly Payment', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                                        const SizedBox(height: 2),
-                                        Text(CurrencyFormatter.format(debt.monthlyPayment, currency), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                      ],
-                                    ),
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text('Start Date', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                                        const SizedBox(height: 2),
-                                        Text(DateFormat('MMM yyyy').format(debt.startDate), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                const Divider(height: 24, thickness: 0.5),
-
-                                // Amortization Schedule Details
-                                AmortizationScheduleWidget(debt: debt, currency: currency),
-
-                                const Divider(height: 24, thickness: 0.5),
-
-                                // Timeline payoff projections
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.hourglass_empty, size: 16, color: Colors.grey),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: Text(
-                                              payoffMonths == -1
-                                                  ? 'Will never pay off with current payment.'
-                                                  : payoffMonths == 0
-                                                      ? 'Paid off'
-                                                      : 'Timeline: $payoffMonths months (Interest: ${CurrencyFormatter.format(totalInterest, currency)})',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w500,
-                                                color: payoffMonths == -1 ? Colors.orange : Colors.grey,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      onPressed: () => _showHistory(debt, currency),
-                                      icon: const Icon(Icons.history, size: 18),
-                                      tooltip: 'Payment history',
-                                    ),
-                                    IconButton(
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: AppColors.expense.withValues(alpha: 0.1),
-                                        foregroundColor: AppColors.expense,
-                                      ),
-                                      onPressed: () => _showRecordPaymentDialog(debt, currency),
-                                      icon: const Icon(Icons.payment, size: 18),
-                                      tooltip: 'Record Payment',
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                            ],
                           ),
-                        ),
-                      );
-                    }),
-                  ],
+                          const SizedBox(height: 16),
+
+                          // Amortization Schedule Details
+                          AmortizationScheduleWidget(debt: debt, currency: currency),
+                          const SizedBox(height: 8),
+
+                          // Timeline payoff projections
+                          Row(
+                            children: [
+                              Icon(Icons.hourglass_empty, size: 16, color: palette.muted),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  payoffMonths == -1
+                                      ? 'Will never pay off with current payment.'
+                                      : payoffMonths == 0
+                                          ? 'Paid off'
+                                          : 'Timeline: $payoffMonths months (Interest: ${CurrencyFormatter.format(totalInterest, currency)})',
+                                  style: text.bodyMedium?.copyWith(color: payoffMonths == -1 ? palette.gold : null),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                color: palette.muted,
+                                onPressed: () => _showHistory(debt, currency),
+                                icon: const Icon(Icons.history),
+                                tooltip: 'Payment history',
+                              ),
+                              IconButton(
+                                style: IconButton.styleFrom(
+                                  backgroundColor: palette.goldTint,
+                                  foregroundColor: palette.gold,
+                                  fixedSize: const Size.square(48),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                onPressed: () => _showRecordPaymentDialog(debt, currency),
+                                icon: const Icon(Icons.payment),
+                                tooltip: 'Record Payment',
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-    );
-  }
-}
-
-class TiltCardGesture extends StatelessWidget {
-  final Widget child;
-  final VoidCallback onTap;
-  const TiltCardGesture({super.key, required this.child, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: child,
+              );
+            }),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -355,17 +314,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
       initialDate: _selectedDate,
       firstDate: InputRules.dateLimits(_selectedDate).first,
       lastDate: InputRules.dateLimits(_selectedDate).last,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.expense,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: pickerTheme,
     );
     if (picked != null) {
       setState(() => _selectedDate = picked);
@@ -431,8 +380,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
-        title: const Text('Delete Debt Tracker', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: const Text('Delete Debt Tracker'),
         content: const Text('Are you sure you want to delete this debt tracker?'),
         actions: [
           TextButton(
@@ -441,7 +389,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.expense,
+              backgroundColor: AppColors.expenseDark,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
@@ -464,7 +412,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     // Cards, and accounts that are in debt (a loan kept as an account).
     final linkable = ref.watch(accountsProvider).accounts
         .where((a) => a.id == widget.debt?.linkedAccountId ||
@@ -472,111 +421,88 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         .toList();
     final link = linkable.any((a) => a.id == _linkedAccountId) ? _linkedAccountId! : 0;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.insetDark : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
+    return Padding(
+      // Outside the scroll view, so a focused field is never left behind the keyboard.
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
+              Text(widget.debt == null ? 'Track Debt / Loan' : 'Edit Debt Details', style: text.titleLarge),
               const SizedBox(height: 16),
-              Text(
-                widget.debt == null ? 'Track Debt / Loan' : 'Edit Debt Details',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              
+
               TextFormField(
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Name (e.g. Home Loan)', prefixIcon: Icon(Icons.badge_outlined)),
+                decoration: const InputDecoration(
+                  labelText: 'Name (e.g. Home Loan)',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
                 validator: (val) => val == null || val.trim().isEmpty ? 'Please enter a name' : null,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 value: _selectedType,
                 decoration: const InputDecoration(labelText: 'Type', prefixIcon: Icon(Icons.category_outlined)),
-                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
-                items: _types.map((type) => DropdownMenuItem(value: type, child: Text(type.replaceAll('_', ' ').toUpperCase()))).toList(),
+                style: text.dropdown,
+                items: _types
+                    .map((type) => DropdownMenuItem(
+                          value: type,
+                          child: MenuText(type.replaceAll('_', ' ').toUpperCase()),
+                        ))
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedType = val);
                 },
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _originalAmountController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Original Debt', prefixIcon: Icon(Icons.money)),
-                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _balanceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Current Balance', prefixIcon: Icon(Icons.account_balance_wallet)),
-                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
-                    ),
-                  ),
-                ],
+              // One amount to a line: at half the width their labels were cut off.
+              TextFormField(
+                controller: _originalAmountController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Original Debt',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                ),
+                validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _balanceController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Current Balance',
+                  prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                ),
+                validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid amount' : null,
+              ),
+              const SizedBox(height: 16),
 
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _interestController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Interest Rate %',
-                        prefixIcon: Icon(Icons.percent),
-                        // The payoff maths reads the rate as yearly.
-                        helperText: '% a year. Cards often show a monthly rate: 3.5% a month is 42% a year.',
-                        helperMaxLines: 4,
-                      ),
-                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid rate' : null,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _paymentController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Monthly Payment', prefixIcon: Icon(Icons.payment)),
-                      validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid payment' : null,
-                    ),
-                  ),
-                ],
+              TextFormField(
+                controller: _interestController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Interest Rate %',
+                  prefixIcon: Icon(Icons.percent),
+                  // The payoff maths reads the rate as yearly.
+                  helperText: '% a year. Cards often show a monthly rate: 3.5% a month is 42% a year.',
+                  helperMaxLines: 4,
+                ),
+                validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid rate' : null,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _paymentController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Monthly Payment', prefixIcon: Icon(Icons.payment)),
+                validator: (val) => (double.tryParse(val ?? '') ?? -1) < 0 ? 'Invalid payment' : null,
               ),
               const SizedBox(height: 16),
 
@@ -588,16 +514,15 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   prefixIcon: Icon(Icons.link),
                   helperText: 'Choose the card or loan account that holds this same debt. '
                       'Net worth then counts it once, using that account\'s balance.',
-                  helperMaxLines: 3,
+                  helperMaxLines: 5,
                 ),
-                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
+                style: text.dropdown,
                 items: [
-                  const DropdownMenuItem(value: 0, child: Text('Not linked')),
+                  const DropdownMenuItem(value: 0, child: MenuText('Not linked')),
                   for (final a in linkable)
                     DropdownMenuItem(
                       value: a.id!,
-                      child: Text(a.isArchived ? '${a.name} (archived)' : a.name,
-                          overflow: TextOverflow.ellipsis),
+                      child: MenuText(a.isArchived ? '${a.name} (archived)' : a.name),
                     ),
                 ],
                 onChanged: (val) => setState(() => _linkedAccountId = val == 0 ? null : val),
@@ -605,30 +530,34 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               const SizedBox(height: 16),
 
               InkWell(
+                borderRadius: BorderRadius.circular(12),
                 onTap: _selectDate,
                 child: InputDecorator(
-                  decoration: const InputDecoration(labelText: 'Start Date', prefixIcon: Icon(Icons.calendar_today)),
-                  child: Text(DateFormat('MMMM dd, yyyy').format(_selectedDate), style: const TextStyle(fontSize: 14)),
+                  decoration: const InputDecoration(
+                    labelText: 'Start Date',
+                    prefixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                  child: Text(DateFormat('MMMM dd, yyyy').format(_selectedDate), style: text.bodyLarge),
                 ),
               ),
               const SizedBox(height: 24),
 
               ElevatedButton(
+                style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _busy ? null : () => _once(_save),
                 child: Text(widget.debt == null ? 'Track Debt' : 'Save Changes'),
               ),
               if (widget.debt != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.expense,
-                    side: const BorderSide(color: AppColors.expense),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    foregroundColor: palette.expense,
+                    iconColor: palette.expense,
+                    minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: _busy ? null : () => _once(_delete),
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Stop Tracking', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Stop Tracking'),
                 ),
               ],
             ],
@@ -653,8 +582,9 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+
     // Calculate schedule
     final List<Map<String, dynamic>> schedule = [];
     double tempBalance = widget.debt.balance;
@@ -677,8 +607,7 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
               : paymentMinor < interestMinor
                   ? 'The monthly payment does not cover the interest, so this debt will keep growing.'
                   : 'The payment only covers the interest, so the balance stays the same.',
-          style: TextStyle(
-              fontSize: 12, color: paymentMinor < interestMinor ? AppColors.expense : Colors.grey),
+          style: text.bodySmall?.copyWith(color: paymentMinor < interestMinor ? palette.expense : null),
         ),
       );
     }
@@ -701,90 +630,79 @@ class _AmortizationScheduleWidgetState extends State<AmortizationScheduleWidget>
 
     if (schedule.isEmpty) return const SizedBox.shrink();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkWell(
-          onTap: () => setState(() => _isExpanded = !_isExpanded),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Amortization Schedule (Next 12 Mos)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                ),
-                Icon(
-                  _isExpanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: Colors.grey,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (_isExpanded) ...[
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.02),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.withValues(alpha: 0.15)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Table(
-              columnWidths: const {
-                0: FlexColumnWidth(2),
-                1: FlexColumnWidth(2),
-                2: FlexColumnWidth(2),
-                3: FlexColumnWidth(2.5),
-              },
-              children: [
-                TableRow(
+    // Material, not a Container, so the tap ripples on the well and is clipped to it.
+    return Material(
+      color: palette.well,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            child: InkWell(
+              onTap: () => setState(() => _isExpanded = !_isExpanded),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   children: [
-                    _buildHeaderCell('Month'),
-                    _buildHeaderCell('Principal'),
-                    _buildHeaderCell('Interest'),
-                    _buildHeaderCell('Remaining'),
+                    Expanded(child: Text('Amortization Schedule (Next 12 Mos)', style: text.labelLarge)),
+                    const SizedBox(width: 8),
+                    Icon(_isExpanded ? Icons.expand_less : Icons.expand_more, color: palette.muted),
                   ],
                 ),
-                ...schedule.map((row) => TableRow(
-                  children: [
-                    _buildCell(row['month'] as String),
-                    _buildCell(CurrencyFormatter.format(row['principal'] as double, widget.currency)),
-                    _buildCell(CurrencyFormatter.format(row['interest'] as double, widget.currency)),
-                    _buildCell(CurrencyFormatter.format(row['remaining'] as double, widget.currency)),
-                  ],
-                )),
-              ],
+              ),
             ),
           ),
+          if (_isExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              // Amounts too long for the width shrink the table as a whole, so all its columns keep one size.
+              child: LayoutBuilder(
+                builder: (context, box) => FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: box.maxWidth),
+                    child: Table(
+                      defaultColumnWidth: const IntrinsicColumnWidth(flex: 2),
+                      columnWidths: const {3: IntrinsicColumnWidth(flex: 2.5)},
+                      children: [
+                        TableRow(
+                          children: [
+                            _buildCell('Month', text.labelMedium, first: true),
+                            _buildCell('Principal', text.labelMedium),
+                            _buildCell('Interest', text.labelMedium),
+                            _buildCell('Remaining', text.labelMedium),
+                          ],
+                        ),
+                        ...schedule.map((row) {
+                          final style = text.bodySmall?.copyWith(color: palette.ink);
+                          return TableRow(
+                            children: [
+                              _buildCell(row['month'] as String, style, first: true),
+                              _buildCell(CurrencyFormatter.format(row['principal'] as double, widget.currency), style),
+                              _buildCell(CurrencyFormatter.format(row['interest'] as double, widget.currency), style),
+                              _buildCell(CurrencyFormatter.format(row['remaining'] as double, widget.currency), style),
+                            ],
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
-      ],
-    );
-  }
-
-  Widget _buildHeaderCell(String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
-        textAlign: TextAlign.center,
       ),
     );
   }
 
-  Widget _buildCell(String text) {
+  /// The month reads from the left; the amounts line up on the right so they can be compared.
+  Widget _buildCell(String value, TextStyle? style, {bool first = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 10),
-        textAlign: TextAlign.center,
-      ),
+      padding: EdgeInsets.fromLTRB(first ? 0 : 8, 4, 0, 4),
+      child: Text(value, textAlign: first ? TextAlign.left : TextAlign.right, style: style),
     );
   }
 }
@@ -800,106 +718,51 @@ class StrategyComparisonCard extends StatelessWidget {
     final owed = [for (final d in debts) if (d.balanceMinorUnits > 0) d];
     if (owed.length < 2) return const SizedBox.shrink();
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+    final text = Theme.of(context).textTheme;
+
     // Sort for Snowball (smallest balance first)
     final snowballList = List<DebtLoan>.from(owed)..sort((a, b) => a.balance.compareTo(b.balance));
-    
+
     // Sort for Avalanche (highest interest rate first)
     final avalancheList = List<DebtLoan>.from(owed)..sort((a, b) => b.interestRate.compareTo(a.interestRate));
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: GlassmorphismCard(
-        padding: const EdgeInsets.all(16),
-        color: isDark ? AppColors.dialogDark.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.02),
-        borderColor: AppColors.expense.withValues(alpha: 0.2),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
-              children: [
-                Icon(Icons.analytics_outlined, color: AppColors.expense, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  'Debt Payoff Strategy Guide',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Compare two popular payoff strategies for your current debts:',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
+            Text('Debt Payoff Strategy Guide', style: text.titleMedium),
+            const SizedBox(height: 4),
+            Text('Compare two popular payoff strategies for your current debts:', style: text.bodySmall),
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Snowball
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '❄️ Debt Snowball',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: isDark ? Colors.blue.shade300 : Colors.blue.shade700,
-                          ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Pay smallest balance first for quick wins and motivation.',
-                        style: TextStyle(fontSize: 10, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
-                      ...snowballList.map((d) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          '- ${d.name} (${CurrencyFormatter.format(d.balance, currency)})',
-                          style: const TextStyle(fontSize: 10),
-                        ),
-                      )),
-                      _outcome(DebtLoan.payoffPlan(snowballList)),
-                    ],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Snowball
+                  Expanded(
+                    child: _strategy(
+                      context,
+                      '❄️ Debt Snowball',
+                      DebtLoan.payoffPlan(snowballList),
+                      'Pay smallest balance first for quick wins and motivation.',
+                      [for (final d in snowballList) '- ${d.name} (${CurrencyFormatter.format(d.balance, currency)})'],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 16),
-                // Avalanche
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '⚡ Debt Avalanche',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: isDark ? Colors.amber.shade300 : Colors.amber.shade700,
-                          ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Pay highest interest first. Mathematically saves the most interest.',
-                        style: TextStyle(fontSize: 10, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text('PAYOFF ORDER:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
-                      ...avalancheList.map((d) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          '- ${d.name} (${_rate(d.interestRate)}%)',
-                          style: const TextStyle(fontSize: 10),
-                        ),
-                      )),
-                      _outcome(DebtLoan.payoffPlan(avalancheList)),
-                    ],
+                  const SizedBox(width: 8),
+                  // Avalanche
+                  Expanded(
+                    child: _strategy(
+                      context,
+                      '⚡ Debt Avalanche',
+                      DebtLoan.payoffPlan(avalancheList),
+                      'Pay highest interest first. Mathematically saves the most interest.',
+                      [for (final d in avalancheList) '- ${d.name} (${_rate(d.interestRate)}%)'],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -907,16 +770,44 @@ class StrategyComparisonCard extends StatelessWidget {
     );
   }
 
-  /// What the order gives at today's payments, each finished payment passed on.
-  Widget _outcome(({int months, int interestMinor, DebtLoan? stuck}) plan) => Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          plan.stuck == null
-              ? 'Debt-free in ${plan.months} months, interest ${CurrencyFormatter.format(plan.interestMinor / 100, currency)}'
-              : 'Not debt-free at these payments: raise the payment on ${plan.stuck!.name}',
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-        ),
-      );
+  /// One order: what it gives at today's payments, each finished payment passed on, then how it works.
+  Widget _strategy(BuildContext context, String name, ({int months, int interestMinor, DebtLoan? stuck}) plan,
+      String advice, List<String> order) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: palette.well, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, style: text.titleSmall),
+          const SizedBox(height: 4),
+          if (plan.stuck == null) ...[
+            Text('Debt-free in ${plan.months} months, interest', style: text.titleMedium),
+            // On its own line it shrinks when it is long; inside the sentence it broke between two digits.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                CurrencyFormatter.format(plan.interestMinor / 100, currency),
+                maxLines: 1,
+                style: text.titleMedium,
+              ),
+            ),
+          ] else
+            Text(
+              'Not debt-free at these payments: raise the payment on ${plan.stuck!.name}',
+              style: text.titleMedium,
+            ),
+          const SizedBox(height: 8),
+          Text(advice, style: text.bodySmall),
+          const SizedBox(height: 8),
+          Text('PAYOFF ORDER:', style: text.labelMedium),
+          for (final line in order) Text(line, style: text.bodySmall?.copyWith(color: palette.ink)),
+        ],
+      ),
+    );
+  }
 }
 
 /// Records a payment towards a debt. It owns its amount field, and the button
@@ -1043,6 +934,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
         .toList();
     final selected = eligible.where((a) => a.id == (_accountId ?? eligible.firstOrNull?.id)).firstOrNull;
     final amountMinor = _amountMinor, interestMinor = _interestMinor;
+    final text = Theme.of(context).textTheme;
     return AlertDialog(
       scrollable: true,
       title: Text('Record Payment to ${debt.name}'),
@@ -1050,18 +942,28 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Current Balance: ${CurrencyFormatter.format(debt.balance, currency)}',
-            style: const TextStyle(fontSize: 13, color: Colors.grey),
+          Text.rich(
+            TextSpan(
+              text: 'Current Balance: ',
+              style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted),
+              children: [TextSpan(text: CurrencyFormatter.format(debt.balance, currency), style: text.titleMedium)],
+            ),
           ),
-          const SizedBox(height: 16),
-          const Text('Source Account', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 24),
           DropdownButtonFormField<int>(
             key: ValueKey(selected?.id),
             value: selected?.id,
-            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-            items: eligible.map((acc) => DropdownMenuItem(value: acc.id, child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'))).toList(),
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Source Account'),
+            style: text.dropdown,
+            items: eligible.map((acc) => DropdownMenuItem(
+              value: acc.id,
+              // Shrinks rather than losing the end of the name or of the amount.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, currency)})'),
+              ),
+            )).toList(),
             onChanged: _saving ? null : (val) {
               if (val != null) setState(() => _accountId = val);
             },
@@ -1069,6 +971,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
           const SizedBox(height: 16),
           TextFormField(
             controller: _amountController,
+            style: text.displaySmall,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
@@ -1077,7 +980,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
             ),
           ),
           if (_splitsInterest) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _interestController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1086,7 +989,7 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
                 labelText: 'Interest part',
                 prefixIcon: Icon(Icons.percent),
                 helperText: 'One month’s interest on the balance. Change it to match your loan statement.',
-                helperMaxLines: 3,
+                helperMaxLines: 5,
               ),
             ),
             if (amountMinor > 0 && interestMinor >= 0 && interestMinor <= amountMinor) ...[
@@ -1094,19 +997,20 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
               Text(
                 '${CurrencyFormatter.format(interestMinor / 100, currency)} goes to interest and '
                 '${CurrencyFormatter.format((amountMinor - interestMinor) / 100, currency)} lowers the balance.',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                style: text.bodyMedium,
               ),
             ],
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           InkWell(
+            borderRadius: BorderRadius.circular(12),
             onTap: _saving ? null : _pickDate,
             child: InputDecorator(
               decoration: const InputDecoration(
                 labelText: 'Payment date',
-                prefixIcon: Icon(Icons.calendar_today),
+                prefixIcon: Icon(Icons.calendar_today_outlined),
               ),
-              child: Text(DateFormat('MMMM dd, yyyy').format(_date ?? DateTime.now())),
+              child: Text(DateFormat('MMMM dd, yyyy').format(_date ?? DateTime.now()), style: text.bodyLarge),
             ),
           ),
         ],
@@ -1117,10 +1021,6 @@ class _DebtPaymentDialogState extends ConsumerState<DebtPaymentDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.expense,
-            foregroundColor: Colors.white,
-          ),
           onPressed: selected == null || _saving ? null : () => _submit(selected),
           child: const Text('Save'),
         ),

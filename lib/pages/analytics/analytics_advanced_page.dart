@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import '../../widgets/common/analytics_load_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +9,11 @@ import '../../providers/auth_provider.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../core/analytics/advanced_analytics_queries.dart';
 import '../../core/database/database.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/menu_text.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/status_pill.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
@@ -87,22 +92,15 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     return future;
   }
 
-  Widget _loadError(String what) => Center(
-        // Scrolls when the guide card leaves little room (small screens, large text).
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('Could not load $what.', style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => setState(() {
-                _loadCompare();
-                _loadYoY();
-                _loadTimeline();
-              }),
-              child: const Text('Retry'),
-            ),
-          ]),
+  Widget _loadError(String what) => EmptyState(
+        'Could not load $what.',
+        action: TextButton(
+          onPressed: () => setState(() {
+            _loadCompare();
+            _loadYoY();
+            _loadTimeline();
+          }),
+          child: const Text('Retry'),
         ),
       );
 
@@ -118,48 +116,43 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     showDialog<void>(
       context: context,
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final text = Theme.of(context).textTheme;
+        final palette = AppPalette.of(context);
         return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1A1A2E) : Colors.white,
           title: const Text('Analytics Insights'),
           content: SizedBox(
             width: double.maxFinite,
-            child: ListView.builder(
+            child: ListView.separated(
               shrinkWrap: true,
               itemCount: analyticsState.aiRecommendations.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 16),
               itemBuilder: (context, index) {
                 final rec = analyticsState.aiRecommendations[index];
-                final color = rec.type == 'warning' ? const Color(0xFFFF9800)
-                    : rec.type == 'saving' ? const Color(0xFF4CAF50)
-                    : const Color(0xFF1E88E5);
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: color.withValues(alpha: 0.2)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                final color = rec.type == 'warning' ? palette.expense
+                    : rec.type == 'saving' ? palette.income
+                    : palette.gold;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      rec.type == 'warning' ? Icons.warning_amber_rounded
+                          : rec.type == 'saving' ? Icons.savings
+                          : Icons.info_outline,
+                      color: color,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            rec.type == 'warning' ? Icons.warning_amber_rounded
-                                : rec.type == 'saving' ? Icons.savings
-                                : Icons.info_outline,
-                            color: color,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(child: Text(rec.title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: color))),
+                          Text(rec.title, style: text.titleSmall),
+                          const SizedBox(height: 4),
+                          Text(rec.description, style: text.bodyMedium?.copyWith(color: palette.muted)),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(rec.description, style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54)),
-                    ],
-                  ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -177,7 +170,6 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     final analyticsState = ref.watch(analyticsProvider);
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     ref.listen(transactionsProvider.select((s) => s.transactions), (_, __) {
       setState(() {
         _loadCompare();
@@ -189,6 +181,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     final tabs = ['Trends', 'Compare', 'YoY', 'Category Timeline'];
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Advanced Analytics'),
         actions: [
@@ -203,80 +196,76 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         tween: Tween<double>(begin: 0.0, end: 1.0),
         duration: entranceDuration(context),
         curve: Curves.easeOutQuart,
-        builder: (context, value, child) {
-          return Transform.translate(
-            offset: Offset(0, 30 * (1 - value)),
-            child: Opacity(
-              opacity: value,
-              child: child,
-            ),
-          );
-        },
-        child: Column(
-          children: [
-            // Layman Guide Card
-            _buildGuideCard(isDark),
+        builder: (context, value, child) => Opacity(opacity: value, child: child),
+        child: StandingHero(
+          hero: PageHero(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Layman Guide Card
+                _buildGuideCard(),
+                const SizedBox(height: 8),
 
-            // Tabs
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: List.generate(tabs.length, (i) {
-                  final isSelected = _selectedTab == i;
-                  return Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _selectedTab = i),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isSelected ? AppColors.expense : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isSelected ? AppColors.expense : Colors.grey.withValues(alpha: 0.2),
-                          ),
+                // Tabs
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 16, right: 8), // the four just fit a common phone
+                  child: Row(
+                    spacing: 8,
+                    children: List.generate(tabs.length, (i) {
+                      return Builder(
+                        builder: (chipContext) => ChoiceChip(
+                          label: Text(tabs[i]),
+                          showCheckmark: false,
+                          selected: _selectedTab == i,
+                          onSelected: (_) {
+                            setState(() => _selectedTab = i);
+                            // As on Trend Analytics a tab half past the screen edge comes fully into view. Only the
+                            // strip moves: on a low screen the page scrolls too, and has to stay where it is.
+                            Scrollable.of(chipContext).position.ensureVisible(chipContext.findRenderObject()!,
+                                alignment: 0.5, duration: const Duration(milliseconds: 250));
+                          },
                         ),
-                        child: Text(
-                          tabs[i],
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : (isDark ? Colors.white54 : Colors.black38),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
+                      );
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          child: Column(
+            children: [
+              // The YoY tab has its hairline under its own month field.
+              if (_selectedTab != 2) const ScrollHairline(),
+
+              // Tab Content
+              Expanded(
+                child: _selectedTab == 0
+                    ? _buildTrendsTab(analyticsState, currency)
+                    : _selectedTab == 1
+                        ? _buildCompareTab(currency)
+                        : _selectedTab == 2
+                            ? _buildYoYTab(currency)
+                            : _buildCategoryTimelineTab(currency),
               ),
-            ),
-            const SizedBox(height: 12),
-
-            // Tab Content
-            Expanded(
-              child: _selectedTab == 0
-                  ? _buildTrendsTab(analyticsState, currency, isDark)
-                  : _selectedTab == 1
-                      ? _buildCompareTab(currency, isDark)
-                      : _selectedTab == 2
-                          ? _buildYoYTab(currency, isDark)
-                          : _buildCategoryTimelineTab(currency, isDark),
-            ),
-          ],
+            ],
+          ),
         ),
       )),
     );
   }
 
-  Widget _buildTrendsTab(AnalyticsState state, String currency, bool isDark) {
+  Widget _buildTrendsTab(AnalyticsState state, String currency) {
     // Every category is listed, so check whether any row would be drawn (AN-11).
     if (state.categoryTrends.every((t) => t.monthlyAverage <= 0 && t.currentMonthSpend <= 0)) {
-      return const Center(child: Text('No trend data available.', style: TextStyle(color: Colors.grey)));
+      return const EmptyState('No trend data available.', icon: Icons.trending_up);
     }
 
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
       itemCount: state.categoryTrends.length,
       itemBuilder: (context, index) {
         final trend = state.categoryTrends[index];
@@ -289,44 +278,41 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         final isOver = diff > 0;
         // No finished month to compare with: a percentage would mean nothing.
         final isNew = trend.monthlyAverage <= 0;
-        final badgeColor = isNew ? const Color(0xFF1E88E5) : (isOver ? AppColors.expense : const Color(0xFF4CAF50));
+        final badgeColor = isNew ? null : (isOver ? palette.expense : palette.income);
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
           child: GlassmorphismCard(
-            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(trend.categoryName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        isNew ? 'New' : '${isOver ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: badgeColor,
-                        ),
-                      ),
+                    Expanded(
+                      child: Text(trend.categoryName,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusPill(
+                      isNew ? 'New' : '${isOver ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
+                      color: badgeColor,
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  spacing: 16,
                   children: [
-                    _trendMetric('Monthly Avg', CurrencyFormatter.format(trend.monthlyAverage, currency), isDark),
-                    _trendMetric('Current', CurrencyFormatter.format(trend.currentMonthSpend, currency), isDark),
-                    _trendMetric('3-Mo Rolling', CurrencyFormatter.format(trend.threeMonthRollingAverage, currency), isDark),
-                    _trendMetric('Projected', CurrencyFormatter.format(trend.projectedMonthEnd, currency), isDark),
+                    _trendMetric('Monthly Avg', CurrencyFormatter.format(trend.monthlyAverage, currency)),
+                    _trendMetric('Current', CurrencyFormatter.format(trend.currentMonthSpend, currency)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 16,
+                  children: [
+                    _trendMetric('3-Mo Rolling', CurrencyFormatter.format(trend.threeMonthRollingAverage, currency)),
+                    _trendMetric('Projected', CurrencyFormatter.format(trend.projectedMonthEnd, currency), lead: true),
                   ],
                 ),
               ],
@@ -337,20 +323,28 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _trendMetric(String label, String value, bool isDark) {
-    return Column(
-      children: [
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(value, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : Colors.black87)),
-        ),
-      ],
+  /// Half a row of a Trends card.
+  Widget _trendMetric(String label, String value, {bool lead = false}) {
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: text.labelMedium),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: lead ? text.titleSmall : text.labelLarge),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildCompareTab(String currency, bool isDark) {
+  Widget _buildCompareTab(String currency) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     return FutureBuilder<Map<String, List<Map<String, dynamic>>>>(
       future: _compareFuture,
       builder: (context, snapshot) {
@@ -366,69 +360,66 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
 
         final entries = merged.entries.toList()..sort((a, b) => b.value['current']!.compareTo(a.value['current']!));
 
-
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
           children: [
-            Row(
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
               children: [
                 // Both stop at today's day of the month (AN-03).
-                _legendDot(const Color(0xFF1E88E5), 'This month so far', isDark),
-                const SizedBox(width: 16),
-                _legendDot(Colors.grey, 'Same days last month', isDark),
+                _legendDot(AppColors.gold, 'This month so far'),
+                _legendDot(palette.muted, 'Same days last month'),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             if (entries.isEmpty)
-              const Center(child: Text('No data for comparison.', style: TextStyle(color: Colors.grey)))
+              const EmptyState('No data for comparison.', icon: Icons.compare_arrows)
             else
               ...entries.map((e) {
                 final cur = e.value['current']!;
                 final prev = e.value['previous']!;
                 final diff = cur - prev;
 
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: GlassmorphismCard(
-                    padding: const EdgeInsets.all(14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        const SizedBox(height: 10),
+                        Text(e.key, style: text.titleSmall),
+                        const SizedBox(height: 12),
                         Row(
+                          spacing: 8,
                           children: [
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('Current', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
-                                  Text(CurrencyFormatter.format(cur, currency), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  _legendDot(AppColors.gold, 'Current', style: text.labelMedium),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(CurrencyFormatter.format(cur, currency), style: text.titleMedium),
+                                  ),
                                 ],
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: (diff > 0 ? AppColors.expense : const Color(0xFF4CAF50)).withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '${diff > 0 ? '+' : ''}${CurrencyFormatter.format(diff, currency)}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: diff > 0 ? AppColors.expense : const Color(0xFF4CAF50),
-                                ),
-                              ),
+                            StatusPill(
+                              '${diff > 0 ? '+' : ''}${CurrencyFormatter.format(diff, currency)}',
+                              color: diff > 0 ? palette.expense : palette.income,
                             ),
-                            const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Text('Previous', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
-                                  Text(CurrencyFormatter.format(prev, currency), style: TextStyle(fontSize: 13, color: isDark ? Colors.white54 : Colors.black38)),
+                                  _legendDot(palette.muted, 'Previous', style: text.labelMedium),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(CurrencyFormatter.format(prev, currency),
+                                        style: text.titleMedium?.copyWith(color: palette.muted)),
+                                  ),
                                 ],
                               ),
                             ),
@@ -445,7 +436,9 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _buildYoYTab(String currency, bool isDark) {
+  Widget _buildYoYTab(String currency) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final months = [
       'January', 'February', 'March', 'April', 'May', 'June',
       'July', 'August', 'September', 'October', 'November', 'December'
@@ -455,42 +448,29 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
       children: [
         // Month Selector Header
         Padding(
-          padding: const EdgeInsets.only(left: 16, right: 16, top: 12, bottom: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'YoY Month:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              DropdownButton<int>(
-                value: _selectedYoYMonth,
-                dropdownColor: isDark ? AppColors.dialogDark : Colors.white,
-                underline: const SizedBox(),
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  ),
-                items: List.generate(12, (index) {
-                  return DropdownMenuItem<int>(
-                    value: index + 1,
-                    child: Text(months[index]),
-                  );
-                }),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() {
-                      _selectedYoYMonth = val;
-                      _loadYoY();
-                    });
-                  }
-                },
-              ),
-            ],
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: DropdownButtonFormField<int>(
+            value: _selectedYoYMonth,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'YoY Month:'),
+            style: text.dropdown,
+            items: List.generate(12, (index) {
+              return DropdownMenuItem<int>(
+                value: index + 1,
+                child: MenuText(months[index]),
+              );
+            }),
+            onChanged: (val) {
+              if (val != null) {
+                setState(() {
+                  _selectedYoYMonth = val;
+                  _loadYoY();
+                });
+              }
+            },
           ),
         ),
-        const Divider(height: 1),
+        SizedBox(key: ValueKey(_selectedYoYMonth), height: 1, child: const GlassBar(depth: 1)),
         Expanded(
           child: FutureBuilder<List<Map<String, dynamic>>>(
             future: _yoyFuture,
@@ -504,117 +484,102 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
 
               final allZero = yoyData.every((d) => (d['income'] as double) == 0 && (d['expenses'] as double) == 0);
               if (allZero) {
-                return const Center(
-                  child: Text('No YoY data available for this month.', style: TextStyle(color: Colors.grey)),
-                );
+                return const EmptyState('No YoY data available for this month.', icon: Icons.calendar_month);
               }
 
               return ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
                 children: [
+                  // The latest year leads, then the chart, then the years before it, newest first.
+                  _buildYoYCard(yoyData.last, currency, leads: true),
+                  const SizedBox(height: 8),
+
                   // Bar chart for YoY
                   GlassmorphismCard(
-                    padding: const EdgeInsets.all(16),
-                    child: SizedBox(
-                      height: 200,
-                      child: BarChart(
-                        BarChartData(
-                          alignment: BarChartAlignment.spaceAround,
-                          barGroups: yoyData.asMap().entries.map((e) {
-                            final idx = e.key;
-                            final data = e.value;
-                            return BarChartGroupData(
-                              x: idx,
-                              barRods: [
-                                BarChartRodData(
-                                  toY: data['income'] as double,
-                                  color: const Color(0xFF4CAF50),
-                                  width: 16,
-                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                                ),
-                                BarChartRodData(
-                                  toY: data['expenses'] as double,
-                                  color: AppColors.expense,
-                                  width: 16,
-                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                                ),
-                              ],
-                            );
-                          }).toList(),
-                          titlesData: FlTitlesData(
-                            show: true,
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                getTitlesWidget: (val, meta) {
-                                  final idx = val.toInt();
-                                  if (idx < yoyData.length) {
-                                    // Fix: Show the year instead of repeating the month name!
-                                    return Text(
-                                      yoyData[idx]['year'] as String,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.white70 : Colors.black87,
-                                        ),
-                                    );
-                                  }
-                                  return const Text('');
-                                },
-                              ),
-                            ),
-                            leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          ),
-                          borderData: FlBorderData(show: false),
-                          gridData: const FlGridData(show: false),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _legendDot(const Color(0xFF4CAF50), 'Income', isDark),
-                      const SizedBox(width: 16),
-                      _legendDot(AppColors.expense, 'Expenses', isDark),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Detail cards
-                  ...yoyData.reversed.map((data) { // Reversed to show latest year first in list details
-                    final income = data['income'] as double;
-                    final expenses = data['expenses'] as double;
-                    final net = data['net'] as double;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: GlassmorphismCard(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          spacing: 16,
                           children: [
-                            Text(
-                              yoyCardTitle(data['month'] as int, data['year'] as String, DateTime.now()),
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                _yoyMetric('Income', CurrencyFormatter.format(income, currency), const Color(0xFF4CAF50)),
-                                _yoyMetric('Expenses', CurrencyFormatter.format(expenses, currency), AppColors.expense),
-                                _yoyMetric('Net', CurrencyFormatter.format(net, currency), net >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
-                              ],
-                            ),
+                            _legendDot(palette.incomeMark, 'Income'),
+                            _legendDot(palette.expenseMark, 'Expenses'),
                           ],
                         ),
-                      ),
-                    );
-                  }),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          height: 200,
+                          child: BarChart(
+                            BarChartData(
+                              alignment: BarChartAlignment.spaceAround,
+                              barTouchData: BarTouchData(
+                                touchTooltipData: BarTouchTooltipData(
+                                  getTooltipColor: (_) => palette.raised,
+                                  tooltipBorder: BorderSide(color: palette.line),
+                                  getTooltipItem: (_, __, rod, ___) => BarTooltipItem(
+                                    CurrencyFormatter.format(rod.toY, currency),
+                                    text.labelMedium!.copyWith(color: palette.ink),
+                                  ),
+                                ),
+                              ),
+                              barGroups: yoyData.asMap().entries.map((e) {
+                                final idx = e.key;
+                                final data = e.value;
+                                return BarChartGroupData(
+                                  x: idx,
+                                  barRods: [
+                                    BarChartRodData(
+                                      toY: data['income'] as double,
+                                      color: palette.incomeMark,
+                                      width: 12,
+                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                                    ),
+                                    BarChartRodData(
+                                      toY: data['expenses'] as double,
+                                      color: palette.expenseMark,
+                                      width: 12,
+                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                                    ),
+                                  ],
+                                );
+                              }).toList(),
+                              titlesData: FlTitlesData(
+                                show: true,
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    reservedSize: _axisRoom,
+                                    getTitlesWidget: (val, meta) {
+                                      final idx = val.toInt();
+                                      if (idx < yoyData.length) {
+                                        // Fix: Show the year instead of repeating the month name!
+                                        return Padding(
+                                          padding: const EdgeInsets.only(top: 4),
+                                          child: Text(yoyData[idx]['year'] as String, style: text.labelSmall),
+                                        );
+                                      }
+                                      return const Text('');
+                                    },
+                                  ),
+                                ),
+                                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                              ),
+                              borderData: _baseline,
+                              gridData: const FlGridData(show: false),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Detail cards
+                  for (final data in yoyData.reversed.skip(1)) ...[ // Reversed to show latest year first
+                    const SizedBox(height: 8),
+                    _buildYoYCard(data, currency, leads: false),
+                  ],
                 ],
               );
             },
@@ -624,17 +589,62 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _yoyMetric(String label, String value, Color color) {
+  /// One year's figures. The latest year [leads] with its net; the years before it are one quiet row.
+  Widget _buildYoYCard(Map<String, dynamic> data, String currency, {required bool leads}) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    final income = data['income'] as double;
+    final expenses = data['expenses'] as double;
+    final net = data['net'] as double;
+    final figure = leads ? text.titleMedium : text.titleSmall;
+    final netMetric = _yoyMetric('Net', CurrencyFormatter.format(net, currency),
+        net >= 0 ? palette.income : palette.expense, leads ? text.displaySmall : figure);
+
+    return GlassmorphismCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            yoyCardTitle(data['month'] as int, data['year'] as String, DateTime.now()),
+            style: text.titleSmall,
+          ),
+          const SizedBox(height: 12),
+          if (leads) ...[netMetric, const SizedBox(height: 12)],
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: _yoyMetric('Income', CurrencyFormatter.format(income, currency), palette.income, figure),
+              ),
+              Expanded(
+                child: _yoyMetric('Expenses', CurrencyFormatter.format(expenses, currency), palette.expense, figure),
+              ),
+              if (!leads) Expanded(child: netMetric),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _yoyMetric(String label, String value, Color color, TextStyle? style) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-        const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color))),
+        Text(label, style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, style: style?.copyWith(color: color)),
+        ),
       ],
     );
   }
 
-  Widget _buildCategoryTimelineTab(String currency, bool isDark) {
+  Widget _buildCategoryTimelineTab(String currency) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _timelineFuture,
       builder: (context, snapshot) {
@@ -642,7 +652,7 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         final rawData = snapshot.data!;
 
-        if (rawData.isEmpty) return const Center(child: Text('No category timeline data.', style: TextStyle(color: Colors.grey)));
+        if (rawData.isEmpty) return const EmptyState('No category timeline data.', icon: Icons.timeline);
 
         // Group by category
         final Map<String, List<Map<String, dynamic>>> byCategory = {};
@@ -655,14 +665,14 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
         final months = rawData.map((r) => r['month'] as String).toSet().toList()..sort();
 
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
           children: [
             ...byCategory.entries.map((entry) {
               final catName = entry.key;
               final catData = entry.value;
               final colorHex = catData.first['color'] as String;
               final hex = '0xFF$colorHex';
-              final catColor = Color(int.tryParse(hex) ?? 0xFF757575);
+              final catColor = palette.legible(Color(int.tryParse(hex) ?? 0xFF757575));
 
               // Map month -> amount; two categories with this name add up (MISS-5).
               final Map<String, double> monthAmounts = {};
@@ -675,75 +685,110 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
               for (int i = 0; i < months.length; i++) {
                 spots.add(FlSpot(i.toDouble(), monthAmounts[months[i]] ?? 0.0));
               }
+              final highest = spots.fold(0.0, (high, spot) => math.max(high, spot.y));
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 16),
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
                 child: GlassmorphismCard(
-                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        spacing: 8,
                         children: [
-                          Container(width: 4, height: 18, decoration: BoxDecoration(color: catColor, borderRadius: BorderRadius.circular(2))),
-                          const SizedBox(width: 8),
-                          Text(catName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(color: catColor, shape: BoxShape.circle),
+                          ),
+                          Expanded(
+                            child: Text(catName,
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
-                        height: 100,
+                        height: 104,
                         child: spots.length >= 2
-                            ? LineChart(
-                                LineChartData(
-                                  gridData: const FlGridData(show: false),
-                                  titlesData: FlTitlesData(
-                                    show: true,
-                                    leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                    bottomTitles: AxisTitles(
-                                      sideTitles: SideTitles(
-                                        showTitles: true,
-                                        // One label per month; a fractional step repeated each month's name (AN-10).
-                                        interval: 1,
-                                        getTitlesWidget: (val, meta) {
-                                          final idx = val.toInt();
-                                          if (idx < months.length) {
-                                            final m = DateTime.parse('${months[idx]}-01');
-                                            return Text(DateFormat('MMM').format(m), style: const TextStyle(fontSize: 10));
-                                          }
-                                          return const Text('');
-                                        },
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12), // half of the first and the last month
+                                child: LineChart(
+                                  LineChartData(
+                                    // The line below is zero, or the lowest month would look like one without spending.
+                                    minY: 0,
+                                    maxY: highest > 0 ? highest * 1.1 : 1,
+                                    gridData: const FlGridData(show: false),
+                                    lineTouchData: LineTouchData(
+                                      touchTooltipData: LineTouchTooltipData(
+                                        getTooltipColor: (_) => palette.raised,
+                                        tooltipBorder: BorderSide(color: palette.line),
+                                          getTooltipItems: (touched) => [
+                                          for (final spot in touched)
+                                            LineTooltipItem(
+                                              CurrencyFormatter.format(spot.y, currency),
+                                              text.labelMedium!.copyWith(color: palette.ink),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  borderData: FlBorderData(show: false),
-                                  lineBarsData: [
-                                    LineChartBarData(
-                                      spots: spots,
-                                      isCurved: true,
-                                      color: catColor,
-                                      barWidth: 2,
-                                      isStrokeCapRound: true,
-                                      dotData: FlDotData(
-                                        show: true,
-                                        getDotPainter: (spot, percent, barData, index) =>
-                                            FlDotCirclePainter(radius: 3, color: catColor),
-                                      ),
-                                      belowBarData: BarAreaData(
-                                        show: true,
-                                        gradient: LinearGradient(
-                                          colors: [catColor.withValues(alpha: 0.15), catColor.withValues(alpha: 0.0)],
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
+                                    titlesData: FlTitlesData(
+                                      show: true,
+                                      leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                      bottomTitles: AxisTitles(
+                                        sideTitles: SideTitles(
+                                          showTitles: true,
+                                          reservedSize: _axisRoom,
+                                          // One label per month; a fractional step repeated each month's name (AN-10).
+                                          interval: 1,
+                                          getTitlesWidget: (val, meta) {
+                                            final idx = val.toInt();
+                                            if (idx < months.length) {
+                                              final m = DateTime.parse('${months[idx]}-01');
+                                              return Padding(
+                                                padding: const EdgeInsets.only(top: 4),
+                                                child: Text(DateFormat('MMM').format(m), style: text.labelSmall),
+                                              );
+                                            }
+                                            return const Text('');
+                                          },
                                         ),
                                       ),
                                     ),
-                                  ],
+                                    borderData: _baseline,
+                                    lineBarsData: [
+                                      LineChartBarData(
+                                        spots: spots,
+                                        isCurved: true,
+                                        preventCurveOverShooting: true, // or the curve dips through the month names
+                                        color: catColor,
+                                        barWidth: 2,
+                                        isStrokeCapRound: true,
+                                        dotData: FlDotData(
+                                          show: true,
+                                          getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
+                                            radius: 4,
+                                            color: catColor,
+                                            strokeWidth: 2,
+                                            strokeColor: palette.raised,
+                                          ),
+                                        ),
+                                        belowBarData: BarAreaData(
+                                          show: true,
+                                          gradient: LinearGradient(
+                                            colors: [catColor.withValues(alpha: 0.2), catColor.withValues(alpha: 0.0)],
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               )
-                            : const Center(child: Text('Need at least 2 data points')),
+                            : const EmptyState('Need at least 2 data points'),
                       ),
                     ],
                   ),
@@ -756,113 +801,95 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _legendDot(Color color, String label, bool isDark) {
+  /// The line the bars and the curves stand on.
+  FlBorderData get _baseline => FlBorderData(
+        border: Border(bottom: BorderSide(color: AppPalette.of(context).muted.withValues(alpha: 0.5))),
+      );
+
+  /// Room for the names under a chart grows with the phone's text size.
+  double get _axisRoom => MediaQuery.textScalerOf(context).scale(24);
+
+  /// A dot in a series' colour and its name.
+  Widget _legendDot(Color color, String label, {TextStyle? style}) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38)),
+        Flexible(child: Text(label, style: style ?? Theme.of(context).textTheme.labelSmall)),
       ],
     );
   }
 
-  Widget _buildGuideCard(bool isDark) {
+  Widget _buildGuideCard() {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    final guideHeight = MediaQuery.sizeOf(context).height * 0.45;
     if (!_showGuide) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 12.0, left: 16.0, right: 16.0),
-        child: InkWell(
-          onTap: () => setState(() => _showGuide = true),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isDark ? Colors.white12 : Colors.black12,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.help_outline, size: 16, color: AppColors.expense),
-                const SizedBox(width: 6),
-                Text(
-                  "Show Layman's Guide & Explanations",
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white70 : Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        padding: const EdgeInsets.only(left: 4), // with the button's own padding its icon stands on the page margin
+        child: TextButton.icon(
+          onPressed: () => setState(() => _showGuide = true),
+          icon: const Icon(Icons.help_outline, size: 16),
+          label: const Text("Show Layman's Guide & Explanations"),
         ),
       );
     }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0, left: 16.0, right: 16.0),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GlassmorphismCard(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Flexible so the title wraps instead of overflowing at large text sizes.
                 Expanded(
-                  child: Row(
-                    children: [
-                      const Icon(Icons.lightbulb_outline, color: Colors.amber, size: 20),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          "📚 Advanced Analytics Layman's Guide",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: isDark ? Colors.white : AppColors.inkDark,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text("📚 Advanced Analytics Layman's Guide", style: text.titleSmall),
                   ),
                 ),
-                IconButton(tooltip: 'Close', 
-                  icon: const Icon(Icons.close, size: 16),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
+                IconButton(
+                  tooltip: 'Close',
+                  icon: Icon(Icons.close, size: 20, color: palette.muted),
                   onPressed: () => setState(() => _showGuide = false),
-                  color: isDark ? Colors.white60 : Colors.black54,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            _buildGuideItem(
-              title: "📈 Trends Tab",
-              description: "Compares where each category's spending is heading this month (Projected) with its monthly average. A green percentage means less than usual, and red means more.",
-              isDark: isDark,
-            ),
-            const SizedBox(height: 8),
-            _buildGuideItem(
-              title: "⚖️ Compare Tab",
-              description: "Shows this month's expenses so far side by side with the same days of the previous month for each category. It highlights the exact increase/decrease.",
-              isDark: isDark,
-            ),
-            const SizedBox(height: 8),
-            _buildGuideItem(
-              title: "📅 YoY (Year-over-Year) Tab",
-              description: "Compares income and expenses for this specific month across the current year and past years; while the month is still running, every year counts only the same days. Helps you see seasonal patterns (like higher utility bills in summer).",
-              isDark: isDark,
-            ),
-            const SizedBox(height: 8),
-            _buildGuideItem(
-              title: "⏳ Category Timeline Tab",
-              description: "Displays a simple line graph of your spending in each category over the last 6 months, showing if your expenses are rising or falling over time.",
-              isDark: isDark,
+            // A long guide scrolls, so the tabs and their figures keep some room. With the phone on its side it
+            // would be a slit that catches every swipe: there it is whole and the page scrolls.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    guideHeight < MediaQuery.textScalerOf(context).scale(13) * 16 ? double.infinity : guideHeight,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(right: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    _buildGuideItem(
+                      title: "📈 Trends Tab",
+                      description: "Compares where each category's spending is heading this month (Projected) with its monthly average. A green percentage means less than usual, and red means more.",
+                    ),
+                    _buildGuideItem(
+                      title: "⚖️ Compare Tab",
+                      description: "Shows this month's expenses so far side by side with the same days of the previous month for each category. It highlights the exact increase/decrease.",
+                    ),
+                    _buildGuideItem(
+                      title: "📅 YoY (Year-over-Year) Tab",
+                      description: "Compares income and expenses for this specific month across the current year and past years; while the month is still running, every year counts only the same days. Helps you see seasonal patterns (like higher utility bills in summer).",
+                    ),
+                    _buildGuideItem(
+                      title: "⏳ Category Timeline Tab",
+                      description: "Displays a simple line graph of your spending in each category over the last 6 months, showing if your expenses are rising or falling over time.",
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -870,27 +897,13 @@ class _AnalyticsAdvancedPageState extends ConsumerState<AnalyticsAdvancedPage> {
     );
   }
 
-  Widget _buildGuideItem({required String title, required String description, required bool isDark}) {
+  Widget _buildGuideItem({required String title, required String description}) {
+    final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 11,
-            color: isDark ? Colors.white70 : Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          description,
-          style: TextStyle(
-            fontSize: 10,
-            color: isDark ? Colors.grey[400] : const Color(0xFF555566),
-            height: 1.3,
-          ),
-        ),
+        Text(title, style: text.titleSmall),
+        Text(description, style: text.bodySmall),
       ],
     );
   }

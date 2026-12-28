@@ -3,6 +3,9 @@ import 'package:intl/intl.dart';
 
 import '../../../core/finance/partner_filter.dart';
 import '../../../providers/partner_sync_provider.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/common/glass_sheet.dart';
+import '../../../widgets/common/picker_theme.dart';
 
 extension PartnerFilterRows on PartnerFilter {
   /// This filter as it applies to [rows]: a choice they no longer hold is dropped.
@@ -28,16 +31,19 @@ class PartnerFilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButton(
         tooltip: filter.count == 0 ? 'Filters' : 'Filters, ${filter.count} on',
-        icon: Badge(isLabelVisible: filter.count > 0, label: Text('${filter.count}'), child: const Icon(Icons.tune)),
+        icon: Badge(
+          isLabelVisible: filter.count > 0,
+          backgroundColor: AppColors.gold,
+          textColor: AppColors.darkBackground,
+          label: Text('${filter.count}'),
+          child: const Icon(Icons.tune),
+        ),
         onPressed: () async {
           FocusManager.instance.primaryFocus?.unfocus();
-          final chosen = await showModalBottomSheet<PartnerFilter>(
+          final chosen = await showGlassSheet<PartnerFilter>(
             context: context,
             isScrollControlled: true,
-            useSafeArea: true,
-            showDragHandle: true,
-            // Clears the phone's own buttons at the bottom.
-            builder: (_) => SafeArea(top: false, child: PartnerFilterSheet(filter: filter, rows: rows)),
+            builder: (_) => PartnerFilterSheet(filter: filter, rows: rows),
           );
           if (chosen != null) onChanged(chosen);
         },
@@ -86,6 +92,7 @@ class _PartnerFilterSheetState extends State<PartnerFilterSheet> {
       firstDate: first,
       lastDate: last,
       initialDateRange: from == null || to == null ? null : DateTimeRange(start: from, end: to),
+      builder: pickerTheme,
     );
     if (picked != null && mounted) {
       setState(() {
@@ -113,13 +120,19 @@ class _PartnerFilterSheetState extends State<PartnerFilterSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
-              const SizedBox(height: 8),
               Wrap(spacing: 8, children: chips),
             ],
           ),
         );
     Widget one(String label, bool selected, VoidCallback choose) =>
-        ChoiceChip(label: Text(label), selected: selected, onSelected: (_) => setState(choose));
+        ChoiceChip(
+          label: Text(label),
+          // 'All' is narrower than its touch target and would stand off the margin.
+          labelPadding: label == 'All' ? const EdgeInsets.symmetric(horizontal: 11) : null,
+          selected: selected,
+          showCheckmark: false,
+          onSelected: (_) => setState(choose),
+        );
     Widget many(String label, Set<String> chosen) => FilterChip(
           label: Text(label),
           selected: chosen.contains(label),
@@ -132,10 +145,11 @@ class _PartnerFilterSheetState extends State<PartnerFilterSheet> {
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Flexible(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -154,6 +168,7 @@ class _PartnerFilterSheetState extends State<PartnerFilterSheet> {
                         ? '${DateFormat('d MMM y').format(_from!)} to ${DateFormat('d MMM y').format(_to!)}'
                         : 'Choose dates'),
                     selected: own,
+                    showCheckmark: false,
                     onSelected: (_) => _pickDays(),
                   ),
                 ]),
@@ -164,7 +179,7 @@ class _PartnerFilterSheetState extends State<PartnerFilterSheet> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Row(
             children: [
               TextButton(

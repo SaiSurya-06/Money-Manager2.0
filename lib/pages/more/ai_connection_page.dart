@@ -5,6 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection.dart';
 import '../../core/ai/ai_connection_store.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/menu_text.dart';
+import '../../widgets/common/notice.dart';
+import '../../widgets/common/page_hero.dart';
 
 /// Connect the assistant to the user's own AI account: paste a key, tap Connect.
 class AiConnectionPage extends ConsumerStatefulWidget {
@@ -176,26 +182,59 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
   @override
   Widget build(BuildContext context) {
     final connection = ref.watch(aiConnectionProvider);
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    final muted = text.bodyMedium?.copyWith(color: palette.muted);
     return Scaffold(
-      appBar: AppBar(title: const Text('Connect your AI')),
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(flexibleSpace: const GlassBar(), title: const BarTitle('Connect your AI')),
       body: SafeArea(
+        bottom: false,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          clipBehavior: Clip.none, // so the hero is also painted behind the app bar
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
           children: [
-            const _PrivacyNote(),
-            const SizedBox(height: 20),
-            if (connection == null) ..._setup(context) else ..._connected(context, connection),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
+            PageHero(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const PageName('Connect your AI'),
+                  const SizedBox(height: 8),
+                  if (connection == null)
+                    Text('Without a key the assistant still works on this phone, with simpler question reading.',
+                        style: muted)
+                  else ...[
+                    Row(
+                      children: [
+                        Icon(Icons.check_circle, color: palette.income),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text('Connected to ${connection.provider.label}', style: text.titleMedium)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Ask questions in the assistant, or add records with Quick add on the Dashboard.', style: muted),
+                  ],
+                ],
+              ),
+            ),
+            // Each its own part of the list: a screen reader would read parts of one Column as a single one.
+            for (final part in [
+              const _PrivacyNote(),
+              const SizedBox(height: 24),
+              if (connection == null) ..._setup() else ..._connected(connection),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Notice(icon: Icons.error_outline, color: palette.expense, child: Text(_error!)),
+              ],
+            ])
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: part),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _setup(BuildContext context) => [
+  List<Widget> _setup() => [
         TextField(
           controller: _key,
           obscureText: _hidden,
@@ -205,7 +244,6 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
           decoration: InputDecoration(
             labelText: 'Your API key',
             hintText: 'Paste it here',
-            border: const OutlineInputBorder(),
             suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
                 tooltip: _hidden ? 'Show key' : 'Hide key',
@@ -216,15 +254,17 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
             ]),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         DropdownButtonFormField<AiProvider>(
           value: _provider,
+          isExpanded: true,
+          style: Theme.of(context).textTheme.dropdown,
           hint: const Text('Choose the service'),
-          decoration: InputDecoration(
-            labelText: _detected ? 'Service (found from your key)' : 'Service',
-            border: const OutlineInputBorder(),
-          ),
-          items: [for (final p in AiProvider.all) DropdownMenuItem(value: p, child: Text(p.label))],
+          decoration: InputDecoration(labelText: _detected ? 'Service (found from your key)' : 'Service'),
+          items: [
+            for (final p in AiProvider.all)
+              DropdownMenuItem(value: p, child: MenuText(p.label)),
+          ],
           onChanged: _busy
               ? null
               : (p) => setState(() {
@@ -233,7 +273,7 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
                   }),
         ),
         if (_provider == AiProvider.custom) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           TextField(
             controller: _baseUrl,
             keyboardType: TextInputType.url,
@@ -241,11 +281,10 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
             decoration: const InputDecoration(
               labelText: 'Service address',
               hintText: 'https://example.com/v1',
-              border: OutlineInputBorder(),
             ),
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: _busy ? null : _connect,
           icon: _busy
@@ -253,28 +292,17 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
               : const Icon(Icons.link),
           label: Text(_busy ? _step : 'Connect'),
         ),
-        const SizedBox(height: 12),
-        Text(
-          'Without a key the assistant still works on this phone, with simpler question reading.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
       ];
 
-  List<Widget> _connected(BuildContext context, AiConnection connection) {
+  List<Widget> _connected(AiConnection connection) {
     final models = _models.contains(connection.model) ? _models : [connection.model, ..._models];
     return [
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.check_circle, color: Colors.green),
-        title: Text('Connected to ${connection.provider.label}'),
-        subtitle: const Text('Ask questions in the assistant, or add records with Quick add on the Dashboard.'),
-      ),
-      const SizedBox(height: 8),
       DropdownButtonFormField<String>(
         value: connection.model,
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
-        items: [for (final m in models) DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis))],
+        style: Theme.of(context).textTheme.dropdown,
+        decoration: const InputDecoration(labelText: 'Model'),
+        items: [for (final m in models) DropdownMenuItem(value: m, child: MenuText(m))],
         onTap: _models.isEmpty && !_busy ? () => _loadModels(connection) : null,
         onChanged: _busy
             ? null
@@ -282,18 +310,24 @@ class _AiConnectionPageState extends ConsumerState<AiConnectionPage> {
                 if (m != null) ref.read(aiConnectionProvider.notifier).save(connection.withModel(m));
               },
       ),
-      const SizedBox(height: 8),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        value: connection.shareFigures,
-        title: const Text('Let my AI see my figures'),
-        subtitle: Text(connection.shareFigures
-            ? 'Answers are written by your AI from your records, with a confidence rating.'
-            : 'Your AI sees only your question; answers are worked out on this phone.'),
-        onChanged: _busy ? null : (on) => ref.read(aiConnectionProvider.notifier).save(connection.withSharing(on)),
+      const SizedBox(height: 16),
+      GlassmorphismCard(
+        padding: EdgeInsets.zero,
+        child: SwitchListTile(
+          value: connection.shareFigures,
+          title: const Text('Let my AI see my figures'),
+          subtitle: Text(connection.shareFigures
+              ? 'Answers are written by your AI from your records, with a confidence rating.'
+              : 'Your AI sees only your question; answers are worked out on this phone.'),
+          onChanged: _busy ? null : (on) => ref.read(aiConnectionProvider.notifier).save(connection.withSharing(on)),
+        ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 24),
       OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppPalette.of(context).expense,
+          iconColor: AppPalette.of(context).expense,
+        ),
         onPressed: _busy
             ? null
             : () async {
@@ -312,17 +346,17 @@ class _PrivacyNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final text = Theme.of(context).textTheme;
+    return GlassmorphismCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(children: [
-            const Icon(Icons.shield_outlined),
-            const SizedBox(width: 8),
-            Expanded(child: Text('What your AI sees', style: Theme.of(context).textTheme.titleMedium)),
+            const IconTile(Icons.shield_outlined),
+            const SizedBox(width: 12),
+            Expanded(child: Text('What your AI sees', style: text.titleMedium)),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             'When you ask a question, the app sends your question and your figures (balances, monthly '
             'totals, budgets, goals, bills, debts, recent records, what you usually spend on, and older records '
@@ -331,21 +365,21 @@ class _PrivacyNote extends StatelessWidget {
             'you ask. The matching is done on this phone. Notes are never sent, and records marked Private '
             'are sent as amounts only, and earlier answers that name them are left out. Quick add sends only the words you type. You can turn sharing off '
             'after connecting.',
-            style: style,
+            style: text.bodyMedium,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             'Free plans of some AI services may use what you send to improve their AI. Check your '
             "provider's terms, or use a paid plan if that matters to you.",
-            style: style,
+            style: text.bodyMedium,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             'Your key is kept in this phone\'s secure storage. It is not in backups and is deleted with "Erase all data". '
             'Your AI provider\'s own terms apply to the messages you send.',
-            style: Theme.of(context).textTheme.bodySmall,
+            style: text.bodySmall,
           ),
-        ]),
+        ],
       ),
     );
   }

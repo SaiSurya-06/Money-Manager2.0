@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/agent/ui_adapter.dart';
+import '../../../theme/app_theme.dart';
+import '../../dashboard/widgets/summary_cards.dart' show healthScoreBand;
 
 /// The assistant's health score card. Shows a number only for a score that
 /// came from FinancialHealthCalculator.
@@ -12,37 +14,34 @@ class HealthScoreComponent extends StatelessWidget {
   Widget build(BuildContext context) {
     final score =
         data['source'] == financialHealthSource ? (data['overallScore'] as num?)?.toDouble() : null;
-    const color = Colors.tealAccent;
+    final text = Theme.of(context).textTheme;
     if (score == null) {
       return Text(
           data['noRecords'] == true ? 'Not enough data to score this period yet' : 'Health score unavailable',
-          style: const TextStyle(fontSize: 12, color: Colors.grey));
+          style: text.bodySmall);
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 32,
-          height: 32,
+          width: 40,
+          height: 40,
           child: Stack(
             fit: StackFit.expand,
             children: [
               CircularProgressIndicator(
                 value: score / 100.0,
-                strokeWidth: 2,
-                backgroundColor: color.withValues(alpha: 0.1),
-                valueColor: const AlwaysStoppedAnimation<Color>(color),
+                color: AppPalette.of(context).state(healthScoreBand(score).color),
+                strokeAlign: CircularProgressIndicator.strokeAlignInside,
               ),
               Center(
-                child: Text(score.toStringAsFixed(0),
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+                child: FittedBox(child: Text(score.toStringAsFixed(0), style: text.titleSmall)),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 6),
-        const Text('Health Score',
-            style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Text('Health Score', style: text.labelMedium),
       ],
     );
   }

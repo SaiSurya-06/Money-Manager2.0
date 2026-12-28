@@ -7,7 +7,10 @@ import '../../models/account.dart';
 import '../../providers/transactions_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/categories_provider.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/segment_track.dart';
 import '../../widgets/common/toast_notification.dart';
 import 'package:intl/intl.dart';
 import '../../core/database/category_rules.dart';
@@ -324,7 +327,7 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
   /// the reason and a way to try again.
   Widget _emptyBody(AccountsState accountState, CategoriesState categoryState) {
     if (accountState.isLoading || categoryState.isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Colors.blueAccent));
+      return const Center(child: CircularProgressIndicator());
     }
     String? message;
     if (accountState.errorMessage != null || categoryState.errorMessage != null) {
@@ -339,26 +342,18 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
       message = 'No rows left. Use Add Another Transaction Row.';
     }
     if (message == null) {
-      return const Center(child: CircularProgressIndicator(color: Colors.blueAccent));
+      return const Center(child: CircularProgressIndicator());
     }
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            if (!_setupDone) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _retryLoad,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          ],
-        ),
-      ),
+    return EmptyState(
+      message,
+      icon: Icons.receipt_long_outlined,
+      action: !_setupDone
+          ? OutlinedButton.icon(
+              onPressed: _retryLoad,
+              icon: const Icon(Icons.refresh, size: 20),
+              label: const Text('Retry'),
+            )
+          : null,
     );
   }
 
@@ -374,74 +369,69 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     final categories = ref.watch(categoriesProvider).selectableCategories
         .where((c) => widget.mode == BulkMode.edit || !CategoryRules.isCardPayment(c))
         .toList();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final bg = isDark ? const Color(0xFF0F0F11) : const Color(0xFFF3F4F6);
-    final cardBg = isDark ? const Color(0xFF1C1C1E) : Colors.white;
-    final textColor = isDark ? Colors.white : const Color(0xFF1F2937);
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: Icon(Icons.arrow_back_ios, color: textColor),
+        flexibleSpace: const GlassBar(),
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          widget.mode == BulkMode.add ? 'Bulk Add Transactions' : 'Bulk Edit Transactions',
-          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 18),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(widget.mode == BulkMode.add ? 'Bulk Add Transactions' : 'Bulk Edit Transactions'),
         ),
         actions: [
-          TextButton(
-            onPressed: _saveAll,
-            child: const Text(
-              'Save All',
-              style: TextStyle(color: AppColors.expense, fontWeight: FontWeight.bold, fontSize: 16),
+          Center(
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              onPressed: _saveAll,
+              child: const Text('Save All'),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 16),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: _rows.isEmpty
-                  ? _emptyBody(accountState, categoryState)
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16.0),
-                      itemCount: _rows.length,
-                      itemBuilder: (context, index) {
-                        final row = _rows[index];
-                        return _buildRowCard(index, row, accounts, categories, cardBg, textColor, isDark);
-                      },
-                    ),
-            ),
-            if (widget.mode == BulkMode.add && activeAccounts.isNotEmpty && categories.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => setState(() => _addNewRow(activeAccounts.first.id!, _defaultExpenseCategory(categories))),
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Add Another Transaction Row', style: TextStyle(fontWeight: FontWeight.bold)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.blueAccent,
-                          side: const BorderSide(color: Colors.blueAccent),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      body: Stack(
+        children: [
+          // The first row starts at once, so the light has no figure of its own here: the glass lies on it.
+          const PageHero(child: SizedBox(height: 120)),
+          SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: _rows.isEmpty
+                      ? _emptyBody(accountState, categoryState)
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          itemCount: _rows.length,
+                          itemBuilder: (context, index) {
+                            final row = _rows[index];
+                            return _buildRowCard(index, row, accounts, categories);
+                          },
                         ),
-                      ),
-                    ),
-                  ],
                 ),
-              ),
-          ],
-        ),
+                if (widget.mode == BulkMode.add && activeAccounts.isNotEmpty && categories.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: AppPalette.of(context).line))),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      onPressed: () => setState(() => _addNewRow(activeAccounts.first.id!, _defaultExpenseCategory(categories))),
+                      icon: const Icon(Icons.add, size: 20),
+                      label: const Text('Add Another Transaction Row'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -451,10 +441,9 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     _EditableTxRow row,
     List<Account> accounts,
     List<Category> categories,
-    Color cardBg,
-    Color textColor,
-    bool isDark,
   ) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final original = widget.initialTransactions?.where((tx) => tx.id == row.id).firstOrNull;
     final sourceChoices = accounts.where((account) => !account.isArchived ||
         (account.id == original?.accountId && account.id == row.accountId)).toList();
@@ -465,259 +454,196 @@ class _BulkTransactionScreenState extends ConsumerState<BulkTransactionScreen> {
     final source = sourceChoices.any((a) => a.id == row.accountId) ? row.accountId : null;
     final destination = destinations.any((a) => a.id == row.transferToAccountId)
         ? row.transferToAccountId : null;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16.0),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
       child: GlassmorphismCard(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header index & Delete
-              Row(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header index & Delete
+            SizedBox(
+              height: 48,
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Transaction #${index + 1}',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textColor.withValues(alpha: 0.6)),
-                  ),
+                  Text('Transaction #${index + 1}', style: text.titleSmall),
                   if (widget.mode == BulkMode.add)
-                    IconButton(tooltip: 'Remove', 
-                      icon: const Icon(Icons.remove_circle_outline, color: Colors.redAccent, size: 20),
+                    IconButton(
+                      tooltip: 'Remove',
+                      icon: Icon(Icons.remove_circle_outline, color: palette.expense, size: 20),
                       onPressed: () {
                         setState(() {
                           final removed = _rows.removeAt(index);
                           removed.dispose();
                         });
                       },
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+            ),
 
-              // 1. Sliding capsule Type selector
-              Container(
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(10),
+            // 1. Type selector
+            SegmentTrack([
+              _typeSegment(row, 'expense', 'Expense', palette.expense),
+              _typeSegment(row, 'income', 'Income', palette.income),
+              _typeSegment(row, 'transfer', 'Transfer', null),
+            ]),
+            const SizedBox(height: 16),
+
+            // 2. Date Chip Picker
+            Semantics(
+              button: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _selectDate(context, row),
+                child: InputDecorator(
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.calendar_today_outlined)),
+                  child: Text(DateFormat('EEE, MMM d, yyyy').format(row.date), style: text.bodyLarge),
                 ),
-                child: Row(
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 3. Title & Amount
+            TextField(
+              controller: row.titleController,
+              decoration: const InputDecoration(labelText: 'Title / Description'),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: row.amountController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Amount',
+                prefixText: '${CurrencyFormatter.symbol} ',
+              ),
+              style: text.titleMedium,
+            ),
+            const SizedBox(height: 16),
+
+            // 4. Source Account & Category, side by side where their names have room
+            LayoutBuilder(
+              builder: (context, box) {
+                final sideBySide = box.maxWidth >= MediaQuery.textScalerOf(context).scale(320);
+                final width = sideBySide ? (box.maxWidth - 8) / 2 : box.maxWidth;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 16,
                   children: [
-                    _buildTypeButton(row, 'expense', 'Expense', AppColors.expense),
-                    _buildTypeButton(row, 'income', 'Income', isDark ? AppColors.income : AppColors.incomeLight),
-                    _buildTypeButton(row, 'transfer', 'Transfer', isDark ? AppColors.goldHighlightDk : AppColors.gold),
+                    SizedBox(
+                      width: width,
+                      child: DropdownButtonFormField<int>(
+                        isExpanded: true,
+                        key: ValueKey(source),
+                        value: source,
+                        decoration: const InputDecoration(labelText: 'Account'),
+                        style: text.dropdown,
+                        items: sourceChoices.map((acc) {
+                          return DropdownMenuItem<int>(
+                            value: acc.id,
+                            enabled: !acc.isArchived,
+                            child: Text(
+                              acc.isArchived ? '${acc.name} (Archived)' : acc.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setState(() {
+                              row.accountId = val;
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: DropdownButtonFormField<int>(
+                        isExpanded: true,
+                        value: row.categoryId,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        style: text.dropdown,
+                        // Only categories that fit the row's type; the saved one stays so it can still be shown.
+                        items: ref.read(categoriesProvider).categories
+                            .where((c) => c.id == row.categoryId ||
+                                (categories.any((s) => s.id == c.id) && categoryFitsRowType(c, row.type)))
+                            .map((cat) {
+                          return DropdownMenuItem<int>(
+                            value: cat.id,
+                            child: Text(cat.name, overflow: TextOverflow.ellipsis),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setState(() {
+                              row.categoryId = val;
+                            });
+                          }
+                        },
+                      ),
+                    ),
                   ],
-                ),
-              ),
+                );
+              },
+            ),
+
+            // 5. Transfer Target Account (only visible if transfer)
+            if (row.type == 'transfer') ...[
               const SizedBox(height: 16),
-
-              // 2. Date Chip Picker
-              Row(
-                children: [
-                  const Icon(Icons.calendar_today, size: 16, color: Colors.grey),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => _selectDate(context, row),
-                    style: TextButton.styleFrom(
-                      backgroundColor: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.03),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                    ),
-                    child: Text(
-                      DateFormat('EEE, MMM d, yyyy').format(row.date),
-                      style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                key: ValueKey(destination),
+                value: destination,
+                decoration: const InputDecoration(labelText: 'Destination Account'),
+                style: text.dropdown,
+                items: destinations.map((acc) {
+                  return DropdownMenuItem<int>(
+                    value: acc.id,
+                    enabled: !acc.isArchived,
+                    child: Text(acc.isArchived ? '${acc.name} (Archived)' : acc.name, overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  setState(() {
+                    row.transferToAccountId = val;
+                  });
+                },
               ),
-              const SizedBox(height: 16),
-
-              // 3. Title & Amount
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: row.titleController,
-                      decoration: InputDecoration(
-                        labelText: 'Title / Description',
-                        labelStyle: const TextStyle(fontSize: 12),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: Colors.blueAccent.withValues(alpha: 0.6)),
-                        ),
-                      ),
-                      style: TextStyle(color: textColor, fontSize: 14),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: row.amountController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'Amount',
-                        labelStyle: const TextStyle(fontSize: 12),
-                        prefixText: '${CurrencyFormatter.symbol} ',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: Colors.blueAccent.withValues(alpha: 0.6)),
-                        ),
-                      ),
-                      style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // 4. Source Account & Category
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      isExpanded: true,
-                      key: ValueKey(source),
-                      value: source,
-                      decoration: const InputDecoration(
-                        labelText: 'Account',
-                        labelStyle: TextStyle(fontSize: 12),
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      style: TextStyle(color: textColor, fontSize: 13),
-                      items: sourceChoices.map((acc) {
-                        return DropdownMenuItem<int>(
-                          value: acc.id,
-                          enabled: !acc.isArchived,
-                          child: Text(acc.isArchived ? '${acc.name} (Archived)' : acc.name, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            row.accountId = val;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      isExpanded: true,
-                      value: row.categoryId,
-                      decoration: const InputDecoration(
-                        labelText: 'Category',
-                        labelStyle: TextStyle(fontSize: 12),
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      style: TextStyle(color: textColor, fontSize: 13),
-                      // Only categories that fit the row's type; the saved one stays so it can still be shown.
-                      items: ref.read(categoriesProvider).categories
-                          .where((c) => c.id == row.categoryId ||
-                              (categories.any((s) => s.id == c.id) && categoryFitsRowType(c, row.type)))
-                          .map((cat) {
-                        return DropdownMenuItem<int>(
-                          value: cat.id,
-                          child: Text(cat.name, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            row.categoryId = val;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-
-              // 5. Transfer Target Account (only visible if transfer)
-              if (row.type == 'transfer') ...[
-                const SizedBox(height: 16),
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  key: ValueKey(destination),
-                  value: destination,
-                  decoration: const InputDecoration(
-                    labelText: 'Destination Account',
-                    labelStyle: TextStyle(fontSize: 12),
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  style: TextStyle(color: textColor, fontSize: 13),
-                  items: destinations.map((acc) {
-                    return DropdownMenuItem<int>(
-                      value: acc.id,
-                      enabled: !acc.isArchived,
-                      child: Text(acc.isArchived ? '${acc.name} (Archived)' : acc.name, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    setState(() {
-                      row.transferToAccountId = val;
-                    });
-                  },
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildTypeButton(
+  ({String label, bool selected, VoidCallback onTap, Color? color}) _typeSegment(
     _EditableTxRow row,
     String type,
     String label,
-    Color activeColor,
+    Color? color,
   ) {
-    final isSelected = row.type == type;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          final changed = row.type != type;
-          setState(() {
-            row.type = type;
-            if (type != 'transfer') {
-              row.transferToAccountId = null;
-              // A category made for the other type no longer applies.
-              final all = ref.read(categoriesProvider).selectableCategories;
-              final current = all.where((c) => c.id == row.categoryId).firstOrNull;
-              if (changed && (current == null || !categoryFitsRowType(current, type))) {
-                final fitting = all.where((c) => categoryFitsRowType(c, type) && !CategoryRules.isCardPayment(c));
-                if (fitting.isNotEmpty) row.categoryId = fitting.first.id!;
-              }
+    return (
+      label: label,
+      selected: row.type == type,
+      color: color,
+      onTap: () {
+        final changed = row.type != type;
+        setState(() {
+          row.type = type;
+          if (type != 'transfer') {
+            row.transferToAccountId = null;
+            // A category made for the other type no longer applies.
+            final all = ref.read(categoriesProvider).selectableCategories;
+            final current = all.where((c) => c.id == row.categoryId).firstOrNull;
+            if (changed && (current == null || !categoryFitsRowType(current, type))) {
+              final fitting = all.where((c) => categoryFitsRowType(c, type) && !CategoryRules.isCardPayment(c));
+              if (fitting.isNotEmpty) row.categoryId = fitting.first.id!;
             }
-          });
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: isSelected ? activeColor : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : Colors.grey,
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-            ),
-          ),
-        ),
-      ),
+          }
+        });
+      },
     );
   }
 }

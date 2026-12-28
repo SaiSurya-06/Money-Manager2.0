@@ -5,7 +5,10 @@ import '../../../providers/auth_provider.dart';
 import '../../../core/utils/currency_formatter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/planning_state_provider.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/common/empty_state.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/page_hero.dart';
 
 class ReviewTab extends ConsumerStatefulWidget {
   const ReviewTab({super.key});
@@ -35,207 +38,231 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         .where((checkin) => checkin.weekEndDate.startsWith('${state.selectedMonth}-'))
         .toList();
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     final summary = ref.watch(monthlyBudgetSummaryProvider(null));
     final currency = ref.watch(authProvider.select((state) => state.profile?.preferredCurrency)) ?? 'INR';
+    const checkinTitle = 'Sunday Weekly Check-in', historyTitle = 'Review History';
+    // Without a budget there is no figure, so the first heading leads the page.
+    final lead = summary.totalBudgetMinor > 0
+        ? null
+        : state.selectedMonth == currentMonth
+            ? checkinTitle
+            : checkins.isNotEmpty
+                ? historyTitle
+                : null;
     return SingleChildScrollView(
+      clipBehavior: Clip.none, // the hero is also painted behind the app bar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (summary.totalBudgetMinor > 0)
-            GlassmorphismCard(
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 8,
+            PageHero(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), // 24 with the empty space under the last figure
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   FinancialValue(FinancialMetric.utilization,
-                    '${(100 * summary.totalSpentMinor / summary.totalBudgetMinor).toStringAsFixed(1)}%'),
+                    '${(100 * summary.totalSpentMinor / summary.totalBudgetMinor).toStringAsFixed(1)}%',
+                    style: text.displayMedium),
+                  const SizedBox(height: 8),
                   FinancialValue(
                     summary.remainingMinor < 0 ? FinancialMetric.exceeded
                         : state.selectedMonth.compareTo(currentMonth) < 0 ? FinancialMetric.savings
                         : FinancialMetric.remainingBudget,
                     CurrencyFormatter.format(summary.remainingMinor.abs() / 100, currency),
+                    style: text.titleMedium?.copyWith(color: summary.remainingMinor < 0 ? palette.expense : null),
                   ),
                 ],
               ),
             ),
-          if (state.selectedMonth == currentMonth) ...[
-          // 1. Sunday Weekly Check-in Card
-          Text('Sunday Weekly Check-in', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
-          const SizedBox(height: 12),
-          
-          GlassmorphismCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'How did your spending go this week?',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  
-                  // Mood Selector Row
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _buildMoodButton('😀', 'great'),
-                      _buildMoodButton('🙂', 'good'),
-                      _buildMoodButton('😐', 'okay'),
-                      _buildMoodButton('😟', 'bad'),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Reason Tags (visible if mood is neutral or bad)
-                  if (_selectedMood != null) ...[
-                    Text(
-                      _selectedMood == 'bad' || _selectedMood == 'okay'
-                          ? 'What unexpected events happened?'
-                          : 'Any specific drivers this week?',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
+          if (lead != null) PageHero(child: Text(lead, style: text.headlineMedium)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.selectedMonth == currentMonth) ...[
+                  // 1. Sunday Weekly Check-in Card
+                  if (lead != checkinTitle) ...[
+                    Text(checkinTitle, style: text.titleMedium),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                  ],
+                  GlassmorphismCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildReasonChip('Unexpected Bills'),
-                        _buildReasonChip('Medical'),
-                        _buildReasonChip('Travel'),
-                        _buildReasonChip('Shopping'),
-                        _buildReasonChip('Dining Out'),
-                        _buildReasonChip('Other'),
+                        Text('How did your spending go this week?', style: text.titleSmall),
+                        const SizedBox(height: 16),
+
+                        // Mood Selector Row
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildMoodButton('😀', 'great'),
+                            _buildMoodButton('🙂', 'good'),
+                            _buildMoodButton('😐', 'okay'),
+                            _buildMoodButton('😟', 'bad'),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+
+                        // Reason Tags (visible if mood is neutral or bad)
+                        if (_selectedMood != null) ...[
+                          Text(
+                            _selectedMood == 'bad' || _selectedMood == 'okay'
+                                ? 'What unexpected events happened?'
+                                : 'Any specific drivers this week?',
+                            style: text.titleSmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8, // the chips' touch targets keep the lines apart
+                            children: [
+                              _buildReasonChip('Unexpected Bills'),
+                              _buildReasonChip('Medical'),
+                              _buildReasonChip('Travel'),
+                              _buildReasonChip('Shopping'),
+                              _buildReasonChip('Dining Out'),
+                              _buildReasonChip('Other'),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // Notes input
+                        TextField(
+                          controller: _notesController,
+                          maxLines: 2,
+                          decoration: const InputDecoration(labelText: 'Add some details / notes...'),
+                        ),
+                        const SizedBox(height: 16),
+
+                        ElevatedButton(
+                          onPressed: _selectedMood != null
+                              ? () async {
+                                  final tags = _selectedReasonTags.join(',');
+                                  final saved = await notifier.submitWeeklyCheckin(
+                                    _selectedMood!,
+                                    tags.isNotEmpty ? tags : null,
+                                    _notesController.text.isNotEmpty ? _notesController.text : null,
+                                  );
+
+                                  if (!mounted || !context.mounted) return;
+                                  if (!saved) {
+                                    // The entries stay so the user can try again (#29).
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('The check-in could not be saved. Please try again.'),
+                                        backgroundColor: AppColors.expenseDark,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  setState(() {
+                                    _selectedMood = null;
+                                    _selectedReasonTags.clear();
+                                    _notesController.clear();
+                                  });
+
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Weekly check-in submitted successfully!')),
+                                  );
+                                }
+                              : null,
+                          child: const Text('Submit Weekly Review'),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // Notes input
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 2,
-                    style: TextStyle(color: textColor),
-                    decoration: const InputDecoration(
-                      labelText: 'Add some details / notes...',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  ElevatedButton(
-                    onPressed: _selectedMood != null
-                        ? () async {
-                            final tags = _selectedReasonTags.join(',');
-                            final saved = await notifier.submitWeeklyCheckin(
-                              _selectedMood!,
-                              tags.isNotEmpty ? tags : null,
-                              _notesController.text.isNotEmpty ? _notesController.text : null,
-                            );
-
-                            if (!mounted || !context.mounted) return;
-                            if (!saved) {
-                              // The entries stay so the user can try again (#29).
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('The check-in could not be saved. Please try again.'), backgroundColor: Colors.redAccent),
-                              );
-                              return;
-                            }
-                            setState(() {
-                              _selectedMood = null;
-                              _selectedReasonTags.clear();
-                              _notesController.clear();
-                            });
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Weekly check-in submitted successfully!'), backgroundColor: Colors.green),
-                            );
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent),
-                    child: const Text('Submit Weekly Review'),
                   ),
                 ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
 
-          ],
+                if (state.selectedMonth != currentMonth && summary.totalBudgetMinor <= 0 && checkins.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 64),
+                    child: EmptyState('No budget or check-ins for this month.', icon: Icons.event_note_outlined),
+                  ),
 
-          if (state.selectedMonth != currentMonth && summary.totalBudgetMinor <= 0 && checkins.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('No budget or check-ins for this month.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
-            ),
+                // 2. Previous Check-ins History
+                if (checkins.isNotEmpty) ...[
+                  if (lead != historyTitle) ...[
+                    if (state.selectedMonth == currentMonth) const SizedBox(height: 24),
+                    Text(historyTitle, style: text.titleMedium),
+                    const SizedBox(height: 8),
+                  ],
+                  GlassmorphismCard(
+                    padding: EdgeInsets.zero,
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      itemCount: checkins.length,
+                      separatorBuilder: (context, index) => const Divider(height: 1, indent: 72),
+                      itemBuilder: (context, index) {
+                        final checkin = checkins[index];
 
-          // 2. Previous Check-ins History
-          if (checkins.isNotEmpty) ...[
-            Text('Review History', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
-            const SizedBox(height: 12),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: checkins.length,
-              itemBuilder: (context, index) {
-                final checkin = checkins[index];
-                
-                String moodEmoji = '😀';
-                if (checkin.mood == 'good') moodEmoji = '🙂';
-                if (checkin.mood == 'okay') moodEmoji = '😐';
-                if (checkin.mood == 'bad') moodEmoji = '😟';
+                        String moodEmoji = '😀';
+                        if (checkin.mood == 'good') moodEmoji = '🙂';
+                        if (checkin.mood == 'okay') moodEmoji = '😐';
+                        if (checkin.mood == 'bad') moodEmoji = '😟';
 
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: GlassmorphismCard(
-                    child: ListTile(
-                      leading: Text(moodEmoji, style: const TextStyle(fontSize: 28)),
-                      title: Text('Week Ending: ${checkin.weekEndDate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (checkin.reasonTags != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4.0),
-                              child: Text('Drivers: ${checkin.reasonTags}', style: const TextStyle(fontSize: 12, color: Colors.blueAccent)),
-                            ),
-                          if (checkin.notes != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4.0),
-                              child: Text('Notes: ${checkin.notes}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                            ),
-                        ],
-                      ),
+                        return ListTile(
+                          leading: _emoji(moodEmoji, 40),
+                          title: Text('Week Ending: ${checkin.weekEndDate}', style: text.titleSmall),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (checkin.reasonTags != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text('Drivers: ${checkin.reasonTags}', style: text.bodySmall),
+                                ),
+                              if (checkin.notes != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text('Notes: ${checkin.notes}', style: text.bodySmall),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
-                );
-              },
+                ],
+              ],
             ),
-            const SizedBox(height: 24),
-          ],
-
-          const SizedBox(height: 30),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildMoodButton(String emoji, String moodValue) {
-    final isSelected = _selectedMood == moodValue;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedMood = moodValue),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.blueAccent.withValues(alpha: 0.15) : Colors.transparent,
-          shape: BoxShape.circle,
-          border: Border.all(color: isSelected ? Colors.blueAccent : Colors.transparent, width: 2),
+  /// [emoji] in the middle of a box of [size], smaller only if very large text needs it.
+  Widget _emoji(String emoji, double size) => SizedBox.square(
+        dimension: size,
+        child: Center(
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(emoji, style: Theme.of(context).textTheme.headlineMedium)),
         ),
-        child: Text(emoji, style: const TextStyle(fontSize: 28)),
+      );
+
+  Widget _buildMoodButton(String emoji, String moodValue) {
+    final palette = AppPalette.of(context);
+    final isSelected = _selectedMood == moodValue;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: moodValue,
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedMood = moodValue),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: isSelected ? palette.goldTint : palette.well,
+            shape: BoxShape.circle,
+            border: Border.all(color: isSelected ? palette.gold : palette.line, width: isSelected ? 2 : 1),
+          ),
+          child: _emoji(emoji, 56),
+        ),
       ),
     );
   }
@@ -243,7 +270,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   Widget _buildReasonChip(String tag) {
     final isSelected = _selectedReasonTags.contains(tag);
     return ChoiceChip(
-      label: Text(tag, style: const TextStyle(fontSize: 11)),
+      label: Text(tag),
       selected: isSelected,
       onSelected: (selected) {
         setState(() {

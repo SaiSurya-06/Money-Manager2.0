@@ -1,13 +1,14 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/ai/assistant_address.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/icon_tile.dart';
+import '../../../widgets/common/page_hero.dart';
 import 'chat_text.dart';
-
-/// Small print in the chat, readable on the light and the dark background.
-Color chatMuted(BuildContext context) => Theme.of(context).brightness == Brightness.dark
-    ? AppColors.darkOnSurfaceMut
-    : AppColors.lightOnSurfaceMut;
 
 /// [left] and [right] at the two ends of a line, or under each other when they do not fit side by side.
 Widget chatEnds(Widget left, Widget right) => SizedBox(
@@ -21,14 +22,14 @@ Widget chatEnds(Widget left, Widget right) => SizedBox(
     );
 
 /// Assistant text with **marked** parts in bold, the way answers mark key figures.
-Widget assistantText(String text, TextStyle style) {
+Widget assistantText(String text, TextStyle? style) {
   final parts = text.split('**');
   if (parts.length.isEven) parts[parts.length - 2] += '**${parts.removeLast()}'; // a stray marker stays as typed
   if (parts.length == 1) return Text(text, style: style);
   return Text.rich(
     TextSpan(style: style, children: [
       for (var i = 0; i < parts.length; i++)
-        TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.bold) : null),
+        TextSpan(text: parts[i], style: i.isOdd ? const TextStyle(fontWeight: FontWeight.w600) : null),
     ]),
     // One plain label, so a screen reader reads the whole text, not nothing or its pieces.
     semanticsLabel: parts.join(),
@@ -42,7 +43,7 @@ class ChatAnswerText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(fontSize: 15, height: 1.5, color: Theme.of(context).colorScheme.onSurface);
+    final style = Theme.of(context).textTheme.bodyLarge;
     final (:body, :notes) = splitAnswer(text);
     final blocks = answerBlocks(body);
     return Column(
@@ -54,15 +55,15 @@ class ChatAnswerText extends StatelessWidget {
                 top: i == 0
                     ? 0
                     : block.marker != null && blocks[i - 1].marker != null
-                        ? 6
+                        ? 8
                         : 12),
             child: block.marker == null
                 ? assistantText(block.text, style)
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(block.marker!, style: style),
-                      const SizedBox(width: 10),
+                      Text(block.marker!, style: style?.copyWith(color: AppPalette.of(context).gold)),
+                      const SizedBox(width: 8),
                       Expanded(child: assistantText(block.text, style)),
                     ],
                   ),
@@ -98,7 +99,8 @@ class _ChatDetailsState extends State<ChatDetails> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = chatMuted(context);
+    final text = Theme.of(context).textTheme;
+    final muted = AppPalette.of(context).muted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -108,17 +110,19 @@ class _ChatDetailsState extends State<ChatDetails> {
             child: TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: muted,
+                iconColor: muted,
                 minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.only(right: 12),
+                textStyle: text.labelMedium,
               ),
               onPressed: _toggle,
               iconAlignment: IconAlignment.end,
               icon: Icon(_open ? Icons.expand_less : Icons.expand_more, size: 20),
-              label: const Text('Details', style: TextStyle(fontSize: 12)),
+              label: const Text('Details'),
             ),
           ),
         ),
-        if (_open) Text(widget.text, style: TextStyle(fontSize: 12, height: 1.4, color: muted)),
+        if (_open) Text(widget.text, style: text.bodySmall),
       ],
     );
   }
@@ -126,21 +130,11 @@ class _ChatDetailsState extends State<ChatDetails> {
 
 /// The small mark that starts an answer of the advisor.
 class AdvisorMark extends StatelessWidget {
-  const AdvisorMark({super.key, this.size = 26});
+  const AdvisorMark({super.key, this.size = 32});
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(color: colors.primaryContainer, shape: BoxShape.circle),
-        child: Icon(Icons.insights_rounded, size: size * 0.6, color: colors.onPrimaryContainer),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ExcludeSemantics(child: IconTile(Icons.insights_rounded, size: size));
 }
 
 /// An empty chat: a greeting, this month's figures when they could be read, and questions to start with.
@@ -153,133 +147,159 @@ class ChatGreeting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final muted = text.bodyMedium?.copyWith(color: AppPalette.of(context).muted);
     final figures = this.figures;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
+      clipBehavior: Clip.none, // so the hero is also painted behind the app bar
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const AdvisorMark(size: 44),
-          const SizedBox(height: 16),
-          Semantics(
-            header: true,
-            child: Text(greetingAt(DateTime.now()),
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: colors.onSurface)),
+          PageHero(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AdvisorMark(size: 48),
+                const SizedBox(height: 16),
+                Semantics(header: true, child: Text(greetingAt(DateTime.now()), style: text.headlineMedium)),
+                const SizedBox(height: 4),
+                Text(
+                    '${AssistantAddress.intro(name)}. '
+                    'Ask me anything about your spending, accounts, budgets and savings.',
+                    style: muted),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Text('${AssistantAddress.intro(name)}. Ask me anything about your spending, accounts, budgets and savings.',
-              style: TextStyle(fontSize: 15, height: 1.5, color: chatMuted(context))),
-          if (figures != null) ...[
-            const SizedBox(height: 20),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colors.outline),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${figures.period} so far',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: chatMuted(context))),
-                  for (final line in figures.lines)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: chatEnds(
-                        Text(line.label, style: TextStyle(fontSize: 14, color: chatMuted(context))),
-                        Text(line.value,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: colors.onSurface)),
-                      ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              children: [
+                if (figures != null) ...[
+                  GlassmorphismCard(
+                    width: double.infinity,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${figures.period} so far', style: text.titleSmall),
+                        for (final line in figures.lines)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: chatEnds(
+                              Text(line.label, style: muted),
+                              Text(line.value, style: text.titleSmall),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
+                  const SizedBox(height: 24),
                 ],
-              ),
+                for (final question in questions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                      onPressed: () => onAsk(question),
+                      child: Text(question),
+                    ),
+                  ),
+              ],
             ),
-          ],
-          const SizedBox(height: 20),
-          for (final question in questions)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  foregroundColor: colors.onSurface,
-                  side: BorderSide(color: colors.outline),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                onPressed: () => onAsk(question),
-                child: Text(question),
-              ),
-            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// The question box with its round button, which sends, or stops the AI while [onStop] is set.
+/// The question box with its round button, which sends, or stops the AI while [onStop] is set. It stands on a bar of
+/// glass at the foot of the screen, under [suggestions].
 class ChatComposer extends StatelessWidget {
-  const ChatComposer({super.key, required this.controller, required this.onSend, required this.enabled, this.onStop});
+  const ChatComposer(
+      {super.key,
+      required this.controller,
+      required this.onSend,
+      required this.enabled,
+      this.onStop,
+      this.suggestions});
   final TextEditingController controller;
   final void Function(String text) onSend;
 
   /// Whether a question can be sent now; one can be typed at any time.
   final bool enabled;
   final VoidCallback? onStop;
+  final Widget? suggestions;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: colors.outline),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: TextField(
-                controller: controller,
-                onSubmitted: onSend,
-                // A long question wraps over up to four lines; the keyboard keeps its send key.
-                minLines: 1,
-                maxLines: 4,
-                keyboardType: TextInputType.text,
-                textInputAction: TextInputAction.send,
-                style: const TextStyle(fontSize: 15, height: 1.4),
-                decoration: InputDecoration(
-                  hintText: 'Ask about your money…',
-                  hintStyle: TextStyle(fontSize: 15, height: 1.4, color: chatMuted(context)),
-                  contentPadding: const EdgeInsets.fromLTRB(20, 15, 8, 15),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
+    final palette = AppPalette.of(context);
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.canvas.withValues(alpha: 0.72),
+            border: Border(top: BorderSide(color: palette.line)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (suggestions != null) suggestions!,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.field,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: palette.line),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            onSubmitted: onSend,
+                            // A long question wraps over up to four lines; the keyboard keeps its send key.
+                            minLines: 1,
+                            maxLines: 4,
+                            keyboardType: TextInputType.text,
+                            textInputAction: TextInputAction.send,
+                            decoration: const InputDecoration(
+                              hintText: 'Ask about your money…',
+                              contentPadding: EdgeInsets.fromLTRB(16, 12, 8, 12),
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          // In the middle of the last line, also when large text makes that line higher.
+                          padding: EdgeInsets.only(
+                              bottom: math.max(0, MediaQuery.textScalerOf(context).scale(16) * 0.75 - 12)),
+                          child: IconButton.filled(
+                            tooltip: onStop == null ? 'Send' : 'Stop',
+                            // Said here, or the theme's icon colour paints it white on gold.
+                            style: IconButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onPrimary),
+                            icon: Icon(onStop == null ? Icons.arrow_upward_rounded : Icons.stop_rounded),
+                            onPressed: onStop ?? (enabled ? () => onSend(controller.text) : null),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(3),
-              child: IconButton.filled(
-                tooltip: onStop == null ? 'Send' : 'Stop',
-                style: IconButton.styleFrom(
-                  minimumSize: const Size.square(44),
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.onPrimary,
-                ),
-                icon: Icon(onStop == null ? Icons.arrow_upward_rounded : Icons.stop_rounded, size: 22),
-                onPressed: onStop ?? (enabled ? () => onSend(controller.text) : null),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -7,6 +7,13 @@ Entries are newest first. Headings use the application version from `pubspec.yam
 
 ---
 
+## Unreleased: new look
+
+- **Changed**: the confidence and model lines under an AI answer are hidden behind a Details button.
+- **Changed**: every screen in dark and light, the start screen and the home screen widget have one new look: a full-width top with the page's lead figure, frosted glass, soft light, one set of text sizes and even spacing. What the app does and how it calculates is unchanged.
+- **Changed**: on low screens (a phone on its side, a small phone, large text) the top of the Ledger, Partner Sharing, Advanced Analytics and the User Guide scrolls away with the list. The list could not be reached there before, or hardly.
+- **Changed**: destructive actions are red, charts of the Trends and Category Timeline tabs start at zero, and icon buttons without a name got one for screen readers.
+
 ## Unreleased: audit v2.0 remediation
 
 - **Changed**: the Android release workflow has no default application ID; `RELEASE_NOTES.md` says which build updates Build 117 in place.

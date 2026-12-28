@@ -15,23 +15,24 @@ class InlineErrorWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = AppPalette.of(context).expense;
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         alignment: Alignment.centerLeft,
-        color: AppColors.expense.withValues(alpha: 0.1),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.expense),
+            Icon(Icons.warning_amber_rounded, size: 20, color: color),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
                 kDebugMode ? details.exceptionAsString() : 'This part could not be shown.',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.expense),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppPalette.of(context).ink),
               ),
             ),
           ],

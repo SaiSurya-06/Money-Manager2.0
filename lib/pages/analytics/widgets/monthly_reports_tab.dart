@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../widgets/common/empty_state.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/icon_tile.dart';
+import '../../../widgets/common/menu_text.dart';
+import '../../../widgets/common/page_hero.dart';
+import '../../../widgets/common/status_pill.dart';
 import '../../../core/analytics/monthly_report_generator.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/pdf_report_helper.dart';
@@ -53,7 +58,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
           _isLoadingMonths = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not load the report months. Please try again.')),
+          const SnackBar(content: Text('Could not load the report months. Please try again.'), backgroundColor: AppColors.expenseDark),
         );
       }
     }
@@ -87,7 +92,7 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
           _selectedReport = null;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not generate this report. Please try again.')),
+          const SnackBar(content: Text('Could not generate this report. Please try again.'), backgroundColor: AppColors.expenseDark),
         );
       }
     }
@@ -104,44 +109,40 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final categories = ref.watch(categoriesProvider).categories;
     final transactions = ref.watch(transactionsProvider).transactions;
     // The progress bar's rule: a deficit or a month with no income is never shown in green.
     final rate = _selectedReport?.savingsRate ?? 0;
     final rateColor = rate >= 20.0
-        ? (isDark ? AppColors.income : AppColors.incomeLight)
-        : (rate > 0.0 ? Colors.blue : AppColors.expense);
+        ? palette.income
+        : (rate > 0.0 ? palette.gold : palette.expense);
 
     if (_isLoadingMonths) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 40.0),
-        child: Center(child: CircularProgressIndicator(color: AppColors.expense)),
+      return const PageHero(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 40),
+          child: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
     if (_reportMonths.isEmpty) {
-      return GlassmorphismCard(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24.0),
-            child: Column(
-              children: [
-                Icon(Icons.description_outlined, size: 48, color: Colors.grey.withValues(alpha: 0.5)),
-                const SizedBox(height: 12),
-                const Text(
-                  'No Reports Available',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Add transactions to generate monthly reports.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ],
+      return PageHero(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const IconTile(Icons.description_outlined, size: 56),
+            const SizedBox(height: 16),
+            Text('No Reports Available', style: text.headlineMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Add transactions to generate monthly reports.',
+              style: text.bodyMedium?.copyWith(color: palette.muted),
             ),
-          ),
+          ],
         ),
       );
     }
@@ -149,315 +150,229 @@ class _MonthlyReportsTabState extends ConsumerState<MonthlyReportsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Dropdown month selector
-        Text(
-          'SELECT REPORT MONTH',
-          style: TextStyle(
-            fontSize: 10,
-            color: isDark ? Colors.white38 : Colors.black38,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.0,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.05),
-              width: 1,
-            ),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: (_reportMonths.contains(_selectedReportMonth))
-                  ? _selectedReportMonth
-                  : (_reportMonths.isNotEmpty ? _reportMonths.first : null),
-              isExpanded: true,
-              dropdownColor: isDark ? AppColors.insetDark : Colors.white,
-              icon: Icon(Icons.keyboard_arrow_down, color: isDark ? Colors.white70 : Colors.black54),
-              items: _reportMonths.map((month) {
-                return DropdownMenuItem<String>(
-                  value: month,
-                  child: Text(
-                    _formatMonthLabel(month),
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.white : AppColors.inkDark,
-                      fontWeight: FontWeight.w600,
-                      ),
+        PageHero(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Dropdown month selector
+              Text('SELECT REPORT MONTH', style: text.labelMedium),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: (_reportMonths.contains(_selectedReportMonth))
+                    ? _selectedReportMonth
+                    : (_reportMonths.isNotEmpty ? _reportMonths.first : null),
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
+                style: text.dropdown,
+                items: _reportMonths.map((month) {
+                  return DropdownMenuItem<String>(
+                    value: month,
+                    child: MenuText(_formatMonthLabel(month)),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() {
+                      _selectedReportMonth = val;
+                    });
+                    _loadSelectedReport(val);
+                  }
+                },
+              ),
+              if (_isLoadingReport)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_selectedReport != null) ...[
+                // 1. Overview
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    children: [
+                      Text('FINANCIAL REPORT SUMMARY', style: text.labelMedium),
+                      Text(_selectedReport!.formattedMonth.toUpperCase(), style: text.labelMedium),
+                    ],
                   ),
-                );
-              }).toList(),
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() {
-                    _selectedReportMonth = val;
-                  });
-                  _loadSelectedReport(val);
-                }
-              },
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        if (_isLoadingReport)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 40.0),
-            child: Center(child: CircularProgressIndicator(color: AppColors.expense)),
-          )
-        else if (_selectedReport != null) ...[
-          // 1. Overview Card
-          Text(
-            'FINANCIAL REPORT SUMMARY',
-            style: TextStyle(
-              fontSize: 10,
-              color: isDark ? Colors.white38 : Colors.black38,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 8),
-          GlassmorphismCard(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      _selectedReport!.formattedMonth.toUpperCase(),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.5),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: rateColor.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _selectedReport!.totalIncome == 0
-                            ? 'No income'
-                            : 'Savings Rate: ${_selectedReport!.savingsRate.toStringAsFixed(1)}%',
-                        style: TextStyle(color: rateColor, fontWeight: FontWeight.bold, fontSize: 11),
-                      ),
-                    ),
-                  ],
                 ),
                 const SizedBox(height: 16),
+                _buildFigure(
+                  'Net Savings',
+                  CurrencyFormatter.format(_selectedReport!.totalSavings, currency),
+                  text.displayMedium?.copyWith(color: _selectedReport!.totalSavings >= 0 ? null : palette.expense),
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Total Inflow', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                          const SizedBox(height: 2),
-                          Text(
-                            CurrencyFormatter.format(_selectedReport!.totalIncome, currency),
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? AppColors.income : AppColors.incomeLight),
-                          ),
-                        ],
-                      ),
+                    StatusPill(
+                      _selectedReport!.totalIncome == 0
+                          ? 'No income'
+                          : 'Savings Rate: ${_selectedReport!.savingsRate.toStringAsFixed(1)}%',
+                      color: rateColor,
                     ),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Total Outflow', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                          const SizedBox(height: 2),
-                          Text(
-                            CurrencyFormatter.format(_selectedReport!.totalExpense, currency),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.expense),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Text('Net Savings', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                          const SizedBox(height: 2),
-                          Text(
-                            CurrencyFormatter.format(_selectedReport!.totalSavings, currency),
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: _selectedReport!.totalSavings >= 0 ? Colors.blue : AppColors.expense,
-                            ),
-                          ),
-                        ],
+                      child: LinearProgressIndicator(
+                        value: (_selectedReport!.savingsRate / 100.0).clamp(0.0, 1.0),
+                        color: rateColor,
+                        minHeight: 8,
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: (_selectedReport!.savingsRate / 100.0).clamp(0.0, 1.0),
-                    backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      _selectedReport!.savingsRate >= 20.0 ? Colors.green : (_selectedReport!.savingsRate > 0.0 ? Colors.blue : AppColors.expense),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildFigure(
+                        'Total Inflow',
+                        CurrencyFormatter.format(_selectedReport!.totalIncome, currency),
+                        text.titleMedium?.copyWith(color: palette.income),
+                      ),
                     ),
-                    minHeight: 6,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: _buildFigure(
+                        'Total Outflow',
+                        CurrencyFormatter.format(_selectedReport!.totalExpense, currency),
+                        text.titleMedium?.copyWith(color: palette.expense),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!_isLoadingReport && _selectedReport != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 2. Budget Compliance
+                Text('BUDGET PERFORMANCE', style: text.titleMedium),
+                const SizedBox(height: 8),
+                GlassmorphismCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text('Budget Enforcements', style: text.titleSmall)),
+                          const SizedBox(width: 8),
+                          StatusPill(
+                            '${_selectedReport!.totalBudgets - _selectedReport!.budgetsExceeded} of ${_selectedReport!.totalBudgets} Kept',
+                            color: _selectedReport!.budgetsExceeded > 0 ? palette.expense : palette.income,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (_selectedReport!.budgetDetails.isEmpty)
+                        const EmptyState('No budgets configured for this month.')
+                      else
+                        ..._selectedReport!.budgetDetails.map((b) {
+                          final isOver = (b['spent'] as num) > (b['limit'] as num);
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(b['categoryName'] as String, style: text.bodyMedium)),
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '${CurrencyFormatter.format(b['spent'] as double, currency)} / ${CurrencyFormatter.format(b['limit'] as double, currency)}',
+                                      style: text.labelMedium?.copyWith(color: isOver ? palette.expense : palette.ink),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // 3. AI Smart Suggestions
+                Text('AI ADVISORY RECOMMENDATIONS', style: text.titleMedium),
+                const SizedBox(height: 8),
+                ..._selectedReport!.suggestions.map((suggestion) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassmorphismCard(
+                      width: double.infinity,
+                      child: Text(suggestion, style: text.bodyMedium), // each one opens with its own symbol
+                    ),
+                  );
+                }),
+                const SizedBox(height: 16),
+
+                // 4. Export Button
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                onPressed: () async {
+                  try {
+                    final Map<int, String> categoryNames = {
+                      for (var cat in categories) cat.id ?? 0: cat.name
+                    };
+                    final accounts = ref.read(accountsProvider).accounts;
+                    final Map<int, String> accountNames = {
+                      for (var acc in accounts) acc.id ?? 0: acc.name
+                    };
+                    final selectedMonthTxs = transactions.where((tx) {
+                      return DateFormat('yyyy-MM').format(tx.date) == _selectedReportMonth;
+                    }).toList();
+
+                    await PdfReportHelper.generateAndShareReport(
+                      transactions: selectedMonthTxs,
+                      categoryNames: categoryNames,
+                      accountNames: accountNames,
+                      currency: currency,
+                      dateRangeStr: _selectedReport!.formattedMonth,
+                    );
+                  } catch (e, st) {
+                    AppLogger.log('Exporting the Financial Summary PDF failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'MonthlyReports');
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Could not export the PDF. Please try again.'), backgroundColor: AppColors.expenseDark),
+                      );
+                    }
+                  }
+                },
+                    icon: const Icon(Icons.share, size: 18),
+                    label: const Text('Export & Share PDF Report'),
                   ),
                 ),
               ],
             ),
           ),
-
-          const SizedBox(height: 20),
-
-          // 2. Budget Compliance
-          Text(
-            'BUDGET PERFORMANCE',
-            style: TextStyle(
-              fontSize: 10,
-              color: isDark ? Colors.white38 : Colors.black38,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 8),
-          GlassmorphismCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Budget Enforcements', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    Text(
-                      '${_selectedReport!.totalBudgets - _selectedReport!.budgetsExceeded} of ${_selectedReport!.totalBudgets} Kept',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: _selectedReport!.budgetsExceeded > 0 ? AppColors.expense : Colors.green,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20, thickness: 0.5),
-                if (_selectedReport!.budgetDetails.isEmpty)
-                  const Center(child: Text('No budgets configured for this month.', style: TextStyle(color: Colors.grey, fontSize: 12)))
-                else
-                  ..._selectedReport!.budgetDetails.map((b) {
-                    final isOver = (b['spent'] as num) > (b['limit'] as num);
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              b['categoryName'] as String,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                            ),
-                          ),
-                          Text(
-                            '${CurrencyFormatter.format(b['spent'] as double, currency)} / ${CurrencyFormatter.format(b['limit'] as double, currency)}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isOver ? AppColors.expense : (isDark ? Colors.white70 : Colors.black87),
-                              fontWeight: isOver ? FontWeight.bold : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // 3. AI Smart Suggestions
-          Text(
-            'AI ADVISORY RECOMMENDATIONS',
-            style: TextStyle(
-              fontSize: 10,
-              color: isDark ? Colors.white38 : Colors.black38,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ..._selectedReport!.suggestions.map((suggestion) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8.0),
-              child: GlassmorphismCard(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.lightbulb_outline, color: Colors.orangeAccent, size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        suggestion,
-                        style: const TextStyle(fontSize: 12.5, height: 1.4),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-
-          const SizedBox(height: 20),
-
-          // 4. Export Button
-          ElevatedButton.icon(
-            onPressed: () async {
-              try {
-                final Map<int, String> categoryNames = {
-                  for (var cat in categories) cat.id ?? 0: cat.name
-                };
-                final accounts = ref.read(accountsProvider).accounts;
-                final Map<int, String> accountNames = {
-                  for (var acc in accounts) acc.id ?? 0: acc.name
-                };
-                final selectedMonthTxs = transactions.where((tx) {
-                  return DateFormat('yyyy-MM').format(tx.date) == _selectedReportMonth;
-                }).toList();
-
-                await PdfReportHelper.generateAndShareReport(
-                  transactions: selectedMonthTxs,
-                  categoryNames: categoryNames,
-                  accountNames: accountNames,
-                  currency: currency,
-                  dateRangeStr: _selectedReport!.formattedMonth,
-                );
-              } catch (e, st) {
-                AppLogger.log('Exporting the Financial Summary PDF failed', level: LogLevel.error, error: e, stackTrace: st, tag: 'MonthlyReports');
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Could not export the PDF. Please try again.')),
-                  );
-                }
-              }
-            },
-            icon: const Icon(Icons.share, size: 18),
-            label: const Text('Export & Share PDF Report'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.expense,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 50),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-          ),
-          const SizedBox(height: 40),
-        ],
       ],
     );
   }
+
+  /// A label with its amount below; a long amount shrinks instead of breaking across lines.
+  Widget _buildFigure(String label, String value, TextStyle? style) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: style),
+          ),
+        ],
+      );
 }

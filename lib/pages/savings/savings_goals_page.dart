@@ -12,12 +12,18 @@ import '../../models/savings_goal.dart';
 import '../../models/account.dart';
 import '../../core/analytics/financial_engine.dart';
 import '../../core/analytics/ai_analyst.dart';
+import '../../widgets/common/color_swatch_button.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/picker_theme.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../widgets/common/owned_entries_sheet.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
 
 class SavingsGoalsPage extends ConsumerStatefulWidget {
   const SavingsGoalsPage({super.key});
@@ -28,10 +34,9 @@ class SavingsGoalsPage extends ConsumerStatefulWidget {
 
 class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
   void _openAddGoalSheet([SavingsGoal? goal]) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => GoalFormSheet(goal: goal),
     );
   }
@@ -57,7 +62,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
   }
 
   void _showHistory(SavingsGoal goal, String currency) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => OwnedEntriesSheet(
@@ -97,237 +102,234 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     final authState = ref.watch(authProvider);
     final analyticsState = ref.watch(analyticsProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Savings Goals'),
+        flexibleSpace: const GlassBar(),
+        title: const BarTitle('Savings Goals'),
         actions: [
-          IconButton(tooltip: 'Add', 
+          IconButton(
+            tooltip: 'Add',
             onPressed: () => _openAddGoalSheet(),
             icon: const Icon(Icons.add_circle_outline),
           ),
         ],
       ),
-      body: goalsState.isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.expense))
-          : goalsState.goals.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.savings_outlined, size: 64, color: Colors.grey.withValues(alpha: 0.5)),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'No savings goals set yet.',
-                        style: TextStyle(color: Colors.grey, fontSize: 14),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () => _openAddGoalSheet(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Create Savings Goal'),
-                      ),
-                    ],
-                  ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(16.0),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    // A fixed ratio cut the card off at large text sizes; the height follows the text scale instead.
-                    mainAxisExtent: 280 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
-                  ),
-                  itemCount: goalsState.goals.length,
-                  itemBuilder: (context, index) {
-                    final goal = goalsState.goals[index];
-                    final progress = goal.targetAmount > 0 
-                        ? (goal.currentAmount / goal.targetAmount).clamp(0.0, 1.0)
-                        : 0.0;
-                    
-                    final hex = '0xFF${goal.color.replaceAll("#", "")}';
-                    final goalColor = Color(int.tryParse(hex) ?? 0xFF4CAF50);
+      // The hero stays in place while the goals below it reload after a change.
+      body: ListView(
+        clipBehavior: Clip.none, // the hero is also painted behind the app bar
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          const PageHero(child: PageName('Savings Goals')),
+          if (goalsState.isLoading)
+            const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+          else if (goalsState.goals.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 64),
+              child: EmptyState(
+                'No savings goals set yet.',
+                icon: Icons.savings_outlined,
+                action: ElevatedButton.icon(
+                  onPressed: () => _openAddGoalSheet(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create Savings Goal'),
+                ),
+              ),
+            )
+          else
+            ...goalsState.goals.map((goal) {
+              final progress = goal.targetAmount > 0
+                  ? (goal.currentAmount / goal.targetAmount).clamp(0.0, 1.0)
+                  : 0.0;
 
-                    final proj = analyticsState.aiGoalProjections.firstWhere(
-                      (p) => p.goalId == goal.id,
-                      orElse: () => AiGoalProjection(
-                        goalId: goal.id,
-                        goalName: goal.name,
-                        targetAmount: goal.targetAmount,
-                        currentAmount: goal.currentAmount,
-                        monthsRemaining: 0.0,
-                        status: 'On Track',
-                        probability: 100.0,
-                      ),
-                    );
-                    final probabilityStr = proj.probability >= 0 ? '${proj.probability.toStringAsFixed(0)}%' : 'N/A';
+              final hex = '0xFF${goal.color.replaceAll("#", "")}';
+              final goalColor = Color(int.tryParse(hex) ?? 0xFF4CAF50);
 
-                    return GestureDetector(
-                      onTap: () => _openAddGoalSheet(goal),
-                      child: GlassmorphismCard(
-                        padding: const EdgeInsets.all(14.0),
-                        color: isDark ? goalColor.withValues(alpha: 0.08) : goalColor.withValues(alpha: 0.04),
-                        borderColor: goalColor.withValues(alpha: 0.15),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: goalColor.withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(_getGoalIcon(goal.icon), color: goalColor, size: 18),
-                                ),
-                                Flexible(child: Text(
-                                  goal.currentAmount > goal.targetAmount && goal.targetAmount > 0
-                                      ? '${(goal.currentAmount / goal.targetAmount * 100).toStringAsFixed(0)}% (+${CurrencyFormatter.format(goal.currentAmount - goal.targetAmount, currency)})'
-                                      : '${(progress * 100).toStringAsFixed(0)}%',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: goalColor),
-                                )),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  goal.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${CurrencyFormatter.format(goal.currentAmount, currency)} of ${CurrencyFormatter.format(goal.targetAmount, currency)}',
-                                  style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                ),
-                                const SizedBox(height: 8),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
-                                  child: LinearProgressIndicator(
-                                    value: progress,
-                                    minHeight: 4,
-                                    backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.04),
-                                    valueColor: AlwaysStoppedAnimation<Color>(goalColor),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // The three buttons (48 dp touch targets) are wider than half the card, so they get their own line.
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Builder(
-                                      builder: (context) {
-                                        if (goal.targetDate == null) {
-                                          return const Text(
-                                            'No Limit',
-                                            style: TextStyle(fontSize: 10, color: Colors.grey),
-                                          );
-                                        }
-                                        final now = DateTime.now();
-                                        final due = goal.targetDate!;
-                                        // Whole days, so a goal due today is not overdue yet.
-                                        final diff = DateTime.utc(due.year, due.month, due.day)
-                                            .difference(DateTime.utc(now.year, now.month, now.day));
-                                        String countdownText = '';
-                                        if (goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount) {
-                                          countdownText = 'Reached';
-                                        } else if (diff.isNegative) {
-                                          countdownText = 'Overdue';
-                                        } else {
-                                          final days = diff.inDays;
-                                          if (days > 30) {
-                                            final months = (days / 30).round();
-                                            countdownText = '$months mo left';
-                                          } else {
-                                            countdownText = '$days days left';
-                                          }
-                                        }
-                                        return Text(
-                                          '${DateFormat('MM/yy').format(goal.targetDate!)} ($countdownText)',
-                                          style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                        );
-                                      }
+              final proj = analyticsState.aiGoalProjections.firstWhere(
+                (p) => p.goalId == goal.id,
+                orElse: () => AiGoalProjection(
+                  goalId: goal.id,
+                  goalName: goal.name,
+                  targetAmount: goal.targetAmount,
+                  currentAmount: goal.currentAmount,
+                  monthsRemaining: 0.0,
+                  status: 'On Track',
+                  probability: 100.0,
+                ),
+              );
+              final probabilityStr = proj.probability >= 0 ? '${proj.probability.toStringAsFixed(0)}%' : 'N/A';
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: GlassmorphismCard(
+                  padding: EdgeInsets.zero,
+                  child: InkWell(
+                    onTap: () => _openAddGoalSheet(goal),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  IconTile(_getGoalIcon(goal.icon), color: goalColor),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          goal.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: text.titleSmall,
+                                        ),
+                                        Builder(
+                                          builder: (context) {
+                                            if (goal.targetDate == null) {
+                                              return Text('No Limit', style: text.bodySmall);
+                                            }
+                                            final now = DateTime.now();
+                                            final due = goal.targetDate!;
+                                            // Whole days, so a goal due today is not overdue yet.
+                                            final diff = DateTime.utc(due.year, due.month, due.day)
+                                                .difference(DateTime.utc(now.year, now.month, now.day));
+                                            String countdownText = '';
+                                            if (goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount) {
+                                              countdownText = 'Reached';
+                                            } else if (diff.isNegative) {
+                                              countdownText = 'Overdue';
+                                            } else {
+                                              final days = diff.inDays;
+                                              if (days > 30) {
+                                                final months = (days / 30).round();
+                                                countdownText = '$months mo left';
+                                              } else {
+                                                countdownText = '$days days left';
+                                              }
+                                            }
+                                            return Text(
+                                              '${DateFormat('MM/yy').format(goal.targetDate!)} ($countdownText)',
+                                              style: text.bodySmall,
+                                            );
+                                          },
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(height: 2),
-                                    Tooltip(
-                                      message: 'AI projections assume historical consistency and may vary with sudden spending shifts.',
-                                      triggerMode: TooltipTriggerMode.tap,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              // The percentage moves to a line of its own when large amounts need the width.
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.end,
+                                spacing: 8,
+                                children: [
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text.rich(
+                                      TextSpan(
+                                        text: CurrencyFormatter.format(goal.currentAmount, currency),
+                                        style: text.titleLarge,
                                         children: [
-                                          Flexible(child: Text(
-                                            'Prob: $probabilityStr',
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10, 
-                                              color: proj.probability > 75 
-                                                  ? Colors.green 
-                                                  : (proj.probability > 40 ? Colors.orange : Colors.red), 
-                                              fontWeight: FontWeight.bold,
-                                              ),
-                                          )),
-                                          const SizedBox(width: 2),
-                                          Icon(
-                                            Icons.info_outline,
-                                            size: 9,
-                                            color: isDark ? Colors.white38 : Colors.black38,
+                                          TextSpan(
+                                            text: ' of ${CurrencyFormatter.format(goal.targetAmount, currency)}',
+                                            style: text.bodySmall,
                                           ),
                                         ],
                                       ),
                                     ),
-                                  ],
-                                ),
-                                Align(alignment: Alignment.centerRight, child: Wrap(
-                                  children: [
-                                    IconButton(tooltip: 'History',
-                                      constraints: const BoxConstraints(),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () => _showHistory(goal, currency),
-                                      icon: const Icon(Icons.history, size: 16),
-                                    ),
-                                    IconButton(tooltip: 'Remove', 
-                                      constraints: const BoxConstraints(),
-                                      padding: EdgeInsets.zero,
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: AppColors.expense.withValues(alpha: 0.12),
-                                        foregroundColor: AppColors.expense,
-                                      ),
-                                      onPressed: () => _showWithdrawDialog(goal, currency),
-                                      icon: const Icon(Icons.remove, size: 14),
-                                    ),
-                                    IconButton(tooltip: 'Add', 
-                                      constraints: const BoxConstraints(),
-                                      padding: EdgeInsets.zero,
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: goalColor.withValues(alpha: 0.15),
-                                        foregroundColor: goalColor,
-                                      ),
-                                      onPressed: () => _showContributeDialog(goal, currency),
-                                      icon: const Icon(Icons.add, size: 14),
-                                    ),
-                                  ],
-                                )),
-                              ],
-                            ),
-                          ],
+                                  ),
+                                  Text(
+                                    goal.currentAmount > goal.targetAmount && goal.targetAmount > 0
+                                        ? '${(goal.currentAmount / goal.targetAmount * 100).toStringAsFixed(0)}% (+${CurrencyFormatter.format(goal.currentAmount - goal.targetAmount, currency)})'
+                                        : '${(progress * 100).toStringAsFixed(0)}%',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.titleMedium,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              LinearProgressIndicator(
+                                value: progress,
+                                color: palette.dark ? palette.legible(goalColor) : goalColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    );
-                  },
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Tooltip(
+                                    message: 'AI projections assume historical consistency and may vary with sudden spending shifts.',
+                                    triggerMode: TooltipTriggerMode.tap,
+                                    child: SizedBox(
+                                      height: 48,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              'Prob: $probabilityStr',
+                                              overflow: TextOverflow.ellipsis,
+                                              style: text.bodySmall?.copyWith(
+                                                color: proj.probability < 0
+                                                    ? null // N/A: neither likely nor unlikely
+                                                    : proj.probability > 75
+                                                        ? palette.income
+                                                        : (proj.probability > 40 ? palette.gold : palette.expense),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Icon(Icons.info_outline, size: 16, color: palette.muted),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'History',
+                                color: palette.muted,
+                                onPressed: () => _showHistory(goal, currency),
+                                icon: const Icon(Icons.history),
+                              ),
+                              IconButton(
+                                tooltip: 'Remove',
+                                color: palette.muted,
+                                onPressed: () => _showWithdrawDialog(goal, currency),
+                                icon: const Icon(Icons.remove),
+                              ),
+                              IconButton(
+                                tooltip: 'Add',
+                                color: palette.gold,
+                                onPressed: () => _showContributeDialog(goal, currency),
+                                icon: const Icon(Icons.add),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+              );
+            }),
+        ],
+      ),
     );
   }
 }
@@ -346,12 +348,22 @@ Future<void> confirmAndApplyReductions(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
+      scrollable: true,
       title: const Text('Reduce these budgets?'),
-      content: Text(changes.entries.map((e) =>
-          '${names[e.key]}: ${CurrencyFormatter.format(before[e.key]!, currency)} to ${CurrencyFormatter.format(e.value / 100, currency)}').join('\n')),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final e in changes.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                  '${names[e.key]}: ${CurrencyFormatter.format(before[e.key]!, currency)} to ${CurrencyFormatter.format(e.value / 100, currency)}'),
+            ),
+        ],
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Apply')),
+        ElevatedButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Apply')),
       ],
     ),
   );
@@ -424,17 +436,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
       initialDate: _selectedDate ?? DateTime.now().add(const Duration(days: 90)),
       firstDate: InputRules.dateLimits(_selectedDate).first,
       lastDate: InputRules.dateLimits(_selectedDate).last,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.expense,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: pickerTheme,
     );
     if (picked != null && mounted) {
       setState(() => _selectedDate = picked);
@@ -493,8 +495,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.dialogDark : Colors.white,
-          title: const Text('Delete Savings Goal', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          title: const Text('Delete Savings Goal'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,11 +503,12 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
               if (held > 0) ...[
                 Text('This goal holds ${CurrencyFormatter.format(goal.currentAmount, currency)}. '
                     'It will be returned to the account you choose, so your net worth does not change.'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
                   value: refundTo,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Return the money to'),
+                  style: Theme.of(context).textTheme.dropdown,
                   items: [
                     for (final a in accounts)
                       DropdownMenuItem(value: a.id, child: Text(a.name, overflow: TextOverflow.ellipsis)),
@@ -524,7 +526,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.expense,
+                backgroundColor: AppColors.expenseDark,
                 foregroundColor: Colors.white,
               ),
               onPressed: held > 0 && refundTo == null ? null : () => Navigator.pop(context, true),
@@ -569,65 +571,51 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.insetDark : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
+    return Padding(
+      // Outside the scroll view, so a focused field is never left behind the keyboard.
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
+              Text(widget.goal == null ? 'New Savings Goal' : 'Edit Goal Details', style: text.titleLarge),
               const SizedBox(height: 16),
-              Text(
-                widget.goal == null ? 'New Savings Goal' : 'Edit Goal Details',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              
+
               TextFormField(
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Goal Target (e.g. Vacation Fund)', prefixIcon: Icon(Icons.badge_outlined)),
+                decoration: const InputDecoration(
+                  labelText: 'Goal Target (e.g. Vacation Fund)',
+                  floatingLabelBehavior: FloatingLabelBehavior.always, // too long for the field at large text
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
                 validator: (val) => val == null || val.trim().isEmpty ? 'Please enter a name' : null,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               TextFormField(
                 controller: _targetAmountController,
+                style: text.displaySmall,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Target Amount', prefixIcon: Icon(Icons.flag_outlined)),
                 validator: (val) => val == null || double.tryParse(val) == null || double.parse(val) <= 0 ? 'Enter valid target amount' : null,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               InkWell(
+                borderRadius: BorderRadius.circular(12),
                 onTap: _selectDate,
                 child: InputDecorator(
                   decoration: InputDecoration(
                     labelText: 'Target Date (Optional)',
-                    prefixIcon: const Icon(Icons.calendar_today),
+                    prefixIcon: const Icon(Icons.calendar_today_outlined),
                     suffixIcon: _selectedDate == null
                         ? null
                         : IconButton(
@@ -637,50 +625,41 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                           ),
                   ),
                   child: Text(
-                    _selectedDate != null 
-                        ? DateFormat('MMMM dd, yyyy').format(_selectedDate!) 
-                        : 'No Timeline / Forever', 
-                    style: const TextStyle(fontSize: 14),
+                    _selectedDate != null
+                        ? DateFormat('MMMM dd, yyyy').format(_selectedDate!)
+                        : 'No Timeline / Forever',
+                    style: text.bodyLarge,
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
 
-              const Text('Tag Color', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text('Tag Color', style: text.labelMedium),
               const SizedBox(height: 8),
-              SizedBox(
-                height: 40,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _colors.length,
-                  itemBuilder: (context, index) {
-                    final item = _colors[index];
-                    final colorHex = '0xFF${item["hex"]!.replaceAll("#", "")}';
-                    final color = Color(int.parse(colorHex));
-                    final isSelected = _selectedColor == item['hex'];
-
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedColor = item['hex']!),
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        margin: const EdgeInsets.only(right: 12),
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: isSelected ? Border.all(color: isDark ? Colors.white : Colors.black, width: 2.5) : null,
-                        ),
+              Transform.translate(
+                offset: const Offset(-4, 0), // the circles line up with the margin, not their touch targets
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in _colors)
+                      ColorSwatchButton(
+                        color: Color(int.parse('0xFF${item["hex"]!.replaceAll("#", "")}')),
+                        label: item['name']!,
+                        selected: _selectedColor == item['hex'],
+                        size: 40,
+                        ringColor: palette.ink,
+                        onTap: () => setState(() => _selectedColor = item['hex']!),
                       ),
-                    );
-                  },
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
 
-              const Text('Goal Icon', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text('Goal Icon', style: text.labelMedium),
               const SizedBox(height: 8),
               SizedBox(
-                height: 44,
+                height: 48,
                 child: ListView.builder(
                   scrollDirection: Axis.horizontal,
                   itemCount: _icons.length,
@@ -689,23 +668,21 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                     final key = item['key']!;
                     final isSelected = _selectedIcon == key;
 
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedIcon = key),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: isSelected 
-                              ? AppColors.expense.withValues(alpha: 0.15)
-                              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03)),
-                          borderRadius: BorderRadius.circular(10),
-                          border: isSelected ? Border.all(color: AppColors.expense, width: 1.5) : null,
-                        ),
-                        child: Icon(
-                          _getIconData(key),
-                          color: isSelected ? AppColors.expense : Colors.grey,
-                          size: 18,
+                    return Semantics(
+                      button: true,
+                      selected: isSelected,
+                      label: item['name'],
+                      child: GestureDetector(
+                        onTap: () => setState(() => _selectedIcon = key),
+                        child: Container(
+                          width: 48,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            color: isSelected ? palette.goldTint : palette.well,
+                            borderRadius: BorderRadius.circular(12),
+                            border: isSelected ? Border.all(color: palette.gold, width: 2) : null,
+                          ),
+                          child: Icon(_getIconData(key), color: isSelected ? palette.gold : palette.muted),
                         ),
                       ),
                     );
@@ -740,85 +717,68 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
 
                     if (averageSavingsVelocity <= 10.0) return const SizedBox.shrink();
 
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 20),
-                        const Divider(),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Goal Trajectory Optimizer',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.expense),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Adjust your category budgets to reach your goal earlier.',
-                          style: TextStyle(fontSize: 11, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: GlassmorphismCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Reach goal earlier by:', style: TextStyle(fontSize: 13)),
-                            DropdownButton<int>(
-                              value: _monthsToReduce,
-                              dropdownColor: isDark ? AppColors.insetDark : Colors.white,
-                              items: [1, 2, 3, 6, 12].map((m) => DropdownMenuItem(
-                                value: m,
-                                child: Text('$m month${m > 1 ? "s" : ""}'),
-                              )).toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _monthsToReduce = val);
-                                }
-                              },
+                            Text('Goal Trajectory Optimizer', style: text.titleSmall),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Adjust your category budgets to reach your goal earlier.',
+                              style: text.bodySmall,
                             ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(child: Text('Reach goal earlier by:', style: text.bodyMedium)),
+                                const SizedBox(width: 8),
+                                DropdownButton<int>(
+                                  value: _monthsToReduce,
+                                  style: text.dropdown,
+                                  underline: const SizedBox.shrink(),
+                                  items: [1, 2, 3, 6, 12].map((m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text('$m month${m > 1 ? "s" : ""}'),
+                                  )).toList(),
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      setState(() => _monthsToReduce = val);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(optResult.recommendationText, style: text.bodyMedium),
+                            if (optResult.suggestions.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                                onPressed: () async {
+                                  final changes = optimizationChanges(optResult.suggestions,
+                                      budgetsState.budgets, categoriesState.categories);
+                                  if (changes.isEmpty) {
+                                    ToastNotification.show(context, 'None of these categories has a budget to reduce.', isError: true);
+                                    return;
+                                  }
+                                  await confirmAndApplyReductions(
+                                    context,
+                                    changes: changes,
+                                    names: {for (final c in categoriesState.categories) c.id: c.name},
+                                    before: {for (final b in budgetsState.budgets) b.categoryId: b.limitAmount},
+                                    currency: currency,
+                                    apply: ref.read(budgetsProvider.notifier).applyOptimizations,
+                                  );
+                                },
+                                icon: Icon(Icons.flash_on, color: palette.gold),
+                                label: const Text('Apply Budget Optimization'),
+                              ),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-                          ),
-                          child: Text(
-                            optResult.recommendationText,
-                            style: const TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        if (optResult.suggestions.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: (isDark ? AppColors.goldHighlightDk : AppColors.gold).withValues(alpha: 0.15),
-                              foregroundColor: isDark ? AppColors.goldHighlightDk : AppColors.gold,
-                              side: BorderSide(color: isDark ? AppColors.goldHighlightDk : AppColors.gold, width: 1),
-                              minimumSize: const Size(double.infinity, 44),
-                            ),
-                            onPressed: () async {
-                              final changes = optimizationChanges(optResult.suggestions,
-                                  budgetsState.budgets, categoriesState.categories);
-                              if (changes.isEmpty) {
-                                ToastNotification.show(context, 'None of these categories has a budget to reduce.', isError: true);
-                                return;
-                              }
-                              await confirmAndApplyReductions(
-                                context,
-                                changes: changes,
-                                names: {for (final c in categoriesState.categories) c.id: c.name},
-                                before: {for (final b in budgetsState.budgets) b.categoryId: b.limitAmount},
-                                currency: currency,
-                                apply: ref.read(budgetsProvider.notifier).applyOptimizations,
-                              );
-                            },
-                            icon: const Icon(Icons.flash_on, size: 16),
-                            label: const Text('Apply Budget Optimization', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          ),
-                        ],
-                      ],
+                      ),
                     );
                   }
                 ),
@@ -827,21 +787,21 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
               const SizedBox(height: 24),
 
               ElevatedButton(
+                style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _saving ? null : _save,
                 child: Text(widget.goal == null ? 'Create Goal' : 'Save Changes'),
               ),
               if (widget.goal != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.expense,
-                    side: const BorderSide(color: AppColors.expense),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    foregroundColor: palette.expense,
+                    iconColor: palette.expense,
+                    minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: _saving ? null : _delete,
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete Goal', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Delete Goal'),
                 ),
               ],
             ],
@@ -921,23 +881,26 @@ class _GoalMoveDialogState extends ConsumerState<GoalMoveDialog> {
     final eligible = ref.watch(accountsProvider).activeAccounts;
     final selected = eligible.where((a) => a.id == (_accountId ?? eligible.firstOrNull?.id)).firstOrNull;
     final withdraw = widget.withdraw;
+    final text = Theme.of(context).textTheme;
     return AlertDialog(
+      scrollable: true, // the keyboard leaves little room
       title: Text(withdraw ? 'Withdraw from ${widget.goal.name}' : 'Contribute to ${widget.goal.name}'),
       content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(withdraw ? 'Destination Account' : 'Source Account',
-              style: const TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 6),
           DropdownButtonFormField<int>(
             key: ValueKey(selected?.id),
             value: selected?.id,
-            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+            isExpanded: true,
+            decoration: InputDecoration(labelText: withdraw ? 'Destination Account' : 'Source Account'),
+            style: text.dropdown,
             items: eligible
                 .map((acc) => DropdownMenuItem(
                     value: acc.id,
-                    child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, widget.currency)})')))
+                    // Shrinks rather than losing the end of the name or of the amount.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('${acc.name} (${CurrencyFormatter.format(acc.balance, widget.currency)})'),
+                    )))
                 .toList(),
             onChanged: _saving ? null : (val) {
               if (val != null) setState(() => _accountId = val);
@@ -946,6 +909,7 @@ class _GoalMoveDialogState extends ConsumerState<GoalMoveDialog> {
           const SizedBox(height: 16),
           TextFormField(
             controller: _amountController,
+            style: text.displaySmall,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: withdraw ? 'Withdrawal Amount' : 'Contribution Amount',
@@ -960,10 +924,6 @@ class _GoalMoveDialogState extends ConsumerState<GoalMoveDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.expense,
-            foregroundColor: Colors.white,
-          ),
           onPressed: selected == null || _saving ? null : () => _submit(selected),
           child: Text(withdraw ? 'Withdraw' : 'Contribute'),
         ),

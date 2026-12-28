@@ -29,7 +29,11 @@ import '../../core/agent/ui_adapter.dart';
 import '../../core/agent/analytics_engine.dart';
 import '../../core/agent/assistant_history.dart';
 import '../../core/agent/scenario_engine.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/status_pill.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
@@ -49,6 +53,7 @@ import '../../core/ai/finance_facts_loader.dart';
 import '../../core/finance/ledger_rules.dart';
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 import '../../providers/accounts_provider.dart';
+import '../../providers/categories_provider.dart';
 import '../transactions/quick_add_sheet.dart';
 import 'widgets/assistant_name_dialog.dart';
 
@@ -163,7 +168,7 @@ Widget? chatChartFromSaved(Object? saved, String currencySymbol) {
       final shares = {
         for (final e in (saved['shares'] as Map).entries) e.key.toString(): (e.value as num).toDouble(),
       };
-      return shares.isEmpty ? null : ChatPieChart(categoryShares: shares, currencySymbol: currencySymbol);
+      return shares.isEmpty ? null : ChatPieChart(categoryShares: shares);
     }
     if (saved['type'] == 'bar') {
       return ChatBarChart(
@@ -491,7 +496,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
                       FinancialContext.initial(userQuery, plan, fetched)))
                   .metrics['categoryShares'] as Map<String, double>;
               if (shares.isNotEmpty) {
-                chartWidget = ChatPieChart(categoryShares: shares, currencySymbol: currencySymbol);
+                chartWidget = ChatPieChart(categoryShares: shares);
               }
             } else if (chartType == 'bar' || chartType == 'BAR') {
               // The same figures as a live answer: a running month is set against the same days of the other.
@@ -550,17 +555,8 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           message: 'Change my name',
           child: InkWell(
             onTap: _changeName,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(child: title),
-                  const SizedBox(width: 8),
-                  Icon(Icons.edit_outlined, size: 16, color: chatMuted(context)),
-                ],
-              ),
-            ),
+            borderRadius: BorderRadius.circular(12),
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: title),
           ),
         ),
       );
@@ -1124,18 +1120,16 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return '';
   }
 
-  /// Money that came in or is fine, and money that needs a look, readable on both backgrounds.
-  Color get _good => Theme.of(context).brightness == Brightness.dark ? Colors.tealAccent : const Color(0xFF00796B);
-  Color get _caution => Theme.of(context).brightness == Brightness.dark ? Colors.orangeAccent : const Color(0xFFB45309);
-
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final ai = ref.watch(aiConnectionProvider);
     final waiting = _isTyping && _streaming == null;
     final name = ref.watch(assistantNameProvider);
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       // Opened only from its button: a swipe from the edge is the phone's own way back.
       drawerEnableOpenDragGesture: false,
       drawer: ChatHistoryDrawer(current: _sessionId, onOpen: _openSession, onNew: _newChat),
@@ -1144,29 +1138,36 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         titleSpacing: 0,
         title: _nameButton(Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              name ?? 'Finance Advisor',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: colors.onSurface),
+            // Beside three icons: a long name or large text shrinks instead of being cut off.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(name ?? 'Finance Advisor', style: text.titleMedium),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_outlined, size: 16, color: palette.muted),
+                ],
+              ),
             ),
-            const SizedBox(height: 2),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(color: ai == null ? _caution : _good, shape: BoxShape.circle),
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: ai == null ? palette.gold : palette.income, shape: BoxShape.circle),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     ai == null ? 'On this phone' : 'AI: ${ai.provider.label}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: chatMuted(context)),
+                    style: text.bodySmall,
                   ),
                 ),
               ],
@@ -1193,90 +1194,94 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: _messages.isEmpty
-                  ? (_greetingReady
-                      ? ChatGreeting(name: name, figures: _figures, questions: _starters, onAsk: _handleSubmitted)
-                      : const SizedBox.expand())
-                  : Stack(
-                      children: [
-                        // Every scroll, and every change of the messages' height without one.
-                        NotificationListener<Notification>(
-                          onNotification: (n) {
-                            if (n is ScrollNotification || n is ScrollMetricsNotification) _moreBelow.value = !_atBottom;
-                            return false;
-                          },
-                          child: CustomScrollView(
-                            controller: _scrollController,
-                            center: _shownFirst,
-                            slivers: [
-                              SliverPadding(
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
-                                sliver: SliverList.builder(
-                                  itemCount: _above + (_hasEarlier ? 1 : 0),
-                                  itemBuilder: (context, index) => index < _above
-                                      ? _buildMessage(_above - 1 - index)
-                                      : Center(
-                                          child: TextButton(
-                                            onPressed: _loadEarlier,
-                                            child: const Text('Show earlier messages'),
+      body: Column(
+        children: [
+          Expanded(
+            child: UnderGlass(
+              child: SafeArea(
+                bottom: false,
+                child: _messages.isEmpty
+                    ? (_greetingReady
+                        ? ChatGreeting(name: name, figures: _figures, questions: _starters, onAsk: _handleSubmitted)
+                        : const SizedBox.expand())
+                    : Stack(
+                        children: [
+                          // Every scroll, and every change of the messages' height without one.
+                          NotificationListener<Notification>(
+                            onNotification: (n) {
+                              if (n is ScrollNotification || n is ScrollMetricsNotification) _moreBelow.value = !_atBottom;
+                              return false;
+                            },
+                            child: CustomScrollView(
+                              controller: _scrollController,
+                              center: _shownFirst,
+                              slivers: [
+                                SliverPadding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  sliver: SliverList.builder(
+                                    itemCount: _above + (_hasEarlier ? 1 : 0),
+                                    itemBuilder: (context, index) => index < _above
+                                        ? _buildMessage(_above - 1 - index)
+                                        : Center(
+                                            child: TextButton(
+                                              onPressed: _loadEarlier,
+                                              child: const Text('Show earlier messages'),
+                                            ),
                                           ),
-                                        ),
-                                ),
-                              ),
-                              SliverPadding(
-                                key: _shownFirst,
-                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                                sliver: SliverList.builder(
-                                  itemCount: _messages.length - _above + (waiting || _streaming != null ? 1 : 0),
-                                  itemBuilder: (context, index) {
-                                    final i = _above + index;
-                                    if (i < _messages.length) return _buildMessage(i);
-                                    return waiting ? _buildWaiting() : _answer([ChatAnswerText(_streaming!)], first: true);
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 4,
-                          child: ValueListenableBuilder(
-                            valueListenable: _moreBelow,
-                            builder: (context, moreBelow, _) => !moreBelow
-                                ? const SizedBox.shrink()
-                                : Center(
-                                    child: IconButton.outlined(
-                                      tooltip: 'Scroll to latest',
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: colors.surface,
-                                        foregroundColor: colors.onSurface,
-                                        side: BorderSide(color: colors.outline),
-                                      ),
-                                      icon: const Icon(Icons.arrow_downward_rounded, size: 20),
-                                      onPressed: _scrollToBottom,
-                                    ),
                                   ),
+                                ),
+                                SliverPadding(
+                                  key: _shownFirst,
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                                  sliver: SliverList.builder(
+                                    itemCount: _messages.length - _above + (waiting || _streaming != null ? 1 : 0),
+                                    itemBuilder: (context, index) {
+                                      final i = _above + index;
+                                      if (i < _messages.length) return _buildMessage(i);
+                                      return waiting ? _buildWaiting() : _answer([ChatAnswerText(_streaming!)], first: true);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 8,
+                            child: ValueListenableBuilder(
+                              valueListenable: _moreBelow,
+                              builder: (context, moreBelow, _) => !moreBelow
+                                  ? const SizedBox.shrink()
+                                  : Center(
+                                      child: IconButton.outlined(
+                                        tooltip: 'Scroll to latest',
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: palette.raised,
+                                          side: BorderSide(color: palette.line),
+                                        ),
+                                        icon: const Icon(Icons.arrow_downward_rounded, size: 20),
+                                        onPressed: _scrollToBottom,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
+          ),
+          ChatComposer(
             // Not beside the keyboard: on a small phone with large text there is no room for both.
-            if (_messages.isNotEmpty && MediaQuery.viewInsetsOf(context).bottom == 0) _buildSuggestionsRow(),
-            ChatComposer(
-              controller: _textController,
-              onSend: _handleSubmitted,
-              enabled: !_isTyping && !_loading,
-              onStop: _stop == null ? null : _stopAi,
-            ),
-          ],
-        ),
+            suggestions: _messages.isNotEmpty && MediaQuery.viewInsetsOf(context).bottom == 0
+                ? _buildSuggestionsRow()
+                : null,
+            controller: _textController,
+            onSend: _handleSubmitted,
+            enabled: !_isTyping && !_loading,
+            onStop: _stop == null ? null : _stopAi,
+          ),
+        ],
       ),
     );
   }
@@ -1284,17 +1289,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   Widget _buildMessage(int i) {
     final msg = _messages[i];
     if (msg.isMe) {
-      final colors = Theme.of(context).colorScheme;
       return Align(
         alignment: Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.only(top: 12, bottom: 12, left: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 16, left: 48),
+          child: GlassmorphismCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Text(msg.text, style: Theme.of(context).textTheme.bodyLarge),
           ),
-          child: Text(msg.text, style: TextStyle(fontSize: 15, height: 1.4, color: colors.onSurface)),
         ),
       );
     }
@@ -1324,16 +1326,24 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         if (newest ? !_isTyping : _messages[i + 1].isMe)
           Row(
             children: [
+              // The symbols start at the left of their touch targets, in line with the answer.
               IconButton(
                 tooltip: 'Copy answer',
-                icon: Icon(identical(_copied, msg) ? Icons.check_rounded : Icons.copy_rounded,
-                    size: 18, color: chatMuted(context)),
+                color: AppPalette.of(context).muted,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                alignment: Alignment.centerLeft,
+                icon: Icon(identical(_copied, msg) ? Icons.check_rounded : Icons.copy_rounded, size: 20),
                 onPressed: () => _copyAnswer(i),
               ),
               if (newest && question != null)
                 IconButton(
                   tooltip: 'Ask again',
-                  icon: Icon(Icons.refresh_rounded, size: 20, color: chatMuted(context)),
+                  color: AppPalette.of(context).muted,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
                   onPressed: () => _handleSubmitted(question),
                 ),
             ],
@@ -1344,7 +1354,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   /// [children] as the advisor speaking, over the full width, with its mark above the [first] of an exchange.
   Widget _answer(List<Widget> children, {required bool first}) => Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        padding: const EdgeInsets.only(bottom: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1383,168 +1393,123 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   ChatMessage? _copied;
   Timer? _copiedTimer;
 
+  /// One pane of an answer: its title, then what it shows. [bottom] is less where the last row brings space of its own.
+  Widget _card(String? title, List<Widget> children, {double bottom = 16}) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: GlassmorphismCard(
+          width: double.infinity,
+          padding: EdgeInsets.fromLTRB(16, 16, 16, bottom),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (title != null) ...[
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 8),
+              ],
+              ...children,
+            ],
+          ),
+        ),
+      );
+
+  /// A budget or goal: [name], [end] beside it, and how full it is.
+  Widget _meter(String name, Widget end, double percent, {Color? color, String? caption}) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          chatEnds(Text(name, style: text.bodyMedium), end),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: percent.clamp(0.0, 1.0),
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          if (caption != null) ...[
+            const SizedBox(height: 4),
+            Text(caption, style: text.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _renderUiComponent(UiComponent comp, Widget? chartWidget) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
     switch (comp.type) {
       case UiComponentType.accountBalanceCard:
         final total = (comp.data['totalBalance'] as num? ?? 0.0).toDouble();
         final list = comp.data['accounts'] as List? ?? [];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: GlassmorphismCard(
-            borderRadius: 16,
-            blur: 20,
-            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "💰 Net worth",
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white70 : Colors.black54,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  CoachingEngine.money(total),
-                  style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    color: isDark ? Colors.tealAccent : const Color(0xFF008080),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  "Across ${list.length} accounts",
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
-                ),
-                const SizedBox(height: 16),
-                const Divider(color: Colors.white10, height: 1),
-                const SizedBox(height: 14),
-                ...list.map((item) {
-                  final name = item['name']?.toString() ?? 'Account';
-                  final balance = (item['balance'] as num? ?? 0.0).toDouble();
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4.0),
-                    child: chatEnds(
-                      Text(
-                        name,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white70 : Colors.black87,
-                        ),
-                      ),
-                      Text(
-                        CoachingEngine.money(balance),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-        );
+        return _card(null, bottom: 12, [
+          Text("💰 Net worth", style: text.labelMedium),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(CoachingEngine.money(total), style: text.displaySmall)),
+          const SizedBox(height: 4),
+          Text("Across ${list.length} accounts", style: text.bodySmall),
+          const Divider(height: 24),
+          ...list.map((item) {
+            final name = item['name']?.toString() ?? 'Account';
+            final balance = (item['balance'] as num? ?? 0.0).toDouble();
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: chatEnds(
+                Text(name, style: text.bodyMedium),
+                Text(CoachingEngine.money(balance), style: text.titleSmall),
+              ),
+            );
+          }),
+        ]);
 
       case UiComponentType.recentTransactionsCard:
         final txs = comp.data['transactions'] as List? ?? [];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: GlassmorphismCard(
-            borderRadius: 16,
-            blur: 20,
-            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "📑 Recent Activity",
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white70 : Colors.black54,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (txs.isEmpty)
-                  const Text("No recent transactions found.", style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
-                  ...txs.map((tx) {
-                    final title = tx['title']?.toString() ?? 'Transaction';
-                    final amount = (tx['amount'] as num? ?? 0.0).toDouble();
-                    final date = tx['date']?.toString() ?? '';
-                    final category = tx['category']?.toString() ?? 'Other';
-                    final type = tx['type']?.toString() ?? 'expense';
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6.0),
-                      child: Row(
+        return _card("📑 Recent Activity", bottom: txs.isEmpty ? 16 : 8, [
+          if (txs.isEmpty)
+            Text("No recent transactions found.", style: text.bodySmall)
+          else
+            ...txs.map((tx) {
+              final title = tx['title']?.toString() ?? 'Transaction';
+              final amount = (tx['amount'] as num? ?? 0.0).toDouble();
+              final date = tx['date']?.toString() ?? '';
+              final category = tx['category']?.toString() ?? 'Other';
+              final type = tx['type']?.toString() ?? 'expense';
+              final color = type == 'income' ? palette.income : palette.expense;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    IconTile(type == 'income' ? Icons.arrow_downward : Icons.arrow_upward, color: color, size: 32),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          CircleAvatar(
-                            radius: 14,
-                            backgroundColor: type == 'income' ? Colors.teal.withValues(alpha: 0.2) : Colors.orange.withValues(alpha: 0.2),
-                            child: Icon(
-                              type == 'income' ? Icons.arrow_downward : Icons.arrow_upward,
-                              size: 14,
-                              color: type == 'income' ? Colors.tealAccent : Colors.orangeAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 3,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark ? Colors.white : Colors.black87,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  "$date · $category",
-                                  style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              "${type == 'income' ? '+' : '-'}${CoachingEngine.money(amount)}",
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: type == 'income' ? _good : _caution,
-                              ),
-                            ),
-                          ),
+                          Text(title, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text("$date · $category", style: text.bodySmall),
                         ],
                       ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        );
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          "${type == 'income' ? '+' : '-'}${CoachingEngine.money(amount)}",
+                          style: text.titleSmall?.copyWith(color: color),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ]);
 
       case UiComponentType.budgetBlueprintCard:
         final income = (comp.data['income'] as num? ?? 0.0).toDouble();
@@ -1552,171 +1517,86 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final savings = (comp.data['savings'] as num? ?? 0.0).toDouble();
         final list = comp.data['budgets'] as List? ?? [];
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: GlassmorphismCard(
-            borderRadius: 16,
-            blur: 20,
-            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.015),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "🗺️ Monthly Money Blueprint",
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white70 : Colors.black54,
-                    letterSpacing: 0.5,
+        return _card("🗺️ Monthly Money Blueprint", bottom: list.isEmpty ? 16 : 8, [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, amount, color) in [
+                ("Money In", income, palette.income),
+                ("Outflow", expense, palette.expense),
+                ("Money Saved", savings, palette.ink),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Fixed heights: the row stays level when one of its texts has to shrink.
+                        SizedBox(
+                          height: MediaQuery.textScalerOf(context).scale(16),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(label, style: text.labelMedium),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          height: MediaQuery.textScalerOf(context).scale(20),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(CoachingEngine.money(amount), style: text.titleSmall?.copyWith(color: color)),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text("Money In", style: TextStyle(fontSize: 10, color: Colors.grey)),
-                          const SizedBox(height: 4),
-                          Text(CoachingEngine.money(income), style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _good)),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_rounded, color: Colors.white24, size: 16),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text("Outflow", style: TextStyle(fontSize: 10, color: Colors.grey)),
-                          const SizedBox(height: 4),
-                          Text(CoachingEngine.money(expense), style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _caution)),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_rounded, color: Colors.white24, size: 16),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text("Money Saved", style: TextStyle(fontSize: 10, color: Colors.grey)),
-                          const SizedBox(height: 4),
-                          Text(CoachingEngine.money(savings), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blueAccent)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Divider(color: Colors.white10, height: 1),
-                const SizedBox(height: 12),
-                const Text(
-                  "Meters of Budget Spent",
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
-                ),
-                const SizedBox(height: 8),
-                if (list.isEmpty)
-                  const Text("No active category budgets found.", style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
-                  ...list.map((item) {
-                    final name = item['name']?.toString() ?? 'Other';
-                    final limit = (item['limit'] as num? ?? 0.0).toDouble();
-                    final spent = (item['spent'] as num? ?? 0.0).toDouble();
-                    final percent = (item['percent'] as num? ?? 0.0).toDouble();
-
-                    String statusText = "Safe";
-                    Color statusColor = _good;
-                    if (percent >= 1.0) {
-                      statusText = "Over Budget";
-                      statusColor = Colors.redAccent;
-                    } else if (percent >= 0.8) {
-                      statusText = "Almost Full";
-                      statusColor = _caution;
-                    }
-
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          chatEnds(
-                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: statusColor.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                statusText,
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          LinearProgressIndicator(
-                            value: percent.clamp(0.0, 1.0),
-                            backgroundColor: Colors.white10,
-                            valueColor: AlwaysStoppedAnimation<Color>(statusColor),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            "${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}",
-                            style: const TextStyle(fontSize: 10, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
+            ],
           ),
-        );
+          const Divider(height: 24),
+          Text("Meters of Budget Spent", style: text.labelMedium),
+          if (list.isEmpty)
+            Text("No active category budgets found.", style: text.bodySmall)
+          else
+            ...list.map((item) {
+              final name = item['name']?.toString() ?? 'Other';
+              final limit = (item['limit'] as num? ?? 0.0).toDouble();
+              final spent = (item['spent'] as num? ?? 0.0).toDouble();
+              final percent = (item['percent'] as num? ?? 0.0).toDouble();
+
+              String statusText = "Safe";
+              Color statusColor = palette.income;
+              if (percent >= 1.0) {
+                statusText = "Over Budget";
+                statusColor = palette.expense;
+              } else if (percent >= 0.8) {
+                statusText = "Almost Full";
+                statusColor = palette.gold;
+              }
+
+              return _meter(name, StatusPill(statusText, color: statusColor), percent,
+                  color: statusColor == palette.gold ? null : statusColor, // a bar has the brighter gold
+                  caption: "${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}");
+            }),
+        ]);
 
       case UiComponentType.aiInsightCard:
         final title = comp.data['title']?.toString() ?? '💡 Best Insight';
         final detail = comp.data['detail']?.toString() ?? '';
         final cardType = comp.data['cardType']?.toString() ?? 'insight';
-        
-        Color accentColor = Colors.blueAccent;
-        if (cardType == 'habit') accentColor = Colors.purpleAccent;
-        if (cardType == 'risk') accentColor = Colors.redAccent;
-        if (cardType == 'win') accentColor = _good;
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: accentColor, width: 4)),
-            ),
-            child: GlassmorphismCard(
-              borderRadius: 12,
-              blur: 15,
-              color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: accentColor,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    detail,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white : Colors.black87,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
+        Color accentColor = palette.gold;
+        if (cardType == 'risk') accentColor = palette.expense;
+        if (cardType == 'win') accentColor = palette.income;
+
+        return _card(null, [
+          Text(title, style: text.titleSmall?.copyWith(color: accentColor)),
+          const SizedBox(height: 4),
+          Text(detail, style: text.bodyMedium),
+        ]);
 
       case UiComponentType.largestTransactionCard:
         final title = comp.data['title']?.toString() ?? 'Purchase';
@@ -1724,46 +1604,23 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final date = comp.data['date']?.toString() ?? '';
         final category = comp.data['category']?.toString() ?? 'Other';
         final pct = (comp.data['pctOfMonthly'] as num? ?? 0.0).toDouble();
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("🏆 Largest Transaction", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                chatEnds(
-                  Text(
-                    title,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
-                  ),
-                  Text(
-                    CoachingEngine.money(amount),
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _good),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                chatEnds(
-                  Text("Date: $date", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                  Text("Category: $category", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                ),
-                if (pct > 0) ...[
-                  const SizedBox(height: 8),
-                  const Divider(color: Colors.white10),
-                  const SizedBox(height: 4),
-                  Text(
-                    "This represents ${pct.toStringAsFixed(0)}% of the spending in this answer.",
-                    style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey),
-                  ),
-                ],
-              ],
-            ),
+        return _card(null, [
+          Text("🏆 Largest Transaction", style: text.labelMedium),
+          const SizedBox(height: 4),
+          chatEnds(
+            Text(title, style: text.titleMedium),
+            Text(CoachingEngine.money(amount), style: text.titleLarge),
           ),
-        );
+          const SizedBox(height: 4),
+          chatEnds(
+            Text("Date: $date", style: text.bodySmall),
+            Text("Category: $category", style: text.bodySmall),
+          ),
+          if (pct > 0) ...[
+            const Divider(height: 24),
+            Text("This represents ${pct.toStringAsFixed(0)}% of the spending in this answer.", style: text.bodySmall),
+          ],
+        ]);
 
       case UiComponentType.comparisonTableCard:
         final abs = (comp.data['absoluteIncrease'] as num? ?? 0.0).toDouble();
@@ -1771,179 +1628,88 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final causes = List<String>.from(comp.data['causes'] as List? ?? []);
         final other = comp.data['comparisonPeriod'] ?? 'the comparison month';
         final period = comp.data['period'] ?? 'the month asked about';
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("⚖️ Period Comparison Summary", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Text(
-                  abs == 0
-                      ? "Spending in $period was the same as in $other."
-                      : "Spending in $period ${abs > 0 ? 'increased' : 'decreased'} by ${CoachingEngine.money(abs.abs())}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
-                ),
-                if (causes.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Main Causes of Increase:", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey)),
-                  const SizedBox(height: 4),
-                  ...causes.map((c) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2.0),
-                        child: Text("• $c", style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black87)),
-                      )),
-                ],
-              ],
-            ),
+        return _card("⚖️ Period Comparison Summary", bottom: causes.isEmpty ? 16 : 12, [
+          Text(
+            abs == 0
+                ? "Spending in $period was the same as in $other."
+                : "Spending in $period ${abs > 0 ? 'increased' : 'decreased'} by ${CoachingEngine.money(abs.abs())}${pct == 0 ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'} compared to $other.",
+            style: text.bodyMedium,
           ),
-        );
+          if (causes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text("Main Causes of Increase:", style: text.labelMedium),
+            const SizedBox(height: 4),
+            for (final c in causes) _bullet(Text(c, style: text.bodyMedium)),
+          ],
+        ]);
 
       case UiComponentType.budgetProgressCard:
         final list = comp.data['budgets'] as List? ?? [];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("📊 Category Budgets Progress", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (list.isEmpty)
-                  const Text("No active category budgets found.", style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
-                  ...list.map((item) {
-                    final name = item['name']?.toString() ?? 'Other';
-                    final limit = (item['limit'] as num? ?? 0.0).toDouble();
-                    final spent = (item['spent'] as num? ?? 0.0).toDouble();
-                    final percent = (item['percent'] as num? ?? 0.0).toDouble();
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          chatEnds(
-                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                            Text("${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                          ),
-                          const SizedBox(height: 4),
-                          LinearProgressIndicator(
-                            value: percent.clamp(0.0, 1.0),
-                            backgroundColor: Colors.white10,
-                            valueColor: AlwaysStoppedAnimation<Color>(percent >= 1.0 ? Colors.redAccent : Colors.orangeAccent),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        );
+        return _card("📊 Category Budgets Progress", bottom: list.isEmpty ? 16 : 8, [
+          if (list.isEmpty)
+            Text("No active category budgets found.", style: text.bodySmall)
+          else
+            ...list.map((item) {
+              final name = item['name']?.toString() ?? 'Other';
+              final limit = (item['limit'] as num? ?? 0.0).toDouble();
+              final spent = (item['spent'] as num? ?? 0.0).toDouble();
+              final percent = (item['percent'] as num? ?? 0.0).toDouble();
+              return _meter(
+                name,
+                Text("${CoachingEngine.money(spent)} / ${CoachingEngine.money(limit)}", style: text.bodySmall),
+                percent,
+                color: percent >= 1.0 ? palette.expense : null,
+              );
+            }),
+        ]);
 
       case UiComponentType.goalProgressCard:
         final list = comp.data['goals'] as List? ?? [];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("🎯 Savings Goals Progress", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (list.isEmpty)
-                  const Text("No active savings goals found.", style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
-                  ...list.map((item) {
-                    final name = item['name']?.toString() ?? 'Goal';
-                    final target = (item['target'] as num? ?? 1.0).toDouble();
-                    final current = (item['current'] as num? ?? 0.0).toDouble();
-                    final percent = (item['percent'] as num? ?? 0.0).toDouble();
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          chatEnds(
-                            Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                            Text("${CoachingEngine.money(current)} / ${CoachingEngine.money(target)}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                          ),
-                          const SizedBox(height: 4),
-                          LinearProgressIndicator(
-                            value: percent.clamp(0.0, 1.0),
-                            backgroundColor: Colors.white10,
-                            valueColor: const AlwaysStoppedAnimation<Color>(Colors.tealAccent),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        );
+        return _card("🎯 Savings Goals Progress", bottom: list.isEmpty ? 16 : 8, [
+          if (list.isEmpty)
+            Text("No active savings goals found.", style: text.bodySmall)
+          else
+            ...list.map((item) {
+              final name = item['name']?.toString() ?? 'Goal';
+              final target = (item['target'] as num? ?? 1.0).toDouble();
+              final current = (item['current'] as num? ?? 0.0).toDouble();
+              final percent = (item['percent'] as num? ?? 0.0).toDouble();
+              return _meter(
+                name,
+                Text("${CoachingEngine.money(current)} / ${CoachingEngine.money(target)}", style: text.bodySmall),
+                percent,
+              );
+            }),
+        ]);
 
       case UiComponentType.decisionCard:
         final isAffordable = comp.data['isAffordable'] == true;
         final price = (comp.data['price'] as num? ?? 0.0).toDouble();
         final decisionText = comp.data['decisionText']?.toString() ?? '';
         final recommendationText = comp.data['recommendationText']?.toString() ?? '';
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      isAffordable ? Icons.check_circle : Icons.warning_rounded,
-                      color: isAffordable ? _good : _caution,
-                      size: 24,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isAffordable ? "Comfortably Affordable (${CoachingEngine.money(price)})" : "Budget Risk Detected (${CoachingEngine.money(price)})",
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
-                      ),
-                    ),
-                  ],
+        return _card(null, [
+          Row(
+            children: [
+              Icon(
+                isAffordable ? Icons.check_circle : Icons.warning_rounded,
+                color: isAffordable ? palette.income : palette.gold,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isAffordable ? "Comfortably Affordable (${CoachingEngine.money(price)})" : "Budget Risk Detected (${CoachingEngine.money(price)})",
+                  style: text.titleMedium,
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  decisionText,
-                  style: TextStyle(fontSize: 13, color: isDark ? Colors.white : Colors.black87),
-                ),
-                if (recommendationText.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  const Divider(color: Colors.white10),
-                  const SizedBox(height: 4),
-                  Text(
-                    recommendationText,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
-        );
+          const SizedBox(height: 8),
+          Text(decisionText, style: text.bodyMedium),
+          if (recommendationText.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text(recommendationText, style: text.bodySmall),
+          ],
+        ]);
 
       case UiComponentType.scopeCard:
         final txs = comp.data['transactions'] ?? 0;
@@ -1958,162 +1724,88 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       case UiComponentType.evidenceCard:
         final checklist = List<String>.from(comp.data['checklist'] as List? ?? []);
         return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
+          padding: const EdgeInsets.only(bottom: 8),
           child: GlassmorphismCard(
-            borderRadius: 10,
-            blur: 10,
-            color: isDark ? Colors.white.withValues(alpha: 0.01) : Colors.black.withValues(alpha: 0.005),
             padding: EdgeInsets.zero,
-            child: Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                title: const Text(
-                  "🔍 Reasoning & Calculation Evidence",
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
-                ),
-                dense: true,
-                childrenPadding: const EdgeInsets.only(left: 12, right: 12, bottom: 8),
-                children: checklist.map((item) => Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2.0),
-                    child: Text(
-                      item,
-                      style: const TextStyle(fontSize: 10, color: Colors.grey),
-                    ),
+            child: ExpansionTile(
+              title: Text("🔍 Reasoning & Calculation Evidence", style: text.labelMedium),
+              dense: true,
+              expandedAlignment: Alignment.centerLeft,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              children: [
+                for (final item in checklist)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(item, style: text.bodySmall),
                   ),
-                )).toList(),
-              ),
+              ],
             ),
           ),
         );
 
       case UiComponentType.healthScore:
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: GlassmorphismCard(
-            borderRadius: 12,
-            blur: 15,
-            color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-            padding: const EdgeInsets.all(12),
-            child: Center(child: HealthScoreComponent(data: comp.data)),
-          ),
-        );
+        return _card(null, [Center(child: HealthScoreComponent(data: comp.data))]);
       case UiComponentType.summary:
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
+          padding: const EdgeInsets.only(bottom: 12),
           child: ChatAnswerText(comp.data['text']?.toString() ?? ''),
         );
       case UiComponentType.insights:
         final list = List<String>.from(comp.data['list'] as List? ?? []);
-        return _buildBulletSection("💡 Insights", list, Colors.blueAccent);
+        return _buildBulletSection("💡 Insights", list);
       case UiComponentType.warnings:
         final list = List<String>.from(comp.data['list'] as List? ?? []);
-        return _buildBulletSection("⚠️ Alerts", list, Colors.orangeAccent);
+        return _buildBulletSection("⚠️ Alerts", list);
       case UiComponentType.recommendations:
         final list = List<String>.from(comp.data['list'] as List? ?? []);
-        return _buildBulletSection("🎯 Recommendations", list, Colors.tealAccent);
+        return _buildBulletSection("🎯 Recommendations", list);
       case UiComponentType.nextActions:
         final list = List<String>.from(comp.data['list'] as List? ?? []);
-        return _buildBulletSection("✅ Actions", list, Colors.purpleAccent);
+        return _buildBulletSection("✅ Actions", list);
       case UiComponentType.chart:
-        if (chartWidget != null) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8.0),
-            child: GlassmorphismCard(
-              borderRadius: 12,
-              blur: 15,
-              color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-              padding: const EdgeInsets.all(12),
-              child: chartWidget,
-            ),
-          );
-        }
-        return const SizedBox.shrink();
+        return chartWidget == null ? const SizedBox.shrink() : _card(null, [chartWidget]);
       case UiComponentType.motivationalMessage:
-        final text = comp.data['text']?.toString() ?? "";
+        final message = comp.data['text']?.toString() ?? "";
         return Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: Center(
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey),
-            ),
-          ),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Center(child: Text(message, textAlign: TextAlign.center, style: text.bodySmall)),
         );
       case UiComponentType.followUps:
         return const SizedBox.shrink(); // follow-up chips are rendered floating at screen bottom instead
     }
   }
 
-  Widget _buildBulletSection(String title, List<String> items, Color accentColor) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: GlassmorphismCard(
-        borderRadius: 12,
-        blur: 15,
-        color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-        padding: const EdgeInsets.all(12),
-        child: Column(
+  Widget _buildBulletSection(String title, List<String> items) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return _card(title, bottom: 12, [for (final item in items) _bullet(assistantText(item, style))]);
+  }
+
+  /// An entry of a list in a card: a gold dot, and lines that stay clear of it.
+  Widget _bullet(Widget text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                letterSpacing: 0.5,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ...items.map((i) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2.0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5.0, right: 6.0),
-                        child: Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: accentColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: assistantText(
-                          i,
-                          TextStyle(
-                            fontSize: 12,
-                            color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
+            Text('•', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppPalette.of(context).gold)),
+            const SizedBox(width: 8),
+            Expanded(child: text),
           ],
         ),
-      ),
-    );
-  }
+      );
 
   /// The advisor at work: what it does now, while the answer has no words yet.
   Widget _buildWaiting() {
-    final style = TextStyle(fontSize: 14, height: 1.4, color: chatMuted(context));
+    final palette = AppPalette.of(context);
+    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.muted);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
           const AdvisorMark(),
-          const SizedBox(width: 10),
-          _ThinkingDots(color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          _ThinkingDots(color: palette.gold),
+          const SizedBox(width: 8),
           // Flexible: the longest waiting line wraps on narrow phones.
           Flexible(
             child: _asking == null
@@ -2169,20 +1861,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
       child: Row(
         children: chips.map((c) {
           return Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child: ActionChip(
-              label: Text(c, style: const TextStyle(fontSize: 13)),
-              onPressed: _isTyping ? null : () => _handleSubmitted(c),
-              backgroundColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: Theme.of(context).colorScheme.outline),
-              ),
-            ),
+            padding: const EdgeInsets.only(right: 8),
+            child: ActionChip(label: Text(c), onPressed: _isTyping ? null : () => _handleSubmitted(c)),
           );
         }).toList(),
       ),
@@ -2244,61 +1928,55 @@ class _ThinkingDotsState extends State<_ThinkingDots> with SingleTickerProviderS
   }
 }
 
-class ChatPieChart extends StatelessWidget {
+/// Spending by category: the largest first, each in the category's own colour, as on the Dashboard.
+class ChatPieChart extends ConsumerWidget {
   final Map<String, double> categoryShares;
-  final String currencySymbol;
 
-  const ChatPieChart({
-    super.key,
-    required this.categoryShares,
-    required this.currencySymbol,
-  });
+  const ChatPieChart({super.key, required this.categoryShares});
 
   @override
-  Widget build(BuildContext context) {
-    final colors = [
-      Colors.blueAccent,
-      Colors.orangeAccent,
-      Colors.greenAccent,
-      Colors.purpleAccent,
-      Colors.redAccent,
-      Colors.tealAccent,
-      Colors.pinkAccent,
-    ];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final hexOf = {for (final c in ref.watch(categoriesProvider).categories) c.name: c.color};
+    Color colorOf(String name) => Color(int.tryParse('0xFF${hexOf[name]?.replaceAll('#', '')}') ?? 0xFF757575);
+    final shares = categoryShares.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 
-    int colorIdx = 0;
-    final sections = categoryShares.entries.map((e) {
-      final color = colors[colorIdx % colors.length];
-      colorIdx++;
-      return PieChartSectionData(
-        value: e.value,
-        color: color,
-        title: '${e.key}\n$currencySymbol${e.value.toStringAsFixed(0)}',
-        radius: 45,
-        titleStyle: const TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+    return Column(
+      children: [
+        SizedBox(
+          height: 136,
+          child: PieChart(
+            PieChartData(
+              sections: [
+                for (final e in shares)
+                  PieChartSectionData(value: e.value, color: colorOf(e.key), showTitle: false, radius: 20),
+              ],
+              centerSpaceRadius: 40,
+              sectionsSpace: 2,
+              borderData: FlBorderData(show: false),
+            ),
+          ),
         ),
-      );
-    }).toList();
-
-    return Container(
-      height: 140,
-      width: 260,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      child: PieChart(
-        PieChartData(
-          sections: sections,
-          centerSpaceRadius: 25,
-          sectionsSpace: 2,
-          borderData: FlBorderData(show: false),
-        ),
-      ),
+        const SizedBox(height: 8),
+        for (final e in shares)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Container(width: 8, height: 8, decoration: BoxDecoration(color: colorOf(e.key), shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(e.key, overflow: TextOverflow.ellipsis, style: text.bodyMedium)),
+                const SizedBox(width: 8),
+                Text(CoachingEngine.money(e.value), style: text.titleSmall),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
 
+/// Two months side by side: the one asked about in gold, the one it is held against in grey.
 class ChatBarChart extends StatelessWidget {
   final double val1;
   final double val2;
@@ -2317,49 +1995,38 @@ class ChatBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 140,
-      width: 260,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.only(right: 16, top: 16),
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    return SizedBox(
+      height: 160,
       child: BarChart(
         BarChartData(
           alignment: BarChartAlignment.spaceEvenly,
           maxY: (val1 > val2 ? val1 : val2) * 1.2,
           barGroups: [
-            BarChartGroupData(
-              x: 0,
-              barRods: [
-                BarChartRodData(
-                  toY: val1,
-                  color: Colors.blueAccent,
-                  width: 20,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ],
-            ),
-            BarChartGroupData(
-              x: 1,
-              barRods: [
-                BarChartRodData(
-                  toY: val2,
-                  color: Colors.orangeAccent,
-                  width: 20,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ],
-            ),
+            for (final (x, value, color) in [(0, val1, AppColors.gold), (1, val2, palette.muted)])
+              BarChartGroupData(
+                x: x,
+                barRods: [
+                  BarChartRodData(
+                    toY: value,
+                    color: color,
+                    width: 16,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                  ),
+                ],
+              ),
           ],
           titlesData: FlTitlesData(
             show: true,
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                getTitlesWidget: (value, meta) {
-                  if (value.toInt() == 0) return Text(label1, style: const TextStyle(fontSize: 10, color: Colors.grey));
-                  if (value.toInt() == 1) return Text(label2, style: const TextStyle(fontSize: 10, color: Colors.grey));
-                  return const Text('');
-                },
+                reservedSize: MediaQuery.textScalerOf(context).scale(24),
+                getTitlesWidget: (value, meta) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(value.toInt() == 0 ? label1 : label2, style: text.labelSmall),
+                ),
               ),
             ),
             leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -2367,7 +2034,13 @@ class ChatBarChart extends StatelessWidget {
             rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           ),
           gridData: const FlGridData(show: false),
-          borderData: FlBorderData(show: false),
+          borderData: FlBorderData(border: Border(bottom: BorderSide(color: palette.line))),
+          barTouchData: BarTouchData(
+            touchTooltipData: BarTouchTooltipData(
+              getTooltipColor: (_) => palette.raised,
+              tooltipBorder: BorderSide(color: palette.line),
+            ),
+          ),
         ),
       ),
     );

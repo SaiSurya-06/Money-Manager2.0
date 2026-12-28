@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/analytics/goal_odds.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/transaction.dart';
+import '../../../widgets/common/empty_state.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/notice.dart';
+import '../../../widgets/common/page_hero.dart';
 import '../../../providers/analytics_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/savings_goals_provider.dart';
@@ -47,7 +50,8 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     final categoriesState = ref.watch(categoriesProvider);
     final analyticsState = ref.watch(analyticsProvider);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
     // The whole ledger: a date range would drop rules and history (AN-02).
@@ -118,347 +122,266 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Sparse Data warning banner
-        if (isSparseData) ...[
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.4), width: 1),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: Colors.amber, size: 22),
-                const SizedBox(width: 12),
-                Expanded(
+        // Live impact result metrics
+        PageHero(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Projected Runway', style: text.labelMedium),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  newRunwayDays.isInfinite ? '∞' : '${newRunwayDays.toStringAsFixed(0)} Days',
+                  style: text.displayMedium,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _buildFigure(
+                'New Savings Rate',
+                '${newSavingsRate.toStringAsFixed(1)}%',
+                color: newSavingsRate > 0 ? palette.income : palette.expense,
+                style: text.titleMedium,
+              ),
+            ],
+          ),
+        ),
+
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Sparse Data warning banner
+              if (isSparseData) ...[
+                Notice(
+                  icon: Icons.info_outline,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Sparse Transaction History',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amber),
-                      ),
-                      const SizedBox(height: 2),
+                      Text('Sparse Transaction History', style: text.titleSmall),
+                      const SizedBox(height: 4),
                       Text(
                         'You have logged only ${transactions.length} transactions. AI projections and Monte Carlo simulations require a larger dataset to model variance accurately and may be highly speculative.',
-                        style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black87, height: 1.3),
+                        style: text.bodySmall?.copyWith(color: palette.ink),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
-
-        // What-If Scenario Modeler
-        Text(
-          'Interactive What-If Scenario Modeler',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Optimize Category Budgets',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Adjust sliders to model budget cuts or increases (up to 200%) and see instant runway/savings projections.',
-                style: TextStyle(color: Colors.grey, fontSize: 11),
-              ),
-              const SizedBox(height: 16),
-
-              // Build list of categories with slider
-              for (var cat in categories.where((c) => c.type == 'expense' || c.type == 'both')) ...[
-                if ((currentCategorySpends[cat.id!] ?? 0.0) > 0) ...[
-                  _buildScenarioSliderRow(
-                    categoryName: cat.name,
-                    categoryId: cat.id!,
-                    spent: currentCategorySpends[cat.id!] ?? 0.0,
-                    currency: currency,
-                  ),
-                  const SizedBox(height: 10),
-                ],
+                const SizedBox(height: 24),
               ],
 
-              const Divider(height: 20, thickness: 0.5),
-
-              // Live impact result metrics
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('New Savings Rate', style: TextStyle(color: Colors.grey, fontSize: 10)),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${newSavingsRate.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold, 
-                          fontSize: 14, 
-                          color: newSavingsRate > 0 ? Colors.green : AppColors.expense
-                        ),
-                      ),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('Projected Runway', style: TextStyle(color: Colors.grey, fontSize: 10)),
-                      const SizedBox(height: 4),
-                      Text(
-                        newRunwayDays.isInfinite ? '∞' : '${newRunwayDays.toStringAsFixed(0)} Days',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.blue),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-
-              if (savingsAdjustment != 0) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: savingsAdjustment > 0 ? Colors.green.withValues(alpha: 0.1) : AppColors.expense.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        savingsAdjustment > 0 ? Icons.check_circle_outline : Icons.warning_amber_rounded, 
-                        color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
-                        size: 16
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          savingsAdjustment > 0
-                              ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will $runwayChange!'
-                              : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will $runwayChange!',
-                          style: TextStyle(
-                            color: savingsAdjustment > 0 ? Colors.green : AppColors.expense, 
-                            fontSize: 10, 
-                            fontWeight: FontWeight.bold
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // Recurring Expense Committed vs Discretionary
-        Text(
-          'Recurring Bills & Pre-Committed Income',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Committed Recurring', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                      const SizedBox(height: 4),
-                      Text(
-                        CurrencyFormatter.format(committedRecurring, currency),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.expense),
-                      ),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('Discretionary Income', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                      const SizedBox(height: 4),
-                      Text(
-                        CurrencyFormatter.format(discretionary, currency),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (committedRecurring > (monthlyIncome * 0.5))
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.expense.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, color: AppColors.expense, size: 16),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Pre-committed expenses exceed 50% of your monthly income. Consider cancelling redundant subscriptions.',
-                          style: TextStyle(color: AppColors.expense, fontSize: 10, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (recurringTxs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text('No active recurring transactions tracked.', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                )
-              else ...[
-                const SizedBox(height: 10),
-                const Text('Active Subscriptions/Recurring Bills:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                for (var tx in recurringTxs.take(3)) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(tx.title, style: const TextStyle(fontSize: 12)),
-                        Text(
-                          '${CurrencyFormatter.format(tx.amount, currency)} (${tx.recurrence})',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // Savings Goal Monte Carlo Projections
-        Text(
-          'Savings Timeline Monte Carlo Simulation',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Probability of Hitting Goals',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Probability calculated from 1000 simulated savings rates reflecting historical volatility.',
-                style: TextStyle(color: Colors.grey, fontSize: 11),
-              ),
-              const SizedBox(height: 14),
-              if (goals.isEmpty)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text('No active savings goals found.', style: TextStyle(color: Colors.grey)),
-                  ),
-                )
-              else
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: goals.length,
-                  itemBuilder: (context, index) {
-                    final goal = goals[index];
-                    final chance = monteCarloChances[goal.id] ?? 0.0;
-                    final pct = chance * 100.0;
-
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+              // What-If Scenario Modeler
+              Text('Interactive What-If Scenario Modeler', style: text.titleMedium),
+              const SizedBox(height: 8),
+              GlassmorphismCard(
+                padding: const EdgeInsets.symmetric(vertical: 16), // a slider brings its own side margin
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(goal.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text(
-                                '${pct.toStringAsFixed(0)}% Probability',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: chance > 0.75 
-                                      ? Colors.green 
-                                      : (chance > 0.4 ? Colors.orange : AppColors.expense),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Container(
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.04),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: (pct).round(),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: chance > 0.75 
-                                          ? Colors.green 
-                                          : (chance > 0.4 ? Colors.orange : AppColors.expense),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: (100 - pct).round(),
-                                  child: const SizedBox.shrink(),
-                                ),
-                              ],
-                            ),
+                          Text('Optimize Category Budgets', style: text.titleSmall),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Adjust sliders to model budget cuts or increases (up to 200%) and see instant runway/savings projections.',
+                            style: text.bodySmall,
                           ),
                         ],
                       ),
-                    );
-                  },
+                    ),
+
+                    // Build list of categories with slider
+                    for (var cat in categories.where((c) => c.type == 'expense' || c.type == 'both'))
+                      if ((currentCategorySpends[cat.id!] ?? 0.0) > 0)
+                        _buildScenarioSliderRow(
+                          categoryName: cat.name,
+                          categoryId: cat.id!,
+                          spent: currentCategorySpends[cat.id!] ?? 0.0,
+                          currency: currency,
+                        ),
+
+                    if (savingsAdjustment != 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        child: Notice(
+                          icon: savingsAdjustment > 0 ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+                          color: savingsAdjustment > 0 ? palette.income : palette.expense,
+                          child: Text(
+                            savingsAdjustment > 0
+                                ? 'Saving ${CurrencyFormatter.format(savingsAdjustment, currency)} this month will $runwayChange!'
+                                : 'Increasing spending by ${CurrencyFormatter.format(-savingsAdjustment, currency)} this month will $runwayChange!',
+                            style: text.bodyMedium,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
+
+              const SizedBox(height: 24),
+
+              // Recurring Expense Committed vs Discretionary
+              Text('Recurring Bills & Pre-Committed Income', style: text.titleMedium),
+              const SizedBox(height: 8),
+              GlassmorphismCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end, // a label may wrap; the figures stay on one line
+                      children: [
+                        Expanded(
+                          child: _buildFigure('Committed Recurring', CurrencyFormatter.format(committedRecurring, currency),
+                              color: palette.expense),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _buildFigure('Discretionary Income', CurrencyFormatter.format(discretionary, currency),
+                              color: palette.income),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (committedRecurring > (monthlyIncome * 0.5)) ...[
+                      Notice(
+                        icon: Icons.warning_amber_rounded,
+                        color: palette.expense,
+                        child: Text(
+                          'Pre-committed expenses exceed 50% of your monthly income. Consider cancelling redundant subscriptions.',
+                          style: text.bodyMedium,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (recurringTxs.isEmpty)
+                      Text('No active recurring transactions tracked.', style: text.bodySmall)
+                    else ...[
+                      Text('Active Subscriptions/Recurring Bills:', style: text.labelMedium),
+                      for (var tx in recurringTxs.take(3))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(tx.title, overflow: TextOverflow.ellipsis, style: text.bodyMedium)),
+                              const SizedBox(width: 16),
+                              Text(
+                                '${CurrencyFormatter.format(tx.amount, currency)} (${tx.recurrence})',
+                                style: text.titleSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              // Savings Goal Monte Carlo Projections
+              Text('Savings Timeline Monte Carlo Simulation', style: text.titleMedium),
+              const SizedBox(height: 8),
+              GlassmorphismCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Probability of Hitting Goals', style: text.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Probability calculated from 1000 simulated savings rates reflecting historical volatility.',
+                      style: text.bodySmall,
+                    ),
+                    if (goals.isEmpty)
+                      const EmptyState('No active savings goals found.')
+                    else
+                      ListView.builder(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: goals.length,
+                        itemBuilder: (context, index) {
+                          final goal = goals[index];
+                          final chance = monteCarloChances[goal.id] ?? 0.0;
+                          final pct = chance * 100.0;
+
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(goal.name, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    Text(
+                                      '${pct.toStringAsFixed(0)}% Probability',
+                                      style: text.titleSmall?.copyWith(
+                                        color: chance > 0.75
+                                            ? palette.income
+                                            : (chance > 0.4 ? palette.gold : palette.expense),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: palette.line,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        flex: (pct).round(),
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: AppColors.gold,
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        flex: (100 - pct).round(),
+                                        child: const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  /// A label with its figure below; a long amount shrinks instead of breaking across lines.
+  Widget _buildFigure(String label, String value, {Color? color, TextStyle? style}) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: text.labelMedium),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, style: (style ?? text.titleLarge)?.copyWith(color: color)),
         ),
       ],
     );
@@ -476,37 +399,46 @@ class _ProjectionsTabState extends ConsumerState<ProjectionsTab> {
         ? '+${(-currentReduction * 100).toStringAsFixed(0)}%'
         : '-${(currentReduction * 100).toStringAsFixed(0)}%';
     final amtText = CurrencyFormatter.format(spent * currentReduction.abs(), currency);
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(categoryName, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 12)),
-            Text(
-              '$pctText ($amtText)',
-              style: TextStyle(
-                fontWeight: FontWeight.bold, 
-                fontSize: 12, 
-                color: isIncrease ? AppColors.expense : Colors.green
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(12)),
+            child: Slider(
+              value: currentReduction,
+              onChanged: (val) {
+                setState(() {
+                  _scenarioReductions[categoryId] = val;
+                });
+              },
+              min: -1.0,
+              max: 1.0,
+            ),
+          ),
+          // Over the empty top of the slider's touch target, and it keeps its own touches: they must not move the slider.
+          AbsorbPointer(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(child: Text(categoryName, overflow: TextOverflow.ellipsis, style: text.bodyMedium)),
+                  const SizedBox(width: 16),
+                  Text(
+                    '$pctText ($amtText)',
+                    style: text.titleSmall?.copyWith(
+                      color: currentReduction == 0 ? palette.muted : (isIncrease ? palette.expense : palette.income),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-        Slider(
-          value: currentReduction,
-          onChanged: (val) {
-            setState(() {
-              _scenarioReductions[categoryId] = val;
-            });
-          },
-          min: -1.0,
-          max: 1.0,
-          activeColor: AppColors.expense,
-          inactiveColor: Colors.grey.withValues(alpha: 0.2),
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }

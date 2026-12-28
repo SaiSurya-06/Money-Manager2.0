@@ -5,6 +5,7 @@ import '../../../core/finance/ledger_rules.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/transaction.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/page_hero.dart';
 import '../../../providers/auth_provider.dart';
 import '../trend_analytics_page.dart';
 import 'chart_data.dart';
@@ -36,7 +37,8 @@ class ChartsTab extends ConsumerWidget {
     final derivedValues = ref.watch(derivedAnalyticsProvider);
     final authState = ref.watch(authProvider);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
 
     // One row per real movement: split parents count once, parts only fill categories (NEW-026).
@@ -75,14 +77,14 @@ class ChartsTab extends ConsumerWidget {
       'amount': startingBalance,
       'runningBalance': startingBalance,
       'isTotal': true,
-      'color': isDark ? Colors.white70 : Colors.black87,
+      'color': AppColors.gold,
     });
     waterfallSteps.add({
       'label': 'Income (+)',
       'amount': monthlyIncome,
       'runningBalance': startingBalance + monthlyIncome,
       'isTotal': false,
-      'color': isDark ? AppColors.income : AppColors.incomeLight,
+      'color': palette.incomeMark,
     });
 
     double currentBal = startingBalance + monthlyIncome;
@@ -95,7 +97,7 @@ class ChartsTab extends ConsumerWidget {
           'amount': -amt,
           'runningBalance': currentBal,
           'isTotal': false,
-          'color': AppColors.expense,
+          'color': palette.expenseMark,
         });
       }
     }
@@ -108,7 +110,7 @@ class ChartsTab extends ConsumerWidget {
         'amount': otherMoves,
         'runningBalance': cashBalance,
         'isTotal': false,
-        'color': Colors.blueGrey,
+        'color': palette.muted,
       });
     }
     waterfallSteps.add({
@@ -116,7 +118,7 @@ class ChartsTab extends ConsumerWidget {
       'amount': cashBalance,
       'runningBalance': cashBalance,
       'isTotal': true,
-      'color': isDark ? AppColors.goldHighlightDk : AppColors.gold,
+      'color': AppColors.gold,
     });
 
     // Calculate scaling limits for waterfall bars
@@ -136,31 +138,19 @@ class ChartsTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Cash Flow Waterfall Step-Graph
-        Text(
-          'Cash Flow Waterfall',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
+        PageHero(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Monthly Net Wealth Waterfall',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
+              Text('Cash Flow Waterfall', style: text.labelMedium),
+              const SizedBox(height: 4),
+              Text('Monthly Net Wealth Waterfall', style: text.headlineMedium),
               const SizedBox(height: 4),
               Text(
                 'Your spendable accounts from the 1st: income in, spending by category out, and one step for card bills, card spending and goal moves.',
-                style: TextStyle(color: isDark ? Colors.white60 : Colors.black54, fontSize: 11),
+                style: text.bodySmall,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
               // Render waterfall bars list
               ...waterfallSteps.map((step) {
@@ -178,130 +168,113 @@ class ChartsTab extends ConsumerWidget {
                 final double widthPct = (maxVal - minVal) / range;
 
                 return _buildWaterfallBar(
+                  context,
                   label: step['label'] as String,
                   amount: amt,
                   runningBalance: bal,
                   isTotal: isTot,
+                  isResult: step == waterfallSteps.last,
                   color: step['color'] as Color,
                   leftOffsetPct: leftOffsetPct,
                   widthPct: widthPct,
                   currency: currency,
-                  isDark: isDark,
                 );
               }),
             ],
           ),
         ),
 
-        const SizedBox(height: 16),
-
-        // Heatmap Calendar Grid Card
-        Text(
-          'Daily Spending Heatmap',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Activity Calendar (This Month)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              Table(
-                children: [
-                  TableRow(
-                    children: ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8.0),
-                          child: Text(
-                            day,
-                            style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold),
-                          ),
+              // Heatmap Calendar Grid Card
+              Text('Daily Spending Heatmap', style: text.titleMedium),
+              const SizedBox(height: 8),
+              GlassmorphismCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Activity Calendar (This Month)', style: text.titleSmall),
+                    const SizedBox(height: 16),
+                    // As wide as a phone, or a month would not fit on a wide screen's height.
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        child: Table(
+                          children: [
+                            TableRow(
+                              children: ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day) {
+                                return Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(day, style: text.labelSmall),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            for (int w = 0; w < heatmap.length; w++)
+                              TableRow(
+                                children: List.generate(7, (d) {
+                                  final cell = heatmap[w][d];
+                                  final val = cell.amount;
+                                  final double opacity = val > 0 ? (val / maxHeat).clamp(0.15, 0.95) : 0.0;
+                                  final isToday = cell.day == now.day;
+                                  return Tooltip(
+                                    message: cell.day == null ? '' : (val > 0 ? 'Spend: ${CurrencyFormatter.format(val, currency)}' : 'No spending'),
+                                    child: AspectRatio(
+                                      aspectRatio: 1,
+                                      child: Container(
+                                        margin: const EdgeInsets.all(2),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.gold.withValues(alpha: opacity),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: isToday ? Border.all(color: palette.ink, width: 2) : null,
+                                        ),
+                                        child: Text(
+                                          cell.day?.toString() ?? '',
+                                          style: (isToday ? text.titleSmall : text.bodyMedium)?.copyWith(
+                                            color: val <= 0
+                                                ? palette.muted
+                                                : (opacity > 0.55 ? AppColors.darkBackground : palette.ink),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ),
+                          ],
                         ),
-                      );
-                    }).toList(),
-                  ),
-                  for (int w = 0; w < heatmap.length; w++)
-                    TableRow(
-                      children: List.generate(7, (d) {
-                        final cell = heatmap[w][d];
-                        final val = cell.amount;
-                        final double opacity = val > 0 ? (val / maxHeat).clamp(0.15, 0.95) : 0.0;
-                        return Tooltip(
-                          message: cell.day == null ? '' : (val > 0 ? 'Spend: ${CurrencyFormatter.format(val, currency)}' : 'No spending'),
-                          child: Container(
-                            height: 28,
-                            margin: const EdgeInsets.all(2.0),
-                            decoration: BoxDecoration(
-                              color: val > 0 
-                                  ? AppColors.expense.withValues(alpha: opacity)
-                                  : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02)),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                cell.day?.toString() ?? '',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: val > 0 ? Colors.white : Colors.grey,
-                                  fontWeight: val > 0 ? FontWeight.bold : FontWeight.normal,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
+                      ),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
 
-        const SizedBox(height: 16),
+              const SizedBox(height: 24),
 
-        // Weekday Averages Chart Card
-        Text(
-          'Average Spend by Weekday',
-          style: TextStyle(
-            fontSize: 10, 
-            color: isDark ? Colors.white38 : Colors.black38, 
-            fontWeight: FontWeight.bold, 
-            letterSpacing: 1.0
-          ),
-        ),
-        const SizedBox(height: 8),
-        GlassmorphismCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Weekly Spend Distributions',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              // Weekday Averages Chart Card
+              Text('Average Spend by Weekday', style: text.titleMedium),
+              const SizedBox(height: 8),
+              GlassmorphismCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Weekly Spend Distributions', style: text.titleSmall),
+                    const SizedBox(height: 8),
+                    _buildWeekdayAverageRow(context, 'Mon', weekdayAverages[0], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Tue', weekdayAverages[1], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Wed', weekdayAverages[2], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Thu', weekdayAverages[3], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Fri', weekdayAverages[4], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Sat', weekdayAverages[5], maxWeekday, currency),
+                    _buildWeekdayAverageRow(context, 'Sun', weekdayAverages[6], maxWeekday, currency),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-              _buildWeekdayAverageRow('Mon', weekdayAverages[0], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Tue', weekdayAverages[1], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Wed', weekdayAverages[2], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Thu', weekdayAverages[3], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Fri', weekdayAverages[4], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Sat', weekdayAverages[5], maxWeekday, currency, isDark),
-              _buildWeekdayAverageRow('Sun', weekdayAverages[6], maxWeekday, currency, isDark),
             ],
           ),
         ),
@@ -309,18 +282,21 @@ class ChartsTab extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeekdayAverageRow(String label, double amount, double largest, String currency, bool isDark) {
+  Widget _buildWeekdayAverageRow(BuildContext context, String label, double amount, double largest, String currency) {
+    final text = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      padding: const EdgeInsets.only(top: 8),
       child: Row(
         children: [
-          SizedBox(width: 36, child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+          SizedBox(width: scaler.scale(32), child: Text(label, style: text.labelMedium)),
+          const SizedBox(width: 8),
           Expanded(
             child: Container(
-              height: 14,
+              height: 8,
               alignment: Alignment.centerLeft,
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.02),
+                color: AppPalette.of(context).line,
                 borderRadius: BorderRadius.circular(4),
               ),
               child: amount > 0 
@@ -328,9 +304,7 @@ class ChartsTab extends ConsumerWidget {
                       widthFactor: barFraction(amount, largest),
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [AppColors.expense, Color(0xFFFF7043)],
-                          ),
+                          color: AppColors.gold.withValues(alpha: amount == largest ? 1 : 0.6),
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -340,11 +314,11 @@ class ChartsTab extends ConsumerWidget {
           ),
           const SizedBox(width: 12),
           SizedBox(
-            width: 70,
-            child: Text(
-              CurrencyFormatter.format(amount, currency),
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.end,
+            width: 88,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(CurrencyFormatter.format(amount, currency), style: text.labelLarge),
             ),
           ),
         ],
@@ -352,93 +326,71 @@ class ChartsTab extends ConsumerWidget {
     );
   }
 
-  Widget _buildWaterfallBar({
+  /// One step: its name and the balance after it, over a bar on the full width.
+  Widget _buildWaterfallBar(
+    BuildContext context, {
     required String label,
     required double amount,
     required double runningBalance,
     required bool isTotal,
+    required bool isResult,
     required Color color,
     required double leftOffsetPct,
     required double widthPct,
     required String currency,
-    required bool isDark,
   }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final totalWidth = constraints.maxWidth - 150; // subtract label and values width
-        final left = leftOffsetPct * totalWidth;
-        final width = (widthPct * totalWidth).clamp(2.0, totalWidth); // ensure at least a sliver is visible
-        
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6.0),
-          child: Row(
+    final text = Theme.of(context).textTheme;
+    final bar = BorderRadius.circular(4);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        children: [
+          Row(
             children: [
-              SizedBox(
-                width: 70, 
+              Expanded(
                 child: Text(
-                  label, 
-                  style: TextStyle(
-                    fontWeight: isTotal ? FontWeight.bold : FontWeight.w500,
-                    fontSize: 11,
-                  ),
+                  label,
+                  style: isTotal ? text.titleSmall : text.bodyMedium,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  height: 16,
-                  alignment: Alignment.centerLeft,
-                  child: Stack(
-                    children: [
-                      Container(
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.black.withValues(alpha: 0.01),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                      Positioned(
-                        left: left,
-                        width: width,
-                        child: Tooltip(
-                          message: 'Change: ${amount >= 0 ? '+' : ''}${CurrencyFormatter.format(amount, currency)}\nBalance: ${CurrencyFormatter.format(runningBalance, currency)}',
-                          child: Container(
-                            height: 16,
-                            decoration: BoxDecoration(
-                              color: color,
-                              borderRadius: BorderRadius.circular(4),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: color.withValues(alpha: 0.3),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 70,
-                child: Text(
-                  CurrencyFormatter.format(runningBalance, currency),
-                  style: TextStyle(
-                    fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 11,
-                    ),
-                  textAlign: TextAlign.end,
-                ),
+              const SizedBox(width: 16),
+              Text(
+                CurrencyFormatter.format(runningBalance, currency),
+                style: isResult ? text.titleLarge : (isTotal ? text.titleSmall : text.labelLarge),
               ),
             ],
           ),
-        );
-      },
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final totalWidth = constraints.maxWidth;
+              final width = (widthPct * totalWidth).clamp(2.0, totalWidth); // ensure at least a sliver is visible
+              final left = math.min(leftOffsetPct * totalWidth, totalWidth - width);
+
+              return Stack(
+                children: [
+                  Container(
+                    height: 8,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(color: AppPalette.of(context).well, borderRadius: bar),
+                  ),
+                  Positioned(
+                    left: left,
+                    width: width,
+                    child: Tooltip(
+                      message: 'Change: ${amount >= 0 ? '+' : ''}${CurrencyFormatter.format(amount, currency)}\nBalance: ${CurrencyFormatter.format(runningBalance, currency)}',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4), // easier to hit than the bar
+                        child: Container(height: 8, decoration: BoxDecoration(color: color, borderRadius: bar)),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

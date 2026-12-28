@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../theme/app_theme.dart';
+
 Future<void> showBudgetGuide(BuildContext context) => showDialog<void>(
       context: context,
       builder: (_) => const BudgetGuide(),
@@ -79,7 +81,7 @@ class _BudgetGuideState extends State<BudgetGuide> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final text = Theme.of(context).textTheme;
     final (title, example, description) = _steps[_step];
     final progress = 'Step ${_step + 1} of ${_steps.length}';
     final isLast = _step == _steps.length - 1;
@@ -90,28 +92,26 @@ class _BudgetGuideState extends State<BudgetGuide> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(progress),
+          Text(progress, style: text.labelMedium),
           const SizedBox(height: 8),
           LinearProgressIndicator(
             value: (_step + 1) / _steps.length,
+            borderRadius: BorderRadius.circular(4),
             semanticsLabel: progress,
           ),
-          const SizedBox(height: 16),
-          Text(title, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 10),
-          DecoratedBox(
+          const SizedBox(height: 24),
+          Text(title, style: text.titleMedium),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
+              color: AppPalette.of(context).well,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(example,
-                  style:
-                      TextStyle(color: theme.colorScheme.onPrimaryContainer)),
-            ),
+            child: Text(example, style: text.titleLarge),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Text(description),
         ],
       ),

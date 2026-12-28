@@ -7,6 +7,10 @@ import '../../../providers/partner_sync_provider.dart';
 import '../../../models/transaction.dart';
 import '../../transactions/transaction_list_item.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/common/empty_state.dart';
+import '../../../widgets/common/glass_sheet.dart';
+import '../../../widgets/common/icon_tile.dart';
+import '../../../widgets/common/month_row.dart';
 
 class PartnerCreditCardUsageCard extends StatelessWidget {
   final PartnerSyncState syncState;
@@ -17,17 +21,17 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
   });
 
   void _openCombinedSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => _PartnerCombinedCreditCardSheet(syncState: syncState),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency = syncState.partnerCurrency;
     final partnerName = (syncState.partnerName == "Connecting..." || syncState.partnerName == "Waiting...")
         ? "Partner"
@@ -60,107 +64,49 @@ class PartnerCreditCardUsageCard extends StatelessWidget {
 
     return GlassmorphismCard(
       padding: EdgeInsets.zero,
-      borderRadius: 20,
-      color: isDark
-          ? AppColors.expense.withValues(alpha: 0.08)
-          : AppColors.expense.withValues(alpha: 0.04),
-      borderColor: AppColors.expense.withValues(alpha: 0.2),
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
         onTap: () => _openCombinedSheet(context),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.expense, AppColors.goldHighlightDk],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.expense.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.credit_card, color: Colors.white, size: 24),
-              ),
-              const SizedBox(width: 14),
+              const IconTile(Icons.credit_card),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            "$partnerName's Credit Card Usage".toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white70 : AppColors.mutedText,
-                              letterSpacing: 0.8,
-                              ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.expense.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${creditCardAccounts.length} Card${creditCardAccounts.length > 1 ? 's' : ''}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.expense,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      "$partnerName's Credit Card Usage".toUpperCase(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.labelMedium,
                     ),
                     const SizedBox(height: 4),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        AnimatedCounter(
-                          value: ccSpendThisMonth,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.expense,
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: AnimatedCounter(
+                              value: ccSpendThisMonth,
+                              style: text.titleLarge!,
+                              formatter: (val) => CurrencyFormatter.format(val, currency),
                             ),
-                          formatter: (val) => CurrencyFormatter.format(val, currency),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
-                          '${pctOfExpenses.toStringAsFixed(0)}% of total',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white54 : Colors.black45,
-                            ),
+                          '${creditCardAccounts.length} Card${creditCardAccounts.length > 1 ? 's' : ''}',
+                          style: text.labelMedium?.copyWith(color: palette.gold),
                         ),
+                        Icon(Icons.chevron_right, size: 16, color: palette.gold),
                       ],
                     ),
+                    Text('${pctOfExpenses.toStringAsFixed(0)}% of total', style: text.bodySmall),
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right,
-                color: isDark ? Colors.white38 : Colors.black38,
-                size: 20,
               ),
             ],
           ),
@@ -205,7 +151,7 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
     final currency = widget.syncState.partnerCurrency;
     final partnerName = (widget.syncState.partnerName == "Connecting..." || widget.syncState.partnerName == "Waiting...")
         ? "Partner"
@@ -237,115 +183,98 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      padding: const EdgeInsets.only(top: 8),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Drag handle bar
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white24 : Colors.black12,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
-          // Header with Title & Close
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.expense.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.credit_card, color: AppColors.expense, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "$partnerName's Credit Card Usage",
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF161622),
+                // Header with Title & Close
+                Row(
+                  children: [
+                    const IconTile(Icons.credit_card),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("$partnerName's Credit Card Usage", style: text.titleMedium),
+                          Text(
+                            'Combined activity across ${creditCardAccounts.length} credit card account${creditCardAccounts.length > 1 ? 's' : ''}',
+                            style: text.bodySmall,
                           ),
+                        ],
                       ),
+                    ),
+                    IconButton(tooltip: 'Close',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                MonthRow(
+                  DateFormat('MMMM yyyy').format(_selectedMonth),
+                  onPrevious: () => _changeMonth(-1),
+                  onNext: () => _changeMonth(1),
+                ),
+                const SizedBox(height: 8),
+
+                // The month's total, for the chosen card and search
+                GlassmorphismCard(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('TOTAL SPEND IN ${DateFormat('MMMM yyyy').format(_selectedMonth).toUpperCase()}', style: text.labelMedium),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(CurrencyFormatter.format(totalExpense, currency), style: text.displaySmall),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
                       Text(
-                        'Combined activity across ${creditCardAccounts.length} credit card account${creditCardAccounts.length > 1 ? 's' : ''}',
-                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                        '${matchingTxs.length} transaction${matchingTxs.length == 1 ? '' : 's'}',
+                        style: text.titleSmall,
                       ),
                     ],
                   ),
                 ),
-                IconButton(tooltip: 'Close', 
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
               ],
             ),
           ),
-
-          const Divider(height: 1),
-
-          // Month Navigator Bar
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: isDark ? const Color(0xFF1C1C2E) : AppColors.lightSurface,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(tooltip: 'Previous', 
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: () => _changeMonth(-1),
-                ),
-                Text(
-                  DateFormat('MMMM yyyy').format(_selectedMonth),
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF161622),
-                    ),
-                ),
-                IconButton(tooltip: 'Next', 
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: () => _changeMonth(1),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 8),
 
           // Card Selector Pills (if multiple cards exist)
           if (creditCardAccounts.length > 1) ...[
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
                   FilterChip(
+                    showCheckmark: false,
                     selected: _filterAccountName == null,
                     label: const Text('All Partner Cards'),
                     onSelected: (_) => setState(() => _filterAccountName = null),
-                    selectedColor: AppColors.expense.withValues(alpha: 0.2),
-                    checkmarkColor: AppColors.expense,
                   ),
                   const SizedBox(width: 8),
                   ...creditCardAccounts.map((acc) {
                     final isSel = _filterAccountName?.toLowerCase() == acc.name.toLowerCase();
                     return Padding(
-                      padding: const EdgeInsets.only(right: 8.0),
+                      padding: const EdgeInsets.only(right: 8),
                       child: FilterChip(
+                        showCheckmark: false,
                         selected: isSel,
                         label: Text(acc.name),
                         onSelected: (_) {
@@ -353,94 +282,52 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                             _filterAccountName = isSel ? null : acc.name;
                           });
                         },
-                        selectedColor: AppColors.expense.withValues(alpha: 0.2),
-                        checkmarkColor: AppColors.expense,
                       ),
                     );
                   }),
                 ],
               ),
             ),
+            const SizedBox(height: 8),
           ],
 
           // Search Box
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: TextField(
               controller: _searchController,
               onChanged: (val) => setState(() => _searchQuery = val),
               decoration: InputDecoration(
                 hintText: 'Search credit card transactions...',
-                prefixIcon: const Icon(Icons.search, size: 20),
+                prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(tooltip: 'Clear', 
-                        icon: const Icon(Icons.clear, size: 18),
+                        icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
                           setState(() => _searchQuery = '');
                         },
                       )
                     : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              style: const TextStyle(fontSize: 13),
             ),
           ),
-
-          // Total Expense Banner
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.expense.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.expense.withValues(alpha: 0.2)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'TOTAL SPEND IN ${DateFormat('MMMM yyyy').format(_selectedMonth).toUpperCase()}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      CurrencyFormatter.format(totalExpense, currency),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.expense,
-                        ),
-                    ),
-                  ],
-                ),
-                Text(
-                  '${matchingTxs.length} transaction${matchingTxs.length == 1 ? '' : 's'}',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 8),
 
           // Transaction list
           Expanded(
             child: matchingTxs.isEmpty
                 ? const Center(
-                    child: Text(
-                      'No credit card transactions logged for this period.',
-                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    child: SingleChildScrollView(
+                      child: EmptyState(
+                        'No credit card transactions logged for this period.',
+                        icon: Icons.credit_card_off,
+                      ),
                     ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     itemCount: matchingTxs.length,
                     itemBuilder: (context, index) {
                       final pTx = matchingTxs[index];
@@ -458,12 +345,12 @@ class _PartnerCombinedCreditCardSheetState extends State<_PartnerCombinedCreditC
                       );
 
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 8.0),
+                        padding: const EdgeInsets.only(bottom: 8),
                         child: TransactionListItem(
                           transaction: modelTx,
                           categoryName: pTx.categoryName,
-                          categoryColorHex: '#E53935',
-                          categoryIconKey: 'credit_card',
+                          categoryColorHex: pTx.categoryColor,
+                          categoryIconKey: pTx.categoryIcon,
                           accountName: pTx.accountName,
                           currency: currency,
                           onTap: () {},

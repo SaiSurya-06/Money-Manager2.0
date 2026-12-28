@@ -24,6 +24,13 @@ void main() {
         ['-\$5120K', '-\$5100K', '-\$5040K', '-\$4980K', '-\$4920K', '-\$4880K']);
   });
 
+  test('an end of the axis is left out when it would print over the label of a gridline', () {
+    const bars = (min: 0.0, max: 115.0); // gridlines at 0, 25, 50, 75, 100
+    expect([0.0, 100.0, 115.0].map((v) => axisEndIsCrowded(v, bars, 25)), [false, false, true]);
+    const dips = (min: -5.0, max: 100.0);
+    expect([-5.0, 0.0, 100.0].map((v) => axisEndIsCrowded(v, dips, 25)), [true, false, false]);
+  });
+
   test('labels that already differ keep the compact form', () {
     expect(axis(490000, 510000), ['₹0', '₹1.3L', '₹2.6L', '₹3.8L', '₹5.1L']);
     expect(axis(-9000, -3000), ['-₹9.6K', '-₹9K', '-₹7.2K', '-₹5.4K', '-₹3.6K', '-₹2.4K']);

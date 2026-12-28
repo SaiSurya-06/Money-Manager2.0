@@ -4,9 +4,9 @@ import 'package:sqflite/sqflite.dart' show Database;
 import '../../../core/ai/chat_sessions.dart';
 import '../../../core/database/database.dart';
 import '../../../core/utils/app_logger.dart';
+import '../../../theme/app_theme.dart';
 import '../../../widgets/common/toast_notification.dart';
 import 'chat_text.dart';
-import 'chat_widgets.dart';
 
 /// The saved chats. The Scaffold builds it anew each time it opens, so the list is read fresh.
 class ChatHistoryDrawer extends StatefulWidget {
@@ -68,7 +68,11 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
           content: Text(text),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(action)),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: TextButton.styleFrom(foregroundColor: AppPalette.of(dialogContext).expense),
+              child: Text(action),
+            ),
           ],
         ),
       ) ??
@@ -91,7 +95,7 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext, title), child: const Text('Save')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, title), child: const Text('Save')),
         ],
       ),
     );
@@ -127,7 +131,8 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final now = DateTime.now();
     final sessions = _sessions;
     // A heading before the first chat of each group.
@@ -147,17 +152,16 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
                 : null;
 
     return Drawer(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
         child: Column(
           children: [
             ListTile(
-              leading: const Icon(Icons.edit_square),
+              leading: Icon(Icons.edit_square, color: palette.gold),
               title: const Text('New chat'),
               onTap: () => _leaveFor(widget.onNew),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: TextField(
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(hintText: 'Search chats', prefixIcon: Icon(Icons.search)),
@@ -170,7 +174,7 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
             if (note != null)
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(note, style: TextStyle(fontSize: 14, color: chatMuted(context))),
+                child: Text(note, style: text.bodyMedium?.copyWith(color: palette.muted)),
               ),
             Expanded(
               child: ListView.builder(
@@ -185,28 +189,27 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
                       padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
                       child: Semantics(
                         header: true,
-                        child: Text(row,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: chatMuted(context))),
+                        child: Text(row, style: text.labelMedium),
                       ),
                     );
                   }
                   final session = row as ChatSession;
                   return ListTile(
-                    contentPadding: const EdgeInsets.only(left: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.only(left: 8),
                     selected: session.id == widget.current,
-                    selectedColor: colors.onSurface,
-                    selectedTileColor: colors.primary.withValues(alpha: 0.16),
-                    title: Text(session.title,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+                    titleTextStyle: text.bodyMedium,
+                    title: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () => _leaveFor(() => widget.onOpen(session.id)),
                     trailing: PopupMenuButton<void Function()>(
                       tooltip: 'Chat options',
-                      icon: Icon(Icons.more_vert, color: chatMuted(context)),
+                      icon: Icon(Icons.more_vert, color: palette.muted),
                       onSelected: (action) => action(),
                       itemBuilder: (_) => [
                         PopupMenuItem(value: () => _rename(session), child: const Text('Rename')),
-                        PopupMenuItem(value: () => _delete(session), child: const Text('Delete')),
+                        PopupMenuItem(
+                          value: () => _delete(session),
+                          child: Text('Delete', style: TextStyle(color: palette.expense)),
+                        ),
                       ],
                     ),
                   );
@@ -217,6 +220,8 @@ class _ChatHistoryDrawerState extends State<ChatHistoryDrawer> {
             ListTile(
               leading: const Icon(Icons.delete_sweep),
               title: const Text('Clear all chats'),
+              iconColor: palette.expense,
+              textColor: palette.expense,
               enabled: sessions != null && (sessions.isNotEmpty || _search.isNotEmpty),
               onTap: _clearAll,
             ),

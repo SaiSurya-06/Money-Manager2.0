@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/utils/currency_formatter.dart';
 import '../../models/account.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/common/glassmorphism_card.dart';
 import 'account_card.dart';
 
-/// The original tinted card styling for the live Add/Edit preview.
+/// The account as it will look, live above the Add/Edit form.
 class AccountFormPreview extends StatelessWidget {
   const AccountFormPreview({
     super.key,
@@ -18,73 +19,64 @@ class AccountFormPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = Color(
-      int.tryParse('0xFF${account.color.replaceAll('#', '')}') ?? 0xFFE53935,
-    );
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final limit = account.limitAmount ?? 0;
     final credit = account.type == 'Credit Card' && limit > 0;
     final used = credit ? account.pendingPayment / limit : 0.0;
     final amount = credit ? limit - account.pendingPayment : account.balance;
-    const icons = {
-      'account_balance': Icons.account_balance,
-      'payments': Icons.payments,
-      'credit_card': Icons.credit_card,
-      'savings': Icons.savings,
-      'trending_up': Icons.trending_up,
-    };
 
     return GlassmorphismCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      color: accent.withValues(
-        alpha: theme.brightness == Brightness.dark ? 0.12 : 0.08,
-      ),
-      borderColor: accent.withValues(alpha: 0.24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: accent.withValues(alpha: 0.2),
-                child: Icon(icons[account.icon] ?? Icons.wallet, color: accent, size: 20),
-              ),
-              const SizedBox(width: 8),
+              accountIconTile(account),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  account.type.toUpperCase(),
-                  textAlign: TextAlign.end,
-                  style: theme.textTheme.labelSmall?.copyWith(letterSpacing: 1),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                    if (account.isArchived) Text('Archived', style: text.bodySmall),
+                  ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Text(account.type.toUpperCase(), style: text.labelMedium),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(account.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          if (account.isArchived)
-            Text('Archived', style: theme.textTheme.bodySmall),
-          if (credit)
-            Text('Remaining Limit', style: theme.textTheme.bodySmall),
-          Text(
-            CurrencyFormatter.format(amount, currency),
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: amount < 0 ? theme.colorScheme.error : null,
-              fontWeight: FontWeight.w800,
+          const SizedBox(height: 16),
+          if (credit) Text('Remaining Limit', style: text.labelMedium),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              CurrencyFormatter.format(amount, currency),
+              style: text.headlineMedium?.copyWith(color: amount < 0 ? palette.expense : null),
             ),
           ),
           if (credit) ...[
-            const SizedBox(height: 6),
-            Text('Pending Payment: ${CurrencyFormatter.format(account.pendingPayment, currency)}'),
+            const SizedBox(height: 8),
+            Text(
+              'Pending Payment: ${CurrencyFormatter.format(account.pendingPayment, currency)}',
+              style: text.bodySmall,
+            ),
             const SizedBox(height: 8),
             AnimatedCreditProgressBar(
               ratio: used.clamp(0.0, 1.0),
-              activeColor: accent,
+              // AccountCard's rule: this card shows what the saved one will look like.
+              activeColor: used > 0.8
+                  ? palette.expense
+                  : used > 0.5
+                      ? AppColors.gold
+                      : palette.income,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               'Utilized: ${(used * 100).toStringAsFixed(0)}% of ${CurrencyFormatter.format(limit, currency)}',
-              style: theme.textTheme.bodySmall,
+              style: text.bodySmall,
             ),
           ],
         ],

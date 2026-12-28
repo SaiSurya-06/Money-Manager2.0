@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/share_code_encoder.dart';
+import '../../../widgets/common/notice.dart';
 
 /// What an invitation code would connect this phone to, read without any
 /// network call so the user can decide before anything is sent.
@@ -34,17 +35,21 @@ Future<bool> confirmJoin(BuildContext context, InviteDisclosure disclosure) asyn
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Server'),
+            Text('Server', style: Theme.of(dialogContext).textTheme.labelMedium),
+            const SizedBox(height: 4),
             SelectableText(
               disclosure.host,
               key: const ValueKey('join-consent-host'),
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: Theme.of(dialogContext).textTheme.titleMedium,
             ),
             if (!disclosure.secure) ...[
-              const SizedBox(height: 8),
-              const Text('This server does not use a secure connection.'),
+              const SizedBox(height: 16),
+              const Notice(
+                icon: Icons.warning_amber_rounded,
+                child: Text('This server does not use a secure connection.'),
+              ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             const Text(
               'Joining sends your name, your currency, the accounts you have '
               'marked as shared, and the transactions on them that are not '

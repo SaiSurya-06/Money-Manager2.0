@@ -9,6 +9,8 @@ import '../../providers/transactions_provider.dart';
 import '../../providers/accounts_provider.dart';
 import '../transactions/quick_add_sheet.dart';
 import '../analytics/trend_analytics_page.dart' show safeToSpendTodayProvider;
+import '../../widgets/common/icon_tile.dart';
+import '../../widgets/common/page_hero.dart';
 import '../../widgets/common/toast_notification.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/utils/motion.dart';
@@ -77,9 +79,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final userName = profile?.name ?? 'User';
     final currency = profile?.preferredCurrency ?? 'USD';
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       floatingActionButton: ValueListenableBuilder<bool>(
         valueListenable: _showFab,
         builder: (context, show, child) => AnimatedOpacity(
@@ -101,165 +104,154 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ),
       ),
       body: AnalyticsLoadGuard(child: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            // Trigger state reload
-            ref.read(accountsProvider.notifier).loadAccounts();
-            ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
-          },
-          color: AppColors.expense,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0.0, end: 1.0),
-            duration: entranceDuration(context),
-            curve: Curves.easeOutQuart,
-            builder: (context, value, child) {
-              return Transform.translate(
-                offset: Offset(0, 30 * (1 - value)),
-                child: Opacity(
-                  opacity: value,
-                  child: child,
-                ),
-              );
-            },
-            child: SingleChildScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Branding Header Row
-                  Row(
+        top: false, // the hero runs up behind the status bar
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RefreshIndicator(
+              edgeOffset: MediaQuery.paddingOf(context).top,
+              onRefresh: () async {
+                // Trigger state reload
+                ref.read(accountsProvider.notifier).loadAccounts();
+                ref.read(transactionsProvider.notifier).loadTransactions(postDue: true);
+              },
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0.0, end: 1.0),
+                duration: entranceDuration(context),
+                curve: Curves.easeOutQuart,
+                builder: (context, value, child) => Opacity(opacity: value, child: child),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Image.asset(
-                        'assets/logo.png',
-                        height: 32,
-                        width: 32,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'money_manager'.tr(ref),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  
-                  // Welcome User Header
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
+                      PageHero(
+                        // The first row stands where the other tabs have their app bar, its icons up to the edge.
+                        padding: const EdgeInsets.fromLTRB(16, 4, 0, 24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '${_getLocaleGreeting(ref)},',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: isDark ? Colors.grey : AppColors.mutedText,
+                            Row(
+                              children: [
+                                const LogoTile(),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text('money_manager'.tr(ref), style: text.titleLarge),
+                                  ),
                                 ),
+                                IconButton(
+                                  onPressed: () => GoRouter.of(context).push('/analytics'),
+                                  icon: const Icon(Icons.trending_up),
+                                  tooltip: 'Trend Analytics',
+                                ),
+                                IconButton(
+                                  onPressed: () => GoRouter.of(context).push('/settings'),
+                                  icon: const Icon(Icons.settings_outlined),
+                                  tooltip: 'Settings',
+                                ),
+                                IconButton(
+                                  onPressed: () {
+                                    ref.read(authProvider.notifier).logout();
+                                    ToastNotification.show(context, 'Logged out successfully.');
+                                  },
+                                  icon: const Icon(Icons.logout),
+                                  tooltip: 'Log Out',
+                                ),
+                              ],
                             ),
-                            Text(
-                              userName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : AppColors.inkDark,
-                                ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16, right: 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_getLocaleGreeting(ref)},',
+                                    style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted),
+                                  ),
+                                  Text(
+                                    userName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.titleLarge,
+                                  ),
+                                  const SizedBox(height: 32),
+                                  SummaryCards(
+                                    totalBalance: ref.watch(activeNetWorthMinorProvider) / 100,
+                                    monthlyIncome: analyticsState.monthlyIncome,
+                                    monthlyExpenses: analyticsState.monthlyExpenses,
+                                    netSavings: analyticsState.netSavings,
+                                    healthScore: analyticsState.displayedHealthScore,
+                                    currency: currency,
+                                    isLoading: showSkeleton,
+                                    safeToday: ref.watch(safeToSpendTodayProvider),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            onPressed: () => GoRouter.of(context).push('/analytics'),
-                            icon: Icon(Icons.trending_up, color: isDark ? Colors.white70 : Colors.black54),
-                            tooltip: 'Trend Analytics',
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 88), // the add button floats over the last 88
+                        // The hero has cleared the status bar; lists and grids below it must not add it again.
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          child: Column(
+                            children: [
+                              // Today's Summary Section
+                              if (!showSkeleton) ...[
+                                TodaySummaryCard(
+                                  todayIncome: analyticsState.todayIncome,
+                                  todayExpenses: analyticsState.todayExpenses,
+                                  majorExpenseCategory: analyticsState.todayMajorExpenseCategory,
+                                  majorExpenseAmount: analyticsState.todayMajorExpenseAmount,
+                                  majorIncomeCategory: analyticsState.todayMajorIncomeCategory,
+                                  majorIncomeAmount: analyticsState.todayMajorIncomeAmount,
+                                  currency: currency,
+                                ),
+                                const CreditCardUsageCard(),
+                                const SizedBox(height: 24),
+                              ],
+
+                              // 2. Charts Section
+                              ChartSection(
+                                monthlyData: analyticsState.monthlyData,
+                                categoryData: analyticsState.categoryData,
+                                incomeCategoryData: analyticsState.incomeCategoryData,
+                                personCategoryData: analyticsState.personCategoryData,
+                                personIncomeCategoryData: analyticsState.personIncomeCategoryData,
+                                netWorthData: analyticsState.netWorthData,
+                                isLoading: showSkeleton,
+                              ),
+                              const SizedBox(height: 24),
+
+                              // 3. Interactive Calendar Section
+                              CalendarWidget(
+                                transactions: transactionsState.transactions,
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            onPressed: () => GoRouter.of(context).push('/settings'),
-                            icon: Icon(Icons.settings_outlined, color: isDark ? Colors.white70 : Colors.black54),
-                            tooltip: 'Settings',
-                          ),
-                          IconButton(
-                            onPressed: () {
-                              ref.read(authProvider.notifier).logout();
-                              ToastNotification.show(context, 'Logged out successfully.');
-                            },
-                            icon: Icon(Icons.logout, color: isDark ? Colors.white70 : Colors.black54),
-                            tooltip: 'Log Out',
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
-                  
-                  const SizedBox(height: 24),
-                  
-                  // 1. Summary Cards Section
-                  SummaryCards(
-                    totalBalance: ref.watch(activeNetWorthMinorProvider) / 100,
-                    monthlyIncome: analyticsState.monthlyIncome,
-                    monthlyExpenses: analyticsState.monthlyExpenses,
-                    netSavings: analyticsState.netSavings,
-                    healthScore: analyticsState.displayedHealthScore,
-                    currency: currency,
-                    isLoading: showSkeleton,
-                    safeToday: ref.watch(safeToSpendTodayProvider),
-                  ),
-                  
-                  const SizedBox(height: 20),
-
-                  // Today's Summary Section
-                  if (!showSkeleton) ...[
-                    TodaySummaryCard(
-                      todayIncome: analyticsState.todayIncome,
-                      todayExpenses: analyticsState.todayExpenses,
-                      majorExpenseCategory: analyticsState.todayMajorExpenseCategory,
-                      majorExpenseAmount: analyticsState.todayMajorExpenseAmount,
-                      majorIncomeCategory: analyticsState.todayMajorIncomeCategory,
-                      majorIncomeAmount: analyticsState.todayMajorIncomeAmount,
-                      currency: currency,
-                    ),
-                    const SizedBox(height: 20),
-                    const CreditCardUsageCard(),
-                  ],
-                  
-                  const SizedBox(height: 20),
-
-                  // 2. Charts Section
-                  ChartSection(
-                    monthlyData: analyticsState.monthlyData,
-                    categoryData: analyticsState.categoryData,
-                    incomeCategoryData: analyticsState.incomeCategoryData,
-                    personCategoryData: analyticsState.personCategoryData,
-                    personIncomeCategoryData: analyticsState.personIncomeCategoryData,
-                    netWorthData: analyticsState.netWorthData,
-                    isLoading: showSkeleton,
-                  ),
-                  
-                  const SizedBox(height: 20),
-
-                  // 3. Interactive Calendar Section
-                  CalendarWidget(
-                    transactions: transactionsState.transactions,
-                  ),
-                  
-                  const SizedBox(height: 30),
-                ],
+                ),
               ),
             ),
-          ),
+            // Frosts behind the clock once the page has scrolled up under it.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: MediaQuery.paddingOf(context).top,
+              child: const IgnorePointer(child: GlassBar()),
+            ),
+          ],
         ),
       )),
     );

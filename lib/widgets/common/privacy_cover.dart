@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'icon_tile.dart';
+import 'premium_background.dart';
+
 /// Hides the app's contents whenever it is not in front, so balances do not show in
 /// the app switcher on any platform (audit v2 No. 15). Android also blocks the
 /// switcher thumbnail itself with FLAG_SECURE.
@@ -45,7 +48,7 @@ class _PrivacyCoverState extends State<PrivacyCover> with WidgetsBindingObserver
             child: ColoredBox(
               key: const ValueKey('privacy-cover'),
               color: Theme.of(context).scaffoldBackgroundColor,
-              child: const Center(child: Icon(Icons.lock_outline, size: 56)),
+              child: const PremiumBackground(child: Center(child: IconTile(Icons.lock_outline, size: 72))),
             ),
           ),
       ],

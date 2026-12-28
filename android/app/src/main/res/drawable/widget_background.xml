@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dark glass, lit by the lamp from the top left like the pages of the app. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#1E1E2E"/> <!-- Dark card background -->
-    <stroke android:width="1dp" android:color="#20FFFFFF" /> <!-- Glass-like border -->
-    <corners android:radius="16dp" />
+    <gradient android:angle="315" android:startColor="#3D311B" android:centerColor="#1D1B24" android:endColor="#14141F" />
+    <stroke android:width="1dp" android:color="#2EFFE9BF" />
+    <corners android:radius="24dp" />
 </shape>

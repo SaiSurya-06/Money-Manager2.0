@@ -19,13 +19,15 @@ import '../../models/transaction.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/transactions_provider.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common/glass_sheet.dart';
+import '../../widgets/common/glassmorphism_card.dart';
 
 /// Opens the box where a record is typed, such as "spent 100 on pani puri". [text] is put in the box
 /// but not sent: the user checks it and taps send, so a remark is never saved as a record.
-Future<void> showQuickAddSheet(BuildContext context, {String text = ''}) => showModalBottomSheet<void>(
+Future<void> showQuickAddSheet(BuildContext context, {String text = ''}) => showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
       builder: (_) => QuickAddSheet(text: text),
     );
 
@@ -404,8 +406,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     final choice = _choice;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,8 +416,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             Text('Quick add', style: theme.textTheme.titleLarge),
             const SizedBox(height: 4),
             Text('Type what you spent, received or moved. Add the day if it was not today.',
-                style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 12),
+                style: theme.textTheme.bodyMedium?.copyWith(color: AppPalette.of(context).muted)),
+            const SizedBox(height: 16),
             TextField(
               controller: _text,
               autofocus: true,
@@ -424,28 +427,28 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 hintText: 'e.g. spent 250 on biryani on 5 nov',
-                border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   tooltip: 'Add record',
+                  color: AppPalette.of(context).gold,
                   icon: const Icon(Icons.send),
                   onPressed: _busy || choice != null ? null : _submit,
                 ),
               ),
             ),
             if (_busy && choice == null)
-              const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+              const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
             if (choice != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               Text(choice.question, style: theme.textTheme.titleMedium),
               if (choice.detail != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(choice.detail!, style: theme.textTheme.bodySmall),
               ],
-              const SizedBox(height: 10),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
                 for (final o in (choice.showAll || choice.top.isEmpty ? choice.all : choice.top))
                   ActionChip(
-                    avatar: o.icon == null ? null : Icon(o.icon, size: 18),
+                    avatar: o.icon == null ? null : Icon(o.icon),
                     label: Text(o.label),
                     onPressed: () => _answer(o.id),
                   ),
@@ -462,41 +465,37 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               ]),
             ] else if (saved != null) ...[
               const SizedBox(height: 16),
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(Icons.check_circle, color: theme.colorScheme.primary),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(_describe(saved), style: theme.textTheme.bodyLarge)),
-                    ]),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      if (saved.type != 'transfer')
-                        OutlinedButton.icon(
-                          onPressed: _busy ? null : () => _changeCategory(saved),
-                          icon: const Icon(Icons.category_outlined, size: 16),
-                          label: const Text('Change category'),
-                        ),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _changeAccount(saved),
-                        icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
-                        label: const Text('Change account'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _undo(saved),
-                        icon: const Icon(Icons.undo, size: 16),
-                        label: const Text('Undo'),
-                      ),
-                    ]),
+              GlassmorphismCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.check_circle, color: AppPalette.of(context).income),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_describe(saved), style: theme.textTheme.bodyLarge)),
                   ]),
-                ),
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (saved.type != 'transfer')
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _changeCategory(saved),
+                        icon: const Icon(Icons.category_outlined, size: 16),
+                        label: const Text('Change category'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _changeAccount(saved),
+                      icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                      label: const Text('Change account'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _undo(saved),
+                      icon: const Icon(Icons.undo, size: 16),
+                      label: const Text('Undo'),
+                    ),
+                  ]),
+                ]),
               ),
             ],
             if (_note != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Text(_note!, style: theme.textTheme.bodyMedium),
             ],
             if (_offerAi)
@@ -510,13 +509,13 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 label: const Text('Connect your AI to read more ways of writing'),
               ),
             if (choice == null && saved == null && _note == null && !_busy) ...[
-              const SizedBox(height: 12),
-              Text('Tap an example to try it:', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 6),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              const SizedBox(height: 16),
+              Text('Tap an example to try it:', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 4),
+              Wrap(spacing: 8, children: [
                 for (final e in examples)
                   ActionChip(
-                    label: Text(e),
+                    label: Text(e, maxLines: 2, softWrap: true),
                     onPressed: () => _text.value = TextEditingValue(
                       text: e,
                       selection: TextSelection.collapsed(offset: e.length),

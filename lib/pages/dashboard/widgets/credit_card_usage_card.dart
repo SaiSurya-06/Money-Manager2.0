@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/finance/period_totals.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../widgets/common/glass_sheet.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/icon_tile.dart';
 import '../../../widgets/common/animated_counter.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
@@ -15,17 +17,17 @@ class CreditCardUsageCard extends ConsumerWidget {
   const CreditCardUsageCard({super.key});
 
   void _openCombinedSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => const CombinedCreditCardSheet(),
     );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final currency = ref.watch(authProvider).profile?.preferredCurrency ?? 'USD';
     final accounts = ref.watch(accountsProvider).accounts;
     // Only the ledger rows matter here; search text and selection must not rebuild this card (#116).
@@ -48,106 +50,54 @@ class CreditCardUsageCard extends ConsumerWidget {
 
     final pctOfExpenses = totalMonthlyExpenses > 0 ? (ccSpendThisMonth / totalMonthlyExpenses) * 100.0 : 0.0;
 
-    return GlassmorphismCard(
-      padding: EdgeInsets.zero,
-      borderRadius: 20,
-      color: isDark
-          ? AppColors.expense.withValues(alpha: 0.08)
-          : AppColors.expense.withValues(alpha: 0.04),
-      borderColor: AppColors.expense.withValues(alpha: 0.2),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => _openCombinedSheet(context),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.expense, Color(0xFFFF6B6B)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.expense.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.credit_card, color: Colors.white, size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(child: Text(
-                          '${DateFormat('MMMM').format(now).toUpperCase()} CREDIT CARD USAGE',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey,
-                            letterSpacing: 0.8,
-                            ),
-                        )),
-                        const Row(
-                          children: [
-                            Text(
-                              'All Cards',
-                              style: TextStyle(fontSize: 10, color: Colors.grey),
-                            ),
-                            Icon(Icons.chevron_right, size: 16, color: Colors.grey),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: AnimatedCounter(
-                          value: ccSpendThisMonth,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: isDark ? Colors.white : AppColors.inkDark,
-                            ),
-                          formatter: (val) => CurrencyFormatter.format(val, currency),
-                        ))),
-                        if (pctOfExpenses > 0)
-                          Flexible(child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.expense.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${pctOfExpenses.toStringAsFixed(0)}% of expenses',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.expense,
+    return Padding(
+      padding: const EdgeInsets.only(top: 8), // its own gap: without a credit card there is neither
+      child: GlassmorphismCard(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: () => _openCombinedSheet(context),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const IconTile(Icons.credit_card),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${DateFormat('MMMM').format(now).toUpperCase()} CREDIT CARD USAGE',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.labelMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: AnimatedCounter(
+                                value: ccSpendThisMonth,
+                                style: text.titleLarge!,
+                                formatter: (val) => CurrencyFormatter.format(val, currency),
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          )),
-                      ],
-                    ),
-                  ],
+                          ),
+                          const SizedBox(width: 8),
+                          Text('All Cards', style: text.labelMedium?.copyWith(color: palette.gold)),
+                          Icon(Icons.chevron_right, size: 16, color: palette.gold),
+                        ],
+                      ),
+                      if (pctOfExpenses > 0)
+                        Text('${pctOfExpenses.toStringAsFixed(0)}% of expenses', style: text.bodySmall),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

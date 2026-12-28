@@ -1,8 +1,13 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'budget_guide.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/planning_state_provider.dart';
+import '../../../theme/app_theme.dart';
 import '../../../widgets/common/glassmorphism_card.dart';
+import '../../../widgets/common/notice.dart';
+import '../../../widgets/common/page_hero.dart';
 import '../../../widgets/common/toast_notification.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../providers/categories_provider.dart';
@@ -127,15 +132,11 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     final state = ref.watch(planningStateProvider);
     final notifier = ref.read(planningStateProvider.notifier);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0F0F11) : const Color(0xFFF3F4F6);
-    final cardBg = isDark ? const Color(0xFF1E1E24) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
-
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Monthly Planning Session', style: TextStyle(fontWeight: FontWeight.bold)),
+        flexibleSpace: const GlassBar(),
+        title: const FittedBox(fit: BoxFit.scaleDown, child: Text('Monthly Planning Session')),
         actions: [
           IconButton(
             onPressed: () => showBudgetGuide(context),
@@ -143,8 +144,10 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
             icon: const Icon(Icons.help_outline),
           ),
         ],
-        backgroundColor: Colors.transparent,
-        elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(12),
+          child: _buildStepIndicator(state.currentStep),
+        ),
         leading: state.currentStep > 0
             ? IconButton(tooltip: 'Back', 
                 icon: const Icon(Icons.arrow_back),
@@ -157,123 +160,141 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
               ),
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Step indicator
-              _buildStepIndicator(state.currentStep),
-              const SizedBox(height: 20),
-              
-              Expanded(
-                child: SingleChildScrollView(
-                  child: _buildStepContent(state, notifier, cardBg, textColor),
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                clipBehavior: Clip.none,
+                child: _buildStepContent(state, notifier),
               ),
-              
-              const SizedBox(height: 20),
-              _buildNavigationButtons(state, notifier),
-            ],
-          ),
+            ),
+            _buildNavigationButtons(state, notifier),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildStepIndicator(int currentStep) {
-    return Row(
-      children: List.generate(5, (index) {
-        final isActive = index <= currentStep;
-        return Expanded(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            height: 4,
-            decoration: BoxDecoration(
-              color: isActive ? Colors.blueAccent : Colors.grey.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(2),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        spacing: 4,
+        children: List.generate(5, (index) {
+          final isActive = index <= currentStep;
+          return Expanded(
+            child: Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: isActive ? AppColors.gold : AppPalette.of(context).line,
+                borderRadius: BorderRadius.circular(4),
+              ),
             ),
-          ),
-        );
-      }),
+          );
+        }),
+      ),
     );
   }
 
-  Widget _buildStepContent(PlanningState state, PlanningStateNotifier notifier, Color cardBg, Color textColor) {
+  /// A step: its headline and sentence in the hero, with the step's own [result] under them, then its [controls].
+  Widget _buildStep(String headline, String sentence, {Widget? result, required List<Widget> controls}) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHero(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(headline, style: text.headlineMedium),
+              const SizedBox(height: 4),
+              Text(sentence, style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted)),
+              if (result != null) ...[const SizedBox(height: 24), result],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: controls),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepContent(PlanningState state, PlanningStateNotifier notifier) {
     switch (state.currentStep) {
       case 0:
-        return _buildIncomeStep(cardBg, textColor);
+        return _buildIncomeStep();
       case 1:
-        return _buildStrategyStep(state, notifier, cardBg, textColor);
+        return _buildStrategyStep(state, notifier);
       case 2:
-        return _buildSlidersStep(state, notifier, cardBg, textColor);
+        return _buildSlidersStep(state, notifier);
       case 3:
-        return _buildCategoryStep(state, notifier, cardBg, textColor);
+        return _buildCategoryStep(state, notifier);
       case 4:
-        return _buildSummaryStep(state, notifier, cardBg, textColor);
+        return _buildSummaryStep(state, notifier);
       default:
         return const SizedBox.shrink();
     }
   }
 
-  Widget _buildIncomeStep(Color cardBg, Color textColor) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Let\'s Plan Your Income', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)),
-        const SizedBox(height: 8),
-        const Text('Enter your expected cash inflows for this month.', style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 24),
+  Widget _buildIncomeStep() {
+    return _buildStep(
+      'Let\'s Plan Your Income',
+      'Enter your expected cash inflows for this month.',
+      controls: [
         GlassmorphismCard(
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _salaryController,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(color: textColor, fontSize: 18),
-                  decoration: InputDecoration(
-                    labelText: 'Monthly Salary / Primary Income',
-                    prefixText: '${CurrencyFormatter.symbol} ',
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (val) {
-                    final amt = double.tryParse(val) ?? 0.0;
-                    ref.read(planningStateProvider.notifier).updateSalary(amt);
-                  },
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _otherIncomeController,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(color: textColor, fontSize: 18),
-                  decoration: InputDecoration(
-                    labelText: 'Other Income (Side hustle, dividends, etc.)',
-                    prefixText: '${CurrencyFormatter.symbol} ',
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (val) {
-                    final amt = double.tryParse(val) ?? 0.0;
-                    ref.read(planningStateProvider.notifier).updateOtherIncome(amt);
-                  },
-                ),
-              ],
-            ),
+          child: Column(
+            children: [
+              _buildIncomeField(
+                'Monthly Salary / Primary Income',
+                _salaryController,
+                (amt) => ref.read(planningStateProvider.notifier).updateSalary(amt),
+              ),
+              const SizedBox(height: 16),
+              _buildIncomeField(
+                'Other Income (Side hustle, dividends, etc.)',
+                _otherIncomeController,
+                (amt) => ref.read(planningStateProvider.notifier).updateOtherIncome(amt),
+              ),
+            ],
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStrategyStep(PlanningState state, PlanningStateNotifier notifier, Color cardBg, Color textColor) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Choose Budget Strategy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)),
-        const SizedBox(height: 8),
-        const Text('Select a template or framework to automatically allocate your funds.', style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 24),
+  /// The label stands above the field, where a long one can wrap; a screen reader still reads both as one.
+  Widget _buildIncomeField(String label, TextEditingController controller, ValueChanged<double> onChanged) {
+    final text = Theme.of(context).textTheme;
+    return MergeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: text.labelMedium),
+          const SizedBox(height: 4),
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            style: text.titleLarge,
+            decoration: InputDecoration(
+              prefixText: '${CurrencyFormatter.symbol} ',
+              floatingLabelBehavior: FloatingLabelBehavior.always, // shows the sign while the field is empty too
+            ),
+            onChanged: (val) => onChanged(double.tryParse(val) ?? 0.0),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStrategyStep(PlanningState state, PlanningStateNotifier notifier) {
+    return _buildStep(
+      'Choose Budget Strategy',
+      'Select a template or framework to automatically allocate your funds.',
+      controls: [
         _buildStrategyCard(
           title: '50/30/20 Strategy',
           desc: 'Recommended. 50% Needs, 30% Wants, 20% Savings.',
@@ -314,107 +335,103 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     required PlanningStateNotifier notifier,
   }) {
     final isSelected = strategy == selectedStrategy;
-    return GestureDetector(
-      onTap: () => notifier.selectStrategy(strategy),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.blueAccent.withValues(alpha: 0.1) : Colors.transparent,
-          border: Border.all(color: isSelected ? Colors.blueAccent : Colors.grey.withValues(alpha: 0.3)),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Row(
-            children: [
-              Icon(
-                isSelected ? Icons.check_circle : Icons.radio_button_off,
-                color: isSelected ? Colors.blueAccent : Colors.grey,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    Text(desc, style: const TextStyle(fontSize: 13, color: Colors.grey)),
-                  ],
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GlassmorphismCard(
+        padding: EdgeInsets.zero,
+        borderColor: isSelected ? AppColors.gold : null,
+        child: InkWell(
+          onTap: () => notifier.selectStrategy(strategy),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(
+                  isSelected ? Icons.check_circle : Icons.radio_button_off,
+                  color: isSelected ? palette.gold : palette.muted,
                 ),
-              ),
-            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: text.titleSmall),
+                      const SizedBox(height: 4),
+                      Text(desc, style: text.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildSlidersStep(PlanningState state, PlanningStateNotifier notifier, Color cardBg, Color textColor) {
+  Widget _buildSlidersStep(PlanningState state, PlanningStateNotifier notifier) {
     final totalPercent = state.needsPct + state.wantsPct + state.savingsPct + state.investmentsPct + state.emergencyPct;
     final totalIncome = state.salary + state.otherIncome;
+    final palette = AppPalette.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Refine Allocations', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)),
-        const SizedBox(height: 8),
-        const Text('Drag the sliders or enter exact amounts to adjust your core budget splits.', style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 20),
-        
-        Text(
-          'Total Allocated: ${totalPercent % 1 == 0 ? totalPercent.toStringAsFixed(0) : totalPercent.toStringAsFixed(2)}% / 100%',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: state.splitIsComplete ? Colors.green : Colors.redAccent,
+    return _buildStep(
+      'Refine Allocations',
+      'Drag the sliders or enter exact amounts to adjust your core budget splits.',
+      result: Text(
+        'Total Allocated: ${totalPercent % 1 == 0 ? totalPercent.toStringAsFixed(0) : totalPercent.toStringAsFixed(2)}% / 100%',
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: state.splitIsComplete ? palette.income : palette.expense,
+            ),
+      ),
+      controls: [
+        GlassmorphismCard(
+          padding: const EdgeInsets.fromLTRB(0, 16, 0, 4), // the sliders bring space of their own
+          child: Column(
+            children: [
+              _buildDraggableSlider(
+                label: 'Needs (Essentials)',
+                val: state.needsPct,
+                totalIncome: totalIncome,
+                controller: _needsAmountController,
+                focusNode: _needsAmountFocus,
+                onChanged: (newVal) => notifier.updatePercentages(needs: newVal),
+              ),
+              _buildDraggableSlider(
+                label: 'Wants (Lifestyle)',
+                val: state.wantsPct,
+                totalIncome: totalIncome,
+                controller: _wantsAmountController,
+                focusNode: _wantsAmountFocus,
+                onChanged: (newVal) => notifier.updatePercentages(wants: newVal),
+              ),
+              _buildDraggableSlider(
+                label: 'Savings',
+                val: state.savingsPct,
+                totalIncome: totalIncome,
+                controller: _savingsAmountController,
+                focusNode: _savingsAmountFocus,
+                onChanged: (newVal) => notifier.updatePercentages(savings: newVal),
+              ),
+              _buildDraggableSlider(
+                label: 'Investments',
+                val: state.investmentsPct,
+                totalIncome: totalIncome,
+                controller: _investmentsAmountController,
+                focusNode: _investmentsAmountFocus,
+                onChanged: (newVal) => notifier.updatePercentages(investments: newVal),
+              ),
+              _buildDraggableSlider(
+                label: 'Emergency Fund',
+                val: state.emergencyPct,
+                totalIncome: totalIncome,
+                controller: _emergencyAmountController,
+                focusNode: _emergencyAmountFocus,
+                onChanged: (newVal) => notifier.updatePercentages(emergency: newVal),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 16),
-
-        _buildDraggableSlider(
-          label: 'Needs (Essentials)',
-          val: state.needsPct,
-          color: Colors.blueAccent,
-          totalIncome: totalIncome,
-          controller: _needsAmountController,
-          focusNode: _needsAmountFocus,
-          onChanged: (newVal) => notifier.updatePercentages(needs: newVal),
-        ),
-        _buildDraggableSlider(
-          label: 'Wants (Lifestyle)',
-          val: state.wantsPct,
-          color: Colors.amber,
-          totalIncome: totalIncome,
-          controller: _wantsAmountController,
-          focusNode: _wantsAmountFocus,
-          onChanged: (newVal) => notifier.updatePercentages(wants: newVal),
-        ),
-        _buildDraggableSlider(
-          label: 'Savings',
-          val: state.savingsPct,
-          color: Colors.green,
-          totalIncome: totalIncome,
-          controller: _savingsAmountController,
-          focusNode: _savingsAmountFocus,
-          onChanged: (newVal) => notifier.updatePercentages(savings: newVal),
-        ),
-        _buildDraggableSlider(
-          label: 'Investments',
-          val: state.investmentsPct,
-          color: Colors.purple,
-          totalIncome: totalIncome,
-          controller: _investmentsAmountController,
-          focusNode: _investmentsAmountFocus,
-          onChanged: (newVal) => notifier.updatePercentages(investments: newVal),
-        ),
-        _buildDraggableSlider(
-          label: 'Emergency Fund',
-          val: state.emergencyPct,
-          color: Colors.cyan,
-          totalIncome: totalIncome,
-          controller: _emergencyAmountController,
-          focusNode: _emergencyAmountFocus,
-          onChanged: (newVal) => notifier.updatePercentages(emergency: newVal),
         ),
       ],
     );
@@ -423,7 +440,6 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
   Widget _buildDraggableSlider({
     required String label,
     required double val,
-    required Color color,
     required double totalIncome,
     required TextEditingController controller,
     required FocusNode focusNode,
@@ -438,75 +454,66 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
 
     final percentageText = val % 1 == 0 ? val.toStringAsFixed(0) : val.toStringAsFixed(1);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final text = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
             children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-              Row(
-                children: [
-                  Text(
-                    '$percentageText%  ',
-                    style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: text.labelMedium),
+                    const SizedBox(height: 4),
+                    Text('$percentageText%  ', style: text.titleMedium),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 128,
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.end,
+                  decoration: InputDecoration(
+                    prefixText: '${CurrencyFormatter.symbol} ',
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.all(12),
                   ),
-                  SizedBox(
-                    width: 110,
-                    height: 32,
-                    child: TextField(
-                      controller: controller,
-                      focusNode: focusNode,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
-                      decoration: InputDecoration(
-                        prefixText: '${CurrencyFormatter.symbol} ',
-                        prefixStyle: TextStyle(color: color.withValues(alpha: 0.7), fontWeight: FontWeight.bold),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-                        focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: color, width: 1.5),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: Colors.grey.withValues(alpha: 0.4)),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onChanged: (text) {
-                        final enteredAmt = double.tryParse(text) ?? 0.0;
-                        if (totalIncome > 0) {
-                          // Kept exact: rounding each share to hundredths made amounts that add up to the income fail the 100% check (#30).
-                          onChanged(((enteredAmt / totalIncome) * 100.0).clamp(0.0, 100.0));
-                        }
-                      },
-                    ),
-                  ),
-                ],
+                  onChanged: (text) {
+                    final enteredAmt = double.tryParse(text) ?? 0.0;
+                    if (totalIncome > 0) {
+                      // Kept exact: rounding each share to hundredths made amounts that add up to the income fail the 100% check (#30).
+                      onChanged(((enteredAmt / totalIncome) * 100.0).clamp(0.0, 100.0));
+                    }
+                  },
+                ),
               ),
             ],
           ),
-          Slider(
-            value: val,
-            min: 0,
-            max: 100,
-            activeColor: color,
-            onChanged: (newVal) {
-              final roundedPct = (newVal * 10).round() / 10.0;
-              onChanged(roundedPct);
-              final newAmt = (roundedPct / 100.0) * totalIncome;
-              controller.text = newAmt.toStringAsFixed(0);
-            },
-          ),
-        ],
-      ),
+        ),
+        Slider(
+          value: val,
+          min: 0,
+          max: 100,
+          onChanged: (newVal) {
+            final roundedPct = (newVal * 10).round() / 10.0;
+            onChanged(roundedPct);
+            final newAmt = (roundedPct / 100.0) * totalIncome;
+            controller.text = newAmt.toStringAsFixed(0);
+          },
+        ),
+      ],
     );
   }
 
-  Widget _buildCategoryStep(PlanningState state, PlanningStateNotifier notifier, Color cardBg, Color textColor) {
+  Widget _buildCategoryStep(PlanningState state, PlanningStateNotifier notifier) {
     final totalIncome = state.salary + state.otherIncome;
 
     final double needsLimit = (state.needsPct / 100) * totalIncome;
@@ -514,14 +521,10 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     final double savingsLimit = (state.savingsPct / 100) * totalIncome;
     final double investmentsLimit = (state.investmentsPct / 100) * totalIncome;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Category Details', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)),
-        const SizedBox(height: 8),
-        const Text('Estimate planned limits for specific expenses.', style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 24),
-        
+    return _buildStep(
+      'Category Details',
+      'Estimate planned limits for specific expenses.',
+      controls: [
         if (state.needsPct > 0)
           _buildCategoryGroupInput(
             'Essentials (Needs cap: ${CurrencyFormatter.format(needsLimit, CurrencyFormatter.displayCurrency)})',
@@ -590,107 +593,81 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
       },
       builder: (context, candidateData, rejectedData) {
         final isHovering = candidateData.isNotEmpty;
+        final text = Theme.of(context).textTheme;
+        final onGold = Theme.of(context).colorScheme.onPrimary;
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                groupTitle,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blueAccent),
-              ),
-            ),
+            Text(groupTitle, style: text.titleMedium),
+            const SizedBox(height: 8),
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              decoration: BoxDecoration(
+              foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: isHovering ? Colors.blueAccent : Colors.transparent,
+                  color: isHovering ? AppColors.gold : Colors.transparent,
                   width: 2.0,
                 ),
               ),
               child: GlassmorphismCard(
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    children: [
-                      if (items.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Text(
-                            'Drag categories here',
-                            style: TextStyle(color: Colors.grey, fontSize: 13, fontStyle: FontStyle.italic),
-                          ),
-                        )
-                      else
-                        ...items.map((item) {
-                          if (!_categoryControllers.containsKey(item)) {
-                            final initialVal = state.categoryBudgets[item];
-                            _categoryControllers[item] = TextEditingController(
-                              text: initialVal != null && initialVal > 0 ? initialVal.toStringAsFixed(0) : '',
-                            );
-                          }
-                          return LongPressDraggable<String>(
-                            data: item,
-                            feedback: Material(
-                              color: Colors.transparent,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: Colors.blueAccent.withValues(alpha: 0.9),
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.3),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.drag_indicator, color: Colors.white, size: 16),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      item,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        ),
-                                    ),
-                                  ],
-                                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (items.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          'Drag categories here',
+                          textAlign: TextAlign.center,
+                          style: text.bodyMedium?.copyWith(color: AppPalette.of(context).muted),
+                        ),
+                      )
+                    else
+                      ...items.map((item) {
+                        if (!_categoryControllers.containsKey(item)) {
+                          final initialVal = state.categoryBudgets[item];
+                          _categoryControllers[item] = TextEditingController(
+                            text: initialVal != null && initialVal > 0 ? initialVal.toStringAsFixed(0) : '',
+                          );
+                        }
+                        return LongPressDraggable<String>(
+                          data: item,
+                          feedback: Material(
+                            color: Colors.transparent,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: AppColors.gold,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.drag_indicator, color: onGold, size: 16),
+                                  const SizedBox(width: 8),
+                                  Text(item, style: text.titleSmall?.copyWith(color: onGold)),
+                                ],
                               ),
                             ),
-                            childWhenDragging: Opacity(
-                              opacity: 0.3,
-                              child: _buildCategoryRow(item, groupKey, state, notifier),
-                            ),
+                          ),
+                          childWhenDragging: Opacity(
+                            opacity: 0.3,
                             child: _buildCategoryRow(item, groupKey, state, notifier),
-                          );
-                        }),
-                      
-                      const Divider(height: 24),
-                      
-                      OutlinedButton.icon(
-                        onPressed: () => _showAddCategoryDialog(context, groupKey, state, notifier),
-                        icon: const Icon(Icons.add, size: 16),
-                        label: Text('Add Category to $groupKey'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.blueAccent,
-                          side: const BorderSide(color: Colors.blueAccent),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ],
-                  ),
+                          ),
+                          child: _buildCategoryRow(item, groupKey, state, notifier),
+                        );
+                      }),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _showAddCategoryDialog(context, groupKey, state, notifier),
+                      icon: const Icon(Icons.add, size: 20),
+                      label: Text('Add Category to $groupKey'),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
           ],
         );
       },
@@ -703,58 +680,56 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     PlanningState state,
     PlanningStateNotifier notifier,
   ) {
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    final name = [
+      Icon(Icons.drag_indicator, size: 20, color: palette.muted),
+      const SizedBox(width: 4),
+      Expanded(child: Text(item, style: text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis)),
+    ];
+    final actions = [
+      IconButton(
+        icon: const Icon(Icons.edit, size: 20),
+        color: palette.muted,
+        tooltip: 'Rename',
+        onPressed: () => _showRenameCategoryDialog(context, item, groupKey, state, notifier),
+      ),
+      IconButton(
+        icon: const Icon(Icons.delete_outline, size: 20),
+        color: palette.muted,
+        tooltip: 'Delete',
+        onPressed: () => _showDeleteCategoryDialog(context, item, groupKey, state, notifier),
+      ),
+    ];
+    final limit = TextField(
+      controller: _categoryControllers[item],
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        prefixText: '${CurrencyFormatter.symbol} ',
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        isDense: true,
+        contentPadding: const EdgeInsets.all(12),
+      ),
+      onChanged: (val) {
+        final valDouble = double.tryParse(val) ?? 0.0;
+        notifier.updateCategoryBudget(item, valDouble);
+      },
+    );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Row(
-              children: [
-                const Icon(Icons.drag_indicator, size: 18, color: Colors.grey),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    item,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(Icons.edit, size: 16, color: Colors.blueAccent.withValues(alpha: 0.8)),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Rename',
-                  onPressed: () => _showRenameCategoryDialog(context, item, groupKey, state, notifier),
-                ),
-                const SizedBox(width: 10),
-                IconButton(
-                  icon: Icon(Icons.delete_outline, size: 16, color: Colors.redAccent.withValues(alpha: 0.8)),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Delete',
-                  onPressed: () => _showDeleteCategoryDialog(context, item, groupKey, state, notifier),
-                ),
-                const SizedBox(width: 8),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TextField(
-              controller: _categoryControllers[item],
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                prefixText: '${CurrencyFormatter.symbol} ',
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              onChanged: (val) {
-                final valDouble = double.tryParse(val) ?? 0.0;
-                notifier.updateCategoryBudget(item, valDouble);
-              },
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(bottom: 8),
+      child: LayoutBuilder(
+        // On a narrow screen or with large text the name stands above its limit, as in the Plan tab.
+        builder: (context, constraints) =>
+            constraints.maxWidth - 232 < MediaQuery.textScalerOf(context).scale(96)
+                ? Column(
+                    children: [
+                      Row(children: name),
+                      const SizedBox(height: 4),
+                      Row(children: [Expanded(child: limit), ...actions]),
+                      const SizedBox(height: 8),
+                    ],
+                  )
+                : Row(children: [...name, ...actions, SizedBox(width: 112, child: limit)]),
       ),
     );
   }
@@ -803,7 +778,9 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                 };
                 if (taken.contains(newName.toLowerCase())) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('A category called "$newName" already exists.'), backgroundColor: Colors.redAccent),
+                    SnackBar(
+                        content: Text('A category called "$newName" already exists.'),
+                        backgroundColor: AppColors.expenseDark),
                   );
                   return;
                 }
@@ -857,7 +834,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.expenseDark, foregroundColor: Colors.white),
               onPressed: () {
                 // 1. Remove locally
                 setState(() {
@@ -918,7 +895,7 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
                 }.difference(_deletedCategories); // one removed here can be added back
                 if (taken.contains(name.toLowerCase())) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('A category called "$name" already exists.'), backgroundColor: Colors.redAccent),
+                    SnackBar(content: Text('A category called "$name" already exists.'), backgroundColor: AppColors.expenseDark),
                   );
                   return;
                 }
@@ -947,94 +924,73 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     );
   }
 
-  Widget _buildSummaryStep(PlanningState state, PlanningStateNotifier notifier, Color cardBg, Color textColor) {
+  Widget _buildSummaryStep(PlanningState state, PlanningStateNotifier notifier) {
     final totalIncome = state.salary + state.otherIncome;
     final totalPlannedCategories = state.categoryBudgets.values.fold(0.0, (sum, val) => sum + val);
     final leftOver = totalIncome - totalPlannedCategories;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Confirm Money Plan', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: textColor)),
-        const SizedBox(height: 8),
-        const Text('Review your allocations before saving.', style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 24),
-        
-        GlassmorphismCard(
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Column(
-              children: [
-                _buildSummaryRow('Estimated Income', totalIncome, textColor),
-                const Divider(),
-                _buildSummaryRow('Needs Allocation', (state.needsPct / 100) * totalIncome, textColor),
-                _buildSummaryRow('Wants Allocation', (state.wantsPct / 100) * totalIncome, textColor),
-                _buildSummaryRow('Savings Allocation', (state.savingsPct / 100) * totalIncome, textColor),
-                _buildSummaryRow('Investments Allocation', (state.investmentsPct / 100) * totalIncome, textColor),
-                _buildSummaryRow('Emergency Fund', (state.emergencyPct / 100) * totalIncome, textColor),
-                const Divider(),
-                _buildSummaryRow(
-                  'Unallocated Leftover',
-                  leftOver,
-                  leftOver >= 0 ? Colors.greenAccent : Colors.redAccent,
-                ),
-              ],
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+
+    return _buildStep(
+      'Confirm Money Plan',
+      'Review your allocations before saving.',
+      result: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Unallocated Leftover', style: text.labelMedium),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              CurrencyFormatter.format(leftOver, CurrencyFormatter.displayCurrency),
+              style: text.displaySmall?.copyWith(color: leftOver >= 0 ? null : palette.expense),
             ),
           ),
-        ),
-        const SizedBox(height: 24),
-
-        if (state.saveError != null) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      controls: [
+        GlassmorphismCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Column(
             children: [
-              const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(state.saveError!,
-                    style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
-              ),
+              _buildSummaryRow('Estimated Income', totalIncome),
+              const Divider(height: 16),
+              _buildSummaryRow('Needs Allocation', (state.needsPct / 100) * totalIncome),
+              _buildSummaryRow('Wants Allocation', (state.wantsPct / 100) * totalIncome),
+              _buildSummaryRow('Savings Allocation', (state.savingsPct / 100) * totalIncome),
+              _buildSummaryRow('Investments Allocation', (state.investmentsPct / 100) * totalIncome),
+              _buildSummaryRow('Emergency Fund', (state.emergencyPct / 100) * totalIncome),
             ],
           ),
+        ),
+        if (state.saveError != null) ...[
           const SizedBox(height: 16),
+          Notice(icon: Icons.error_outline, color: palette.expense, child: Text(state.saveError!)),
         ],
-
         if (leftOver > 0) ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.blueAccent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.lightbulb_outline, color: Colors.blueAccent),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'AI Suggestion: You still have ${CurrencyFormatter.symbol}${leftOver.toStringAsFixed(0)} left over. '
-                    'Would you like to allocate it to your Emergency Fund or Mutual Investments?',
-                    style: TextStyle(fontSize: 13, color: textColor.withValues(alpha: 0.8)),
-                  ),
-                ),
-              ],
+          const SizedBox(height: 16),
+          Notice(
+            icon: Icons.lightbulb_outline,
+            child: Text(
+              'AI Suggestion: You still have ${CurrencyFormatter.symbol}${leftOver.toStringAsFixed(0)} left over. '
+              'Would you like to allocate it to your Emergency Fund or Mutual Investments?',
             ),
           ),
-          const SizedBox(height: 16),
         ],
       ],
     );
   }
 
-  Widget _buildSummaryRow(String label, double value, Color color) {
+  Widget _buildSummaryRow(String label, double value) {
+    final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
-          Text(CurrencyFormatter.format(value, CurrencyFormatter.displayCurrency), style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+          Expanded(child: Text(label, style: text.labelLarge?.copyWith(color: AppPalette.of(context).muted))),
+          const SizedBox(width: 8),
+          Text(CurrencyFormatter.format(value, CurrencyFormatter.displayCurrency), style: text.titleSmall),
         ],
       ),
     );
@@ -1051,50 +1007,56 @@ class _PlanningWizardState extends ConsumerState<PlanningWizard> {
     }
 
     final isLastStep = state.currentStep == 4;
+    final palette = AppPalette.of(context);
 
-    return Row(
-      children: [
-        if (state.currentStep > 0)
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => notifier.setStep(state.currentStep - 1),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('Back'),
-            ),
+    // A bar of glass: the page passes under it, as under the app bar.
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          decoration: BoxDecoration(
+            color: palette.canvas.withValues(alpha: 0.72),
+            border: Border(top: BorderSide(color: palette.line)),
           ),
-        if (state.currentStep > 0) const SizedBox(width: 16),
-        Expanded(
-          flex: 2,
-          child: ElevatedButton(
-            onPressed: canProceed
-                ? () async {
-                    if (isLastStep) {
-                      final messenger = ScaffoldMessenger.of(context);
-                      if (await notifier.commitPlanToDatabase()) {
-                        widget.onCompleted();
-                      } else {
-                        messenger.showSnackBar(const SnackBar(
-                          content: Text('The plan could not be saved. Nothing was changed; your entries are still here.'),
-                          backgroundColor: Colors.redAccent,
-                        ));
-                      }
-                    } else {
-                      notifier.setStep(state.currentStep + 1);
-                    }
-                  }
-                : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blueAccent,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text(isLastStep ? 'Save and Create Plan' : 'Continue'),
+          child: Row(
+            children: [
+              if (state.currentStep > 0)
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => notifier.setStep(state.currentStep - 1),
+                    child: const Text('Back'),
+                  ),
+                ),
+              if (state.currentStep > 0) const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: canProceed
+                      ? () async {
+                          if (isLastStep) {
+                            final messenger = ScaffoldMessenger.of(context);
+                            if (await notifier.commitPlanToDatabase()) {
+                              widget.onCompleted();
+                            } else {
+                              messenger.showSnackBar(const SnackBar(
+                                content: Text('The plan could not be saved. Nothing was changed; your entries are still here.'),
+                                backgroundColor: AppColors.expenseDark,
+                              ));
+                            }
+                          } else {
+                            notifier.setStep(state.currentStep + 1);
+                          }
+                        }
+                      : null,
+                  style: ElevatedButton.styleFrom(padding: const EdgeInsets.all(12)),
+                  child: Text(isLastStep ? 'Save and Create Plan' : 'Continue'),
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

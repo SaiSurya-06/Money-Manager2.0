@@ -6,7 +6,10 @@ import '../../models/account.dart';
 import '../../providers/accounts_provider.dart';
 import '../../providers/transactions_provider.dart' hide DateTimeRange;
 import '../../providers/auth_provider.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/page_hero.dart';
+import '../../widgets/common/status_pill.dart';
 import '../../core/finance/period_totals.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../theme/app_theme.dart';
@@ -41,14 +44,24 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
     final txState = ref.watch(transactionsProvider);
     final authState = ref.watch(authProvider);
     final currency = authState.profile?.preferredCurrency ?? 'USD';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
     final now = DateTime.now();
 
     final accounts = accountsState.activeAccounts;
     if (accounts.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Account Comparison')),
-        body: const Center(child: Text('No accounts to compare.', style: TextStyle(color: Colors.grey))),
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(flexibleSpace: const GlassBar(), title: const BarTitle('Account Comparison')),
+        body: ListView(
+          clipBehavior: Clip.none, // the hero is also painted behind the app bar
+          padding: EdgeInsets.zero,
+          children: const [
+            PageHero(child: PageName('Account Comparison')),
+            SizedBox(height: 64),
+            EmptyState('No accounts to compare.', icon: Icons.account_balance_wallet_outlined),
+          ],
+        ),
       );
     }
 
@@ -114,15 +127,17 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
       barGroups.add(BarChartGroupData(
         x: i,
         barRods: [
-          BarChartRodData(toY: m['income'] as double, color: const Color(0xFF4CAF50), width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
-          BarChartRodData(toY: m['expenses'] as double, color: AppColors.expense, width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
+          BarChartRodData(toY: m['income'] as double, color: palette.incomeMark, width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
+          BarChartRodData(toY: m['expenses'] as double, color: palette.expenseMark, width: 12, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
         ],
       ));
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Account Comparison'),
+        flexibleSpace: const GlassBar(),
+        title: const FittedBox(fit: BoxFit.scaleDown, child: Text('Account Comparison')), // beside two icons
         actions: [
           IconButton(
             icon: const Icon(Icons.date_range),
@@ -156,17 +171,68 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        clipBehavior: Clip.none, // so the hero is also painted behind the app bar
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            PageHero(
+              child: filteredAccounts.isEmpty
+                  ? Text('Select at least one account to compare.', style: text.titleMedium)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Total Balance', style: text.labelMedium),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(CurrencyFormatter.format(totalBalance, currency), style: text.displayMedium),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            _metric('Total Income', CurrencyFormatter.format(totalIncome, currency),
+                                color: palette.income, lead: true),
+                            const SizedBox(width: 16),
+                            _metric('Total Expenses', CurrencyFormatter.format(totalExpenses, currency),
+                                color: palette.expense, lead: true),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+
+            if (_selectedDateRange != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 4, 16), // the button's label ends at 16
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Comparing: ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.end)}',
+                        style: text.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _selectedDateRange = null),
+                      child: const Text('Reset Range'),
+                    ),
+                  ],
+                ),
+              ),
+
             // Account selection chips
-            const Text('SELECT ACCOUNTS TO COMPARE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
-            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text('SELECT ACCOUNTS TO COMPARE', style: text.labelMedium),
+            ),
             SizedBox(
-              height: 38,
+              height: 48, // a touch target; the chip itself is lower
               child: ListView(
                 scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(left: 16, right: 8),
                 children: accounts.map((acc) {
                   final hex = '0xFF${acc.color.replaceAll("#", "")}';
                   final color = Color(int.tryParse(hex) ?? 0xFF757575);
@@ -175,22 +241,11 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                   return Padding(
                     padding: const EdgeInsets.only(right: 8.0),
                     child: FilterChip(
-                      label: Text(acc.name),
-                      selected: isSelected,
-                      checkmarkColor: Colors.white,
-                      selectedColor: color,
-                      labelStyle: TextStyle(
-                        color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        ),
-                      backgroundColor: isDark ? AppColors.dialogDark : Colors.black.withValues(alpha: 0.02),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(
-                          color: isSelected ? color : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04)),
-                        ),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [_dot(color), const SizedBox(width: 8), Text(acc.name)],
                       ),
+                      selected: isSelected,
                       onSelected: (selected) {
                         setState(() {
                           if (selected) {
@@ -207,224 +262,231 @@ class _AccountComparisonPageState extends ConsumerState<AccountComparisonPage> {
                 }).toList(),
               ),
             ),
-            const SizedBox(height: 16),
 
-            if (_selectedDateRange != null) ...[
+            if (filteredAccounts.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Comparing: ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(_selectedDateRange!.end)}',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() => _selectedDateRange = null),
-                      child: const Text('Reset Range', style: TextStyle(color: AppColors.expense, fontSize: 12)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            if (filteredAccounts.isEmpty) ...[
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40.0),
-                  child: Text('Select at least one account to compare.', style: TextStyle(color: Colors.grey)),
-                ),
-              ),
-            ] else ...[
-              // Summary
-              GlassmorphismCard(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _summaryColumn('Total Balance', CurrencyFormatter.format(totalBalance, currency), const Color(0xFF1E88E5), isDark),
-                    _summaryColumn('Total Income', CurrencyFormatter.format(totalIncome, currency), const Color(0xFF4CAF50), isDark),
-                    _summaryColumn('Total Expenses', CurrencyFormatter.format(totalExpenses, currency), AppColors.expense, isDark),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Bar chart
-              if (barGroups.isNotEmpty) ...[
-                const Text('INCOME VS EXPENSES', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
-                const SizedBox(height: 12),
-                GlassmorphismCard(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    height: 190,
-                    child: BarChart(
-                      BarChartData(
-                        alignment: BarChartAlignment.spaceAround,
-                        barGroups: barGroups,
-                        titlesData: FlTitlesData(
-                          show: true,
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 32,
-                              getTitlesWidget: (val, meta) {
-                                final idx = val.toInt();
-                                if (idx < accountMetrics.length) {
-                                  final name = (accountMetrics[idx]['account'] as Account).name;
-                                  return SideTitleWidget(
-                                    axisSide: meta.axisSide,
-                                    angle: -0.5,
-                                    child: Text(
-                                      name.length > 8 ? '${name.substring(0, 8)}..' : name,
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                    // Bar chart
+                    if (barGroups.isNotEmpty) ...[
+                      Text('INCOME VS EXPENSES', style: text.titleMedium),
+                      const SizedBox(height: 8),
+                      GlassmorphismCard(
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _dot(palette.incomeMark),
+                                const SizedBox(width: 4),
+                                Text('Income', style: text.labelSmall),
+                                const SizedBox(width: 16),
+                                _dot(palette.expenseMark),
+                                const SizedBox(width: 4),
+                                Text('Expenses', style: text.labelSmall),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              height: 192,
+                              child: BarChart(
+                                BarChartData(
+                                  alignment: BarChartAlignment.spaceAround,
+                                  barGroups: barGroups,
+                                  barTouchData: BarTouchData(
+                                    touchTooltipData: BarTouchTooltipData(
+                                      getTooltipColor: (_) => palette.raised,
+                                      tooltipBorder: BorderSide(color: palette.line),
+                                      getTooltipItem: (_, __, rod, ___) => BarTooltipItem(
+                                        CurrencyFormatter.format(rod.toY, currency),
+                                        text.labelMedium!.copyWith(color: palette.ink),
+                                      ),
                                     ),
-                                  );
-                                }
-                                return const Text('');
-                              },
-                            ),
-                          ),
-                          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                        ),
-                        borderData: FlBorderData(show: false),
-                        gridData: const FlGridData(show: false),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _legendDot(const Color(0xFF4CAF50), 'Income', isDark),
-                    const SizedBox(width: 16),
-                    _legendDot(AppColors.expense, 'Expenses', isDark),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 24),
-
-              // Account detail cards
-              const Text('ACCOUNT DETAILS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
-              const SizedBox(height: 12),
-              ...accountMetrics.map((m) {
-                final acc = m['account'] as Account;
-                final hex = '0xFF${acc.color.replaceAll("#", "")}';
-                final color = Color(int.tryParse(hex) ?? 0xFFE53935);
-                final net = m['net'] as double;
-                final movedIn = m['movedIn'] as double, movedOut = m['movedOut'] as double;
-                final change = net + movedIn - movedOut;
-                final utilization = m['utilization'] as double;
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: GlassmorphismCard(
-                    padding: const EdgeInsets.all(16),
-                    color: isDark ? color.withValues(alpha: 0.08) : color.withValues(alpha: 0.04),
-                    borderColor: color.withValues(alpha: 0.15),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(acc.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  titlesData: FlTitlesData(
+                                    show: true,
+                                    bottomTitles: AxisTitles(
+                                      sideTitles: SideTitles(
+                                        showTitles: true,
+                                        reservedSize: 8 + MediaQuery.textScalerOf(context).scale(16),
+                                        getTitlesWidget: (val, meta) {
+                                          final idx = val.toInt();
+                                          if (idx < accountMetrics.length) {
+                                            final name = (accountMetrics[idx]['account'] as Account).name;
+                                            return SideTitleWidget(
+                                              axisSide: meta.axisSide,
+                                              child: SizedBox(
+                                                width: meta.parentAxisSize / barGroups.length - 4,
+                                                child: Text(
+                                                  name,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  textAlign: TextAlign.center,
+                                                  style: text.labelSmall,
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                          return const Text('');
+                                        },
+                                      ),
+                                    ),
+                                    leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                  ),
+                                  borderData: FlBorderData(
+                                    show: true,
+                                    border: Border(bottom: BorderSide(color: palette.muted.withValues(alpha: 0.5))),
+                                  ),
+                                  gridData: const FlGridData(show: false),
+                                ),
                               ),
-                              child: Text(acc.type.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _metricItem('Balance', CurrencyFormatter.format(acc.balance, currency), isDark),
-                            _metricItem('Income', CurrencyFormatter.format(m['income'] as double, currency), isDark, valueColor: const Color(0xFF4CAF50)),
-                            _metricItem('Expenses', CurrencyFormatter.format(m['expenses'] as double, currency), isDark, valueColor: AppColors.expense),
-                            _metricItem('Net', CurrencyFormatter.format(net, currency), isDark, valueColor: net >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
-                          ],
-                        ),
-                        if (movedIn > 0 || movedOut > 0) ...[
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+
+                    // Account detail cards
+                    Text('ACCOUNT DETAILS', style: text.titleMedium),
+                    const SizedBox(height: 8),
+                    ...accountMetrics.map((m) {
+                      final acc = m['account'] as Account;
+                      final hex = '0xFF${acc.color.replaceAll("#", "")}';
+                      final color = Color(int.tryParse(hex) ?? 0xFFE53935);
+                      final net = m['net'] as double;
+                      final movedIn = m['movedIn'] as double, movedOut = m['movedOut'] as double;
+                      final change = net + movedIn - movedOut;
+                      final utilization = m['utilization'] as double;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: GlassmorphismCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _metricItem('Transfers in', CurrencyFormatter.format(movedIn, currency), isDark),
-                              _metricItem('Transfers out', CurrencyFormatter.format(movedOut, currency), isDark),
-                              _metricItem('Net after transfers', CurrencyFormatter.format(change, currency), isDark,
-                                  valueColor: change >= 0 ? const Color(0xFF4CAF50) : AppColors.expense),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          acc.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: text.titleSmall,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        StatusPill(acc.type.toUpperCase(), color: color),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text('Balance', style: text.labelMedium),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            CurrencyFormatter.format(acc.balance, currency),
+                                            style: text.titleLarge,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  _metric('Income', CurrencyFormatter.format(m['income'] as double, currency),
+                                      color: palette.income),
+                                  const SizedBox(width: 8),
+                                  _metric('Expenses', CurrencyFormatter.format(m['expenses'] as double, currency),
+                                      color: palette.expense),
+                                  const SizedBox(width: 8),
+                                  _metric('Net', CurrencyFormatter.format(net, currency),
+                                      color: net >= 0 ? palette.income : palette.expense),
+                                ],
+                              ),
+                              if (movedIn > 0 || movedOut > 0) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    _metric('Transfers in', CurrencyFormatter.format(movedIn, currency)),
+                                    const SizedBox(width: 8),
+                                    _metric('Transfers out', CurrencyFormatter.format(movedOut, currency)),
+                                    const SizedBox(width: 8),
+                                    _metric('Net after transfers', CurrencyFormatter.format(change, currency),
+                                        color: change >= 0 ? palette.income : palette.expense),
+                                  ],
+                                ),
+                              ],
+                              if (acc.type == 'Credit Card' && acc.limitAmount != null && acc.limitAmount! > 0) ...[
+                                const SizedBox(height: 16),
+                                LinearProgressIndicator(
+                                  value: utilization,
+                                  borderRadius: BorderRadius.circular(4),
+                                  color: utilization > 0.8
+                                      ? palette.expense
+                                      : (utilization > 0.5 ? AppColors.gold : palette.income),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Credit Utilization: ${(utilization * 100).toStringAsFixed(0)}% of ${CurrencyFormatter.format(acc.limitAmount!, currency)}',
+                                  style: text.bodySmall,
+                                ),
+                              ],
                             ],
                           ),
-                        ],
-                        if (acc.type == 'Credit Card' && acc.limitAmount != null && acc.limitAmount! > 0) ...[
-                          const SizedBox(height: 12),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: utilization,
-                              minHeight: 6,
-                              backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.04),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                utilization > 0.8 ? AppColors.expense : (utilization > 0.5 ? Colors.orange : const Color(0xFF4CAF50)),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Credit Utilization: ${(utilization * 100).toStringAsFixed(0)}% of ${CurrencyFormatter.format(acc.limitAmount!, currency)}',
-                            style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _summaryColumn(String label, String value, Color color, bool isDark) {
-    return Column(
-      children: [
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38)),
-        const SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
-      ],
+  /// A figure under its label, in an equal share of its row.
+  Widget _metric(String label, String value, {Color? color, bool lead = false}) {
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: text.labelMedium),
+          const SizedBox(height: 4),
+          SizedBox(
+            // the labels of a row stay level when a figure shrinks
+            height: MediaQuery.textScalerOf(context).scale(lead ? 24 : 20),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(value, style: (lead ? text.titleMedium : text.titleSmall)?.copyWith(color: color)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _metricItem(String label, String value, bool isDark, {Color? valueColor}) {
-    return Column(
-      children: [
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black26)),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: valueColor ?? (isDark ? Colors.white : Colors.black))),
-        ),
-      ],
-    );
-  }
-
-  Widget _legendDot(Color color, String label, bool isDark) {
-    return Row(
-      children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 10, color: isDark ? Colors.white54 : Colors.black38)),
-      ],
-    );
-  }
+  Widget _dot(Color color) => Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      );
 }
