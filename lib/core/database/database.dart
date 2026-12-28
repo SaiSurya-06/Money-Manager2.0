@@ -397,7 +397,7 @@ class AppDatabase {
     if (hasLedger) {
       await _addColumn(db, 'transaction_log', 'entry_kind', 'TEXT');
       await _addColumn(db, 'transaction_log', 'entry_owner_id', 'INTEGER');
-      note.addAll(await _tagLegacyOwnedEntries(db));
+      note.addAll(await tagLegacyOwnedEntries(db));
     }
 
     if (await _hasColumns(db, 'transaction_template', ['title', 'account_id', 'category_id'])) {
@@ -480,7 +480,7 @@ class AppDatabase {
   /// ones the app wrote, exactly one goal (or debt) has that name and, for a
   /// goal, its entries add up to the goal's saved amount. Everything else
   /// stays untagged and is counted, never guessed.
-  Future<Map<String, int>> _tagLegacyOwnedEntries(DatabaseExecutor db) async {
+  Future<Map<String, int>> tagLegacyOwnedEntries(DatabaseExecutor db) async {
     final counts = <String, int>{'tagged': 0, 'ambiguous': 0, 'ownerless': 0, 'unreconciled': 0};
     if (!await _hasColumns(db, 'savings_goal', ['id', 'name', 'current_amount_minor']) ||
         !await _hasColumns(db, 'debt_loan', ['id', 'name']) ||

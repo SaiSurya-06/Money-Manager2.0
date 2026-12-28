@@ -319,7 +319,7 @@ void main() {
 
     await expectLater(
       BackupService.instance.importDataFromJson(badBackup),
-      throwsA(isA<DatabaseException>()),
+      throwsA(isA<BackupRestoreException>()),
     );
     expect(await db.query('account'), before);
   });

@@ -674,7 +674,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 12),
               _buildRestoreSection(context, 'json', 'JSON Database Export (.json)', 'Restore database tables from a JSON backup.'),
               const SizedBox(height: 12),
-              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Every account in the file must already be on this device, otherwise the restore is refused: use a SQLite or JSON backup to rebuild accounts. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
+              _buildRestoreSection(context, 'csv', 'CSV Transaction Ledger (.csv)', 'Replaces all transactions. Accounts that are not on this device are created only if you agree, starting at 0: use a SQLite or JSON backup to bring back their balances. Older CSV files cannot tell split parts apart, so their parts would count twice.'),
               TextButton.icon(
                 onPressed: () => _performRestore(context, 'sqlite', 'previous'),
                 icon: const Icon(Icons.undo, size: 16),
@@ -763,6 +763,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return confirmed == true;
   }
 
+  /// A CSV has no opening balances or card settings, so the user decides about accounts it needs.
+  Future<bool> _confirmNewAccounts(List<String> names) async {
+    if (!mounted) return false;
+    final create = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(names.length == 1 ? 'Create 1 account?' : 'Create ${names.length} accounts?'),
+        content: Text('This CSV uses accounts that are not on this device:\n\n${names.join('\n')}\n\n'
+            'They will start from 0, because a CSV has no opening balances or card settings. '
+            'After the restore, check the type and balance of each one in Accounts.\n\n'
+            'If you have a SQLite or JSON backup, restore that instead: it brings back everything.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create and restore')),
+        ],
+      ),
+    );
+    return create == true;
+  }
+
   Future<void> _performRestore(BuildContext sheetContext, String format, String destination) async {
     if (destination == 'previous' &&
         !await (await BackupService.instance.preRestoreFile()).exists()) {
@@ -783,7 +804,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       RestoreResult result;
       if (destination == 'local') {
         result = await auth.whilePickerOpen(
-            () => BackupService.instance.restoreFromLocalWithResult(format));
+            () => BackupService.instance.restoreFromLocalWithResult(format, confirmNewAccounts: _confirmNewAccounts));
       } else if (destination == 'previous') {
         result = await BackupService.instance
             .restoreFromFile(await BackupService.instance.preRestoreFile());
@@ -797,7 +818,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             return;
           }
         }
-        result = await BackupService.instance.restoreFromGoogleDriveWithResult(format);
+        result = await BackupService.instance.restoreFromGoogleDriveWithResult(format, confirmNewAccounts: _confirmNewAccounts);
       }
 
       if (mounted) {

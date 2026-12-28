@@ -46,6 +46,16 @@ class BackupRestoreException implements Exception {
   String toString() => message;
 }
 
+/// A CSV names accounts this device does not have. Nothing changed; they are only created
+/// once the user agrees, as the file cannot say their opening balance (audit v2 No. 5).
+class MissingAccountsException extends BackupRestoreException {
+  final List<String> names;
+  const MissingAccountsException(super.message, this.names);
+}
+
+/// Asks the user whether the accounts [names] may be created for a CSV restore.
+typedef ConfirmNewAccounts = Future<bool> Function(List<String> names);
+
 class BackupValidationResult {
   final bool isValid;
   final String? errorMessage;
@@ -352,8 +362,30 @@ class BackupService {
     }).toList();
   }
 
+  /// Why the database refused a record, naming the column but never its value.
+  static String _refusal(Object error) {
+    final rule = RegExp(r'(NOT NULL|UNIQUE) constraint failed: \w+\.(\w+)').firstMatch(error.toString());
+    return switch (rule?.group(1)) {
+      'NOT NULL' => 'has no "${rule!.group(2)}"',
+      'UNIQUE' => 'repeats the "${rule!.group(2)}" of another',
+      _ => 'holds a value this app cannot store',
+    };
+  }
+
+  /// [major] in paise, for backups written before amounts were also kept in paise.
+  static int? _minorOf(Object? major) => major is num ? (major * 100).round() : null;
+
+  static dynamic _decodeBackup(String jsonStr) {
+    try {
+      return jsonDecode(jsonStr);
+    } on FormatException {
+      throw const BackupRestoreException(
+          'This file is not a complete JSON backup. It may be cut off or another kind of file. Nothing was changed.');
+    }
+  }
+
   Future<void> importDataFromJson(String jsonStr) async {
-    final data = jsonDecode(jsonStr);
+    final data = _decodeBackup(jsonStr);
     if (data is! Map<String, dynamic>) {
       throw const FormatException('The backup must contain a JSON object.');
     }
@@ -460,21 +492,41 @@ class BackupService {
       for (final table in imported.keys.toList().reversed) {
         await txn.delete(table);
       }
+      // Accounts from before the opening balance was stored; their balance is what the backup knows.
+      final withoutOpening = <Object?, int>{};
       for (final entry in imported.entries) {
         // Column names go into the SQL text, so only names this database has are used.
-        final columns = {
-          for (final c in await txn.rawQuery('PRAGMA table_info(${entry.key})')) c['name'] as String
+        final info = await txn.rawQuery('PRAGMA table_info(${entry.key})');
+        final columns = {for (final c in info) c['name'] as String};
+        // A blank here takes the column's own default instead of being refused.
+        final defaulted = {
+          for (final c in info)
+            if (c['notnull'] == 1 && c['dflt_value'] != null) c['name']
         };
         for (final row in entry.value) {
           final known = {
             for (final cell in row.entries)
-              if (columns.contains(cell.key)) cell.key: cell.value
+              if (columns.contains(cell.key) && !(cell.value == null && defaulted.contains(cell.key)))
+                cell.key: cell.value
           };
           if (known.isEmpty) {
             throw FormatException(
                 'This backup is not compatible: ${entry.key} has no columns this app recognises.');
           }
-          await txn.insert(entry.key, known);
+          // The upgrade of a .db backup fills these; without them every old amount would read as 0.
+          for (final column in columns.where((c) => c.endsWith('_minor') && known[c] == null)) {
+            final minor = _minorOf(known[column.substring(0, column.length - '_minor'.length)]);
+            if (minor != null) known[column] = minor;
+          }
+          if (entry.key == 'account' && known['initial_balance_minor'] == null) {
+            withoutOpening[known['id']] = known['balance_minor'] as int? ?? 0;
+          }
+          try {
+            await txn.insert(entry.key, known);
+          } catch (e) {
+            throw BackupRestoreException(
+                'A record in the "${entry.key}" part of this backup ${_refusal(e)}. Nothing was changed.');
+          }
         }
       }
       // Replaced accounts can reuse ids, so links kept from this device no longer hold.
@@ -486,6 +538,18 @@ class BackupService {
       }
       if (imported.containsKey('transaction_log')) {
         await AppDatabase.instance.repairOrphans(txn);
+        // Only a backup from before goal and debt entries were tagged; later ones carry their tags.
+        if (!imported['transaction_log']!.any((row) => row.containsKey('entry_kind'))) {
+          await AppDatabase.instance.tagLegacyOwnedEntries(txn);
+        }
+      }
+      if (withoutOpening.isNotEmpty) {
+        final ledger = await txn.query('transaction_log');
+        for (final MapEntry(key: id, value: balance) in withoutOpening.entries) {
+          final opening = balance - AppDatabase.getNetTransactionsMinorForAccount(txn, id as int, ledger);
+          await txn.update('account', {'initial_balance_minor': opening, 'initial_balance': opening / 100},
+              where: 'id = ?', whereArgs: [id]);
+        }
       }
       await AppDatabase.instance.recalculateAllBalances(txn);
       await CategoryRules.ensureSystemCategories(txn);
@@ -579,12 +643,15 @@ class BackupService {
   }
 
   /// A CSV file holds transactions only. It cannot say what an account is (type, opening
-  /// balance, card limit and billing), so it never creates accounts: every account it names
-  /// must already be on this device, otherwise the restore is refused and nothing changes.
+  /// balance, card limit and billing), so an account it names must already be on this device,
+  /// otherwise the restore is refused and nothing changes. With [createAccounts], once the user
+  /// agreed, missing ones start at 0: a card where the file pays a card, else a bank account.
   /// [today] is the restore day; recurring rules resume after it, because the occurrences up
   /// to then are already rows in the file (audit v2 No. 4, 5, 24, 25).
-  Future<void> importDataFromCsv(String csvStr, {DateTime? today}) async {
-    final List<List<dynamic>> rows = const CsvToListConverter().convert(csvStr);
+  Future<void> importDataFromCsv(String csvStr, {DateTime? today, bool createAccounts = false}) async {
+    // Other programs save with other line endings; read as one line, the file would hold no transactions.
+    final List<List<dynamic>> rows = const CsvToListConverter(shouldParseNumbers: false)
+        .convert(csvStr.replaceAll(RegExp(r'\r\n?'), '\n'), eol: '\n');
 
     int headerRowIndex = -1;
     for (int i = 0; i < rows.length; i++) {
@@ -621,11 +688,12 @@ class BackupService {
       }
 
       // Accounts first, before anything is deleted.
-      final unknown = <String>{};
+      final unknown = <String, String>{}; // the name in lower case, and as it is written
+      final paidCards = <String>{};
       final ambiguous = <String>{};
       void checkAccount(String name) {
         final ids = accountsByName[name.toLowerCase()];
-        if (ids == null) unknown.add(name);
+        if (ids == null && name.isNotEmpty) unknown.putIfAbsent(name.toLowerCase(), () => name);
         if (ids != null && ids.length > 1) ambiguous.add(name);
       }
 
@@ -634,15 +702,31 @@ class BackupService {
         if (row.length < 6 || row.every((cell) => cell.toString().trim().isEmpty)) continue;
         checkAccount(csvUntext(row[5].toString().trim()).trim());
         if (row.length > 10 && row[10].toString().trim().isNotEmpty) {
-          checkAccount(csvUntext(row[10].toString().trim()).trim());
+          final target = csvUntext(row[10].toString().trim()).trim();
+          checkAccount(target);
+          if (row[3].toString().trim().toLowerCase() == 'expense') paidCards.add(target.toLowerCase());
         }
       }
-      if (unknown.isNotEmpty) {
-        throw BackupRestoreException(
-            'This CSV file uses accounts that are not on this device (${unknown.take(5).join(', ')}). '
+      if (unknown.isNotEmpty && createAccounts) {
+        for (final MapEntry(:key, value: name) in unknown.entries) {
+          final type = paidCards.contains(key) ? 'Credit Card' : 'Bank';
+          final id = await txn.insert('account', {
+            'name': name,
+            'type': type,
+            'icon': type == 'Bank' ? 'account_balance' : 'credit_card',
+            'color': '1E88E5',
+            'is_shared': 0,
+            'created_at': DateTime.now().toIso8601String(),
+          });
+          accountsByName[key] = [id];
+          accountTypes[id] = type;
+        }
+      } else if (unknown.isNotEmpty) {
+        throw MissingAccountsException(
+            'This CSV file uses accounts that are not on this device (${unknown.values.take(5).join(', ')}). '
             'A CSV file does not carry account types, opening balances or card settings, so it cannot '
             'create them. Restore a SQLite or JSON backup to rebuild your accounts, or add these '
-            'accounts first and import the CSV again. Nothing was changed.');
+            'accounts first and import the CSV again. Nothing was changed.', [...unknown.values]);
       }
       if (ambiguous.isNotEmpty) {
         throw BackupRestoreException(
@@ -1152,8 +1236,19 @@ class BackupService {
   Future<File> preRestoreFile() async => File(p.join(
       (await getApplicationDocumentsDirectory()).path, 'pre_restore_backup.db'));
 
+  /// The file picker shows every file, so a .db backup is often chosen under JSON, or the other
+  /// way round. Both replace the same data, so the file is read as what it is.
+  static Future<String> _formatOf(File file, String chosen) async {
+    if (chosen == 'csv' || !await file.exists()) return chosen;
+    final start = String.fromCharCodes(await file.openRead(0, 16).expand((bytes) => bytes).toList());
+    if (start.startsWith('SQLite format 3')) return 'sqlite';
+    return chosen == 'sqlite' && start.trimLeft().startsWith('{') ? 'json' : chosen;
+  }
+
   /// Full 5-step restoration pipeline.
-  Future<RestoreResult> restoreFromFile(File backupFile, {String format = 'sqlite'}) async {
+  Future<RestoreResult> restoreFromFile(File backupFile,
+      {String format = 'sqlite', ConfirmNewAccounts? confirmNewAccounts}) async {
+    format = await _formatOf(backupFile, format);
     if (format != 'sqlite') {
       File? pending;
       try {
@@ -1172,7 +1267,12 @@ class BackupService {
         if (format == 'json') {
           await importDataFromJson(content);
         } else {
-          await importDataFromCsv(content);
+          try {
+            await importDataFromCsv(content);
+          } on MissingAccountsException catch (e) {
+            if (confirmNewAccounts == null || !await confirmNewAccounts(e.names)) rethrow;
+            await importDataFromCsv(content, createAccounts: true);
+          }
         }
         // Replaces the older copy only once the import has succeeded.
         if (keep != null) await pending!.rename(keep.path);
@@ -1191,11 +1291,14 @@ class BackupService {
         return RestoreResult(
           success: false,
           message: 'Restore failed.',
-          errorMessage: e is BackupRestoreException
-              ? e.message
-              : e is FormatException
-                  ? e.message
-                  : 'The file could not be restored. Your data is unchanged.',
+          errorMessage: switch (e) {
+            BackupRestoreException(:final message) => message,
+            FormatException(:final message) => message,
+            BackupExportException(:final message) => message,
+            FileSystemException() =>
+              'This file is not a ${format.toUpperCase()} backup, or it could not be read. Your data is unchanged.',
+            _ => 'The file could not be restored (${e.runtimeType}). Your data is unchanged.',
+          },
         );
       } finally {
         if (pending != null && await pending.exists()) await pending.delete();
@@ -1356,7 +1459,8 @@ class BackupService {
     }
   }
 
-  Future<RestoreResult> restoreFromLocalWithResult(String format) async {
+  Future<RestoreResult> restoreFromLocalWithResult(String format,
+      {ConfirmNewAccounts? confirmNewAccounts}) async {
     try {
       final pickerResult = await FilePicker.platform.pickFiles(type: FileType.any);
 
@@ -1377,7 +1481,7 @@ class BackupService {
         );
       }
 
-      return await restoreFromFile(File(path), format: format);
+      return await restoreFromFile(File(path), format: format, confirmNewAccounts: confirmNewAccounts);
     } catch (e) {
       AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
       return const RestoreResult(
@@ -1425,7 +1529,8 @@ class BackupService {
             () => backupFileToDrive(file, name));
       });
 
-  Future<RestoreResult> restoreFromGoogleDriveWithResult(String format) async {
+  Future<RestoreResult> restoreFromGoogleDriveWithResult(String format,
+      {ConfirmNewAccounts? confirmNewAccounts}) async {
     if (!const ['sqlite', 'json', 'csv'].contains(format)) {
       return const RestoreResult(
         success: false,
@@ -1445,7 +1550,7 @@ class BackupService {
           errorMessage: 'Could not download backup from Google Drive.',
         );
       }
-      return await restoreFromFile(downloaded, format: format);
+      return await restoreFromFile(downloaded, format: format, confirmNewAccounts: confirmNewAccounts);
     } catch (e) {
       AppLogger.e('Restore failed (${e.runtimeType})', tag: 'BackupService');
       return const RestoreResult(
