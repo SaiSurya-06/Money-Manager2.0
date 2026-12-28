@@ -52,7 +52,7 @@ class SavingsGoalDao {
   }
 
   /// Deletes a goal. A funded goal needs [returnToAccountId]: its money goes back
-  /// to that account in the same database transaction, so net worth is unchanged.
+  /// to that account in the same database transaction.
   Future<int> deleteSavingsGoal(int id, {int? returnToAccountId, DateTime? now}) async {
     try {
       final db = await _dbProvider.database;

@@ -171,7 +171,7 @@ class CoachingEngine implements FinancialEngine {
             .map((b) => '• ${b['name'] ?? 'Account'}: ${money(b['balance'] as num? ?? 0)}')
             .join('\n');
         final worth =
-            'Your net worth is **${money(data.netWorth)}**. It counts your account balances and the money saved in your goals, less any loans not linked to an account.\n\nYour recorded account balances:\n$lines';
+            'Your net worth is **${money(data.netWorth)}**. It is the total of your account balances, leaving out credit cards.\n\nYour recorded account balances:\n$lines';
         // A question about loans is answered with them first; a balance question is unchanged.
         final loans = !RegExp(r'\b(owe|loans?|debts?|emis?)\b').hasMatch(context.query.toLowerCase())
             ? null

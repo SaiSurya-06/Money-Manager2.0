@@ -13,6 +13,7 @@ A personal finance app for Android that keeps your money records on your phone a
 - **Google Drive backup.** Connect once; your data is saved to your own Google Drive and comes back on a new phone.
 - **Screenshots and screen sharing** are allowed.
 - **Restore** from JSON and CSV keeps old amounts and says what happened.
+- **Net worth** also shows what is left after credit card dues.
 - **Partner Sharing:** filter your partner's transactions.
 
 **Totals may look different after updating.** Expenses no longer counts a credit card bill payment on top of the purchases it pays for, so Expenses and Net Flow can change. None of your entries are removed.

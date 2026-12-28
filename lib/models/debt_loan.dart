@@ -39,7 +39,7 @@ class DebtLoan {
   int get monthInterestMinor => (balanceMinorUnits * interestRate / 1200).round();
 
   /// The debt as the screens show it: one linked to an active account owes what
-  /// that account owes, as net worth counts it (#66). Any other debt keeps its balance.
+  /// that account owes (#66). Any other debt keeps its balance.
   DebtLoan withLinkedBalance(Iterable<Account> accounts) {
     for (final a in accounts) {
       if (linkedAccountId != null && a.id == linkedAccountId && !a.isArchived) {

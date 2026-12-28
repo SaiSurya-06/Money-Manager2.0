@@ -151,7 +151,7 @@ class FinanceFactsLoader {
     final accountNames = {for (final a in worth.accounts) a.id: a.name};
     final debts = <Map<String, Object?>>[];
     for (final d in worth.debts) {
-      // A debt linked to an active account owes what that account owes, as net worth and the
+      // A debt linked to an active account owes what that account owes, as the
       // Debts page count it: its balance is that account's, already in accounts, so it is named,
       // not repeated.
       final owed = d.withLinkedBalance(worth.accounts);

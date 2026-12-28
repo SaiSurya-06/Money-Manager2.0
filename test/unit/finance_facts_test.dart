@@ -650,8 +650,8 @@ void main() {
             reason: 'a split is one record, under the categories its parts went to');
         expect(all, isNot(contains('UAT_NOTE_TEXT')));
         expect(all, isNot(contains('for someone')));
-        expect(facts['net_worth'], 65000.0,
-            reason: '₹1,05,000 in bank and cash − ₹10,000 the loan account owes + ₹20,000 goal − ₹50,000 loan');
+        expect(facts['net_worth'], 105000.0,
+            reason: '₹1,05,000 in bank and cash; the loan paid into a card account, the goal and the other loan are left out');
       });
     });
   });

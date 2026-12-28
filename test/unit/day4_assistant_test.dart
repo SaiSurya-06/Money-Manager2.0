@@ -44,8 +44,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
 /// November 2026: income 80,000.55; spending 5,150.95 (Food 1,750.80, Other 3,400.15);
 /// a 2,000.40 card payment and a 300.30 transfer are not spending.
 /// October 2026: spending 100.10.
-/// Balances: bank 1,25,448.90, card -3,999.95, cash 2,300.80. Net worth adds the
-/// 8,000.25 saved in the one goal: 1,31,750.00.
+/// Balances: bank 1,25,448.90, card -3,999.95, cash 2,300.80. Net worth is bank
+/// plus cash, 1,27,749.70; the card and the 8,000.25 saved in the goal are not in it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   DateTime today() => DateTime(2026, 12, 17);
@@ -175,7 +175,7 @@ void main() {
     }
 
     final expected = <String, Set<int>>{
-      'Account balances': {13175000, 12544890, -399995, 230080},
+      'Account balances': {12774970, 12544890, -399995, 230080},
       'Show bills due': {1825025},
       'Show my subscriptions': {1825025},
       'How much did I spend at Swiggy in November?': {125075},
@@ -226,7 +226,7 @@ void main() {
       final card = UIAdapter.adapt(await ask('Account balances'))
           .singleWhere((c) => c.type == UiComponentType.accountBalanceCard);
       expect(card.data.keys, unorderedEquals(['totalBalance', 'accounts']));
-      expect(((card.data['totalBalance'] as num) * 100).round(), 13175000);
+      expect(((card.data['totalBalance'] as num) * 100).round(), 12774970);
     });
 
     test('#32 the Assistant states how long a goal needs at the recorded rate', () async {

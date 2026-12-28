@@ -115,12 +115,12 @@ void main() {
       await goals.contribute(goalId: goal, fromAccountId: bank, amountMinor: 250000, now: day);
       expect(await spending(), 120050, reason: 'a contribution is not spending');
       expect(await otherBudgetUse(), 0, reason: 'and it uses no budget');
-      expect((await NetWorth.load(db)).minor, worthBefore, reason: 'the goal is an asset');
+      expect((await NetWorth.load(db)).minor, worthBefore - 250000, reason: 'goal money is in no account');
 
       await goals.withdraw(goalId: goal, toAccountId: bank, amountMinor: 100000, now: day);
       expect(await income(), 8000000, reason: 'a withdrawal is not income');
       expect(await spending(), 120050);
-      expect((await NetWorth.load(db)).minor, worthBefore);
+      expect((await NetWorth.load(db)).minor, worthBefore - 150000);
 
       // The same answer through the Dart-side rules the screens use.
       final rows = await ledger.getAllTransactions();
@@ -173,7 +173,7 @@ void main() {
   });
 
   group('row 11: deleting a funded goal returns the money', () {
-    test('it needs an account, and net worth stays the same', () async {
+    test('it needs an account, and the money is back in net worth', () async {
       final goal = await newGoal('UAT_Goa');
       await goals.contribute(goalId: goal, fromAccountId: bank, amountMinor: 250000, now: day);
       final worth = (await NetWorth.load(db)).minor;
@@ -186,7 +186,7 @@ void main() {
       await goals.deleteSavingsGoal(goal, returnToAccountId: bank, now: day);
       expect(await goals.getSavingsGoal(goal), isNull);
       expect(await balance(bank), 5000000, reason: 'the whole 2,500.00 is back');
-      expect((await NetWorth.load(db)).minor, worth);
+      expect((await NetWorth.load(db)).minor, worth + 250000);
       final refund = (await db.query('transaction_log', where: 'entry_kind = ?',
           whereArgs: [LedgerRules.goalRefund])).single;
       expect(refund['amount_minor'], 250000);
@@ -292,7 +292,7 @@ void main() {
       final worth = (await NetWorth.load(db)).minor;
       await debts.recordPayment(debtId: debt, fromAccountId: bank, amountMinor: 100000, now: day);
       expect(await balance(card), -200000);
-      expect((await NetWorth.load(db)).minor, worth);
+      expect((await NetWorth.load(db)).minor, worth - 100000);
 
       await debts.reverseEntry((await debts.entriesFor(debt)).single['id'] as int);
       expect(await balance(card), -300000);

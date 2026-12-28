@@ -9,6 +9,7 @@ Entries are newest first. Headings use the application version from `pubspec.yam
 
 ## Unreleased: daily Google Drive backup
 
+- **Changed**: net worth is the total of the account balances without credit cards, as in Build 117; goals and debts are not added or subtracted. The amount left after card dues is shown under it.
 - **Changed**: release builds allow screenshots, screen recording and screen sharing. The recent-apps card stays blank on Android 13 and newer.
 - **Changed**: the Privacy page now describes the AI assistant and what it sends (effective 28 December 2026), and the release notes list the new features.
 - **Added**: connect Google Drive once in Settings and the data is stored there when it changes and at least once a day when the app is used. The last 7 files are kept. A new phone loads the data as soon as it connects.

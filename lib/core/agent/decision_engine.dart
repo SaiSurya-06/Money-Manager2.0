@@ -57,7 +57,7 @@ class DecisionEngine implements FinancialEngine {
 
     String money(int minor) => CoachingEngine.money(minor / 100);
     // Spendable money: active accounts other than cards (a card balance is debt)
-    // and investments. Net worth also counts goal money, which is not spendable.
+    // and investments.
     final spendable = context.rawData.balances
         .where((b) => b['type'] != 'Credit Card' && b['type'] != 'Investment')
         .fold<int>(0, (sum, b) => sum + (((b['balance'] as num?) ?? 0) * 100).round());

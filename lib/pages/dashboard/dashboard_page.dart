@@ -181,6 +181,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                                   const SizedBox(height: 32),
                                   SummaryCards(
                                     totalBalance: ref.watch(activeNetWorthMinorProvider) / 100,
+                                    cardBalance: ref.watch(activeCardBalanceMinorProvider) / 100,
                                     monthlyIncome: analyticsState.monthlyIncome,
                                     monthlyExpenses: analyticsState.monthlyExpenses,
                                     netSavings: analyticsState.netSavings,
