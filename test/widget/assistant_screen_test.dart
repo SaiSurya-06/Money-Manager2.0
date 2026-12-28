@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -82,6 +83,8 @@ void main() {
     log = File('${dir.path}/app.log');
     AppLogger.useFile(log);
     CurrencyFormatter.displayCurrency = 'INR';
+    // As for a user who was asked for the assistant's name before, or that question would cover the chat.
+    FlutterSecureStorage.setMockInitialValues({'assistant_name_v1': ''});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => dir.path,
@@ -522,6 +525,42 @@ void main() {
       unawaited(reply.close());
     }
     await tester.pump();
+  });
+
+  testWidgets('a new user names the assistant once, and calling it by name does not change the question', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final asked = <String>[];
+    bool idle() => find.byTooltip('Send').evaluate().isNotEmpty && sendEnabled(tester);
+    final service = MockClient.streaming((request, body) async {
+      asked.add(await body.bytesToString());
+      final words = jsonEncode({
+        'choices': [
+          {'delta': {'content': 'UAT answer.\nCONFIDENCE: 90'}, 'finish_reason': 'stop'}
+        ]
+      });
+      return http.StreamedResponse(Stream.value(utf8.encode('data: $words\n\n')), 200,
+          headers: {'content-type': 'text/event-stream'});
+    });
+    await open(tester, find.text('What would you like to call me?'), ai: service);
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Maya');
+    await tester.tap(find.text('Save'));
+    await settle(tester, () => find.textContaining("I'm Maya, your finance advisor.").evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Maya'), findsOneWidget, reason: 'the title of the chat');
+
+    await ask(tester, 'Hey Maya, how much did I spend this month?');
+    await settle(tester, () => asked.length == 1 && find.text('UAT answer.').evaluate().isNotEmpty && idle());
+    expect(asked.single, contains('Question: how much did I spend this month?'));
+    expect(find.text('Hey Maya, how much did I spend this month?'), findsOneWidget, reason: 'shown as it was typed');
+
+    await ask(tester, "what's your name?");
+    await settle(tester, () => find.textContaining('To change my name').evaluate().isNotEmpty && idle());
+    expect(asked.length, 1, reason: 'the phone answers this one');
+
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, find.text('UAT answer.'), ai: service);
+    await tester.pumpAndSettle();
+    expect(find.text('What would you like to call me?'), findsNothing, reason: 'asked only once');
   });
 
   testWidgets('a chat closed while the AI answers waits for that answer when it is opened again', (tester) async {

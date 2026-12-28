@@ -11,6 +11,8 @@ import '../../providers/money_map_view_model.dart';
 import '../../providers/money_intelligence_provider.dart';
 import '../../providers/analytics_provider.dart';
 import '../../providers/diagnostic_provider.dart';
+import '../../core/ai/ai_connection_store.dart';
+import '../../core/ai/assistant_name.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/services/widget_privacy.dart';
 import '../../core/utils/app_logger.dart';
@@ -208,6 +210,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     for (final provider in <ProviderOrFamily>[
       accountsProvider, transactionsProvider, categoriesProvider, budgetsProvider,
       debtsProvider, savingsGoalsProvider, transactionTemplatesProvider, partnerSyncProvider,
+      assistantNameProvider, aiConnectionProvider,
       ..._derivedProviders,
     ]) {
       container.invalidate(provider);

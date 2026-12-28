@@ -30,6 +30,7 @@ import '../../core/agent/analytics_engine.dart';
 import '../../core/agent/assistant_history.dart';
 import '../../core/agent/scenario_engine.dart';
 import '../../widgets/common/glassmorphism_card.dart';
+import '../../widgets/common/toast_notification.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/utils/app_logger.dart';
@@ -38,6 +39,8 @@ import 'package:http/http.dart' as http;
 import '../../core/ai/ai_assistant.dart';
 import '../../core/ai/ai_client.dart';
 import '../../core/ai/ai_connection_store.dart';
+import '../../core/ai/assistant_address.dart';
+import '../../core/ai/assistant_name.dart';
 import '../../core/ai/chat_sessions.dart';
 import '../../core/ai/entry_parser.dart';
 import '../../core/ai/ai_connection.dart';
@@ -47,6 +50,7 @@ import '../../core/finance/ledger_rules.dart';
 import 'package:sqflite_common/sqlite_api.dart' show DatabaseExecutor;
 import '../../providers/accounts_provider.dart';
 import '../transactions/quick_add_sheet.dart';
+import 'widgets/assistant_name_dialog.dart';
 
 /// Whether [text] is a record and nothing else ("spent 100 on pani puri"), which the chat sends to Quick add.
 /// False for a record in a question or remark ("i spent 5000 on swiggy this month is that too much"), which
@@ -298,7 +302,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   @override
   void initState() {
     super.initState();
-    _start();
+    ref.listenManual(assistantNameProvider, (_, name) => _name = name, fireImmediately: true);
+    _nameNeverAsked = ref.read(assistantNameProvider.notifier).neverAsked;
+    unawaited(_start().whenComplete(_askName));
   }
 
   @override
@@ -475,6 +481,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   Future<Widget?> _rebuildChart(String chartType, String userQuery, String currencySymbol) async {
     Widget? chartWidget;
+    userQuery = _plain(userQuery);
     try {
             final planner = RulePlanner();
             final plan = await planner.plan(userQuery, _conversationMemory);
@@ -507,12 +514,64 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     return chartWidget;
   }
 
+  /// The assistant's name. Kept here too, as an answer goes on being worked out after the screen is closed.
+  String? _name;
+
+  /// Done once the name was read.
+  late final Future<bool> _nameNeverAsked;
+
+  /// [text] without the assistant's name where it only calls it, as the name would be read as a shop or a month.
+  String _plain(String text) => AssistantAddress.withoutName(text, _name);
+
+  /// Asks what the assistant is to be called, once: also "Not now" is an answer.
+  Future<void> _askName() async {
+    if (!await _nameNeverAsked) return;
+    // Not over a question already sent, or a page opened meanwhile: then the next visit asks.
+    if (!mounted || _isTyping || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    await _changeName(first: true);
+  }
+
+  Future<void> _changeName({bool first = false}) async {
+    final names = ref.read(assistantNameProvider.notifier);
+    final name = await askAssistantName(context, current: _name, first: first);
+    if (name == null) return;
+    try {
+      await names.save(name);
+    } catch (e) {
+      AppLogger.w('The assistant name could not be saved: ${e.runtimeType}', tag: 'ChatbotPage');
+      if (mounted) ToastNotification.show(context, 'The name could not be saved. Please try again.', isError: true);
+    }
+  }
+
+  /// The title as the button that changes the assistant's name.
+  Widget _nameButton(Widget title) => Semantics(
+        button: true,
+        child: Tooltip(
+          message: 'Change my name',
+          child: InkWell(
+            onTap: _changeName,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: title),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_outlined, size: 16, color: chatMuted(context)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
   /// Goes on with the latest chat when it was used lately, and otherwise starts a new one.
   Future<void> _start() async {
     try {
       final db = await AppDatabase.instance.database;
       await ChatSessions.ensure(db);
       final latest = (await ChatSessions.list(db)).firstOrNull;
+      await _nameNeverAsked; // the chat that is opened may call the assistant by its name
       if (latest != null && resumesChat(latest.updatedAt, DateTime.now())) return await _openSession(latest.id);
     } catch (e) {
       // The error type only: a message can hold the user's figures.
@@ -559,10 +618,14 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       }
       // What the chat is about, so a follow-up goes on from it. Records and general advice were never planned.
       for (final m in _messages.toList()) {
-        if (!m.isMe || AiAssistant.looksLikeGeneralAdvice(m.text) || _bareRecord(m.text) == true) continue;
-        final plan = await RulePlanner().plan(m.text, _conversationMemory);
+        final text = _plain(m.text);
+        if (!m.isMe || AssistantAddress.onlyCalls(text, _name) ||
+            AiAssistant.looksLikeGeneralAdvice(text) || _bareRecord(text) == true) {
+          continue;
+        }
+        final plan = await RulePlanner().plan(text, _conversationMemory);
         if (!mounted || visit != _visit) return;
-        _conversationMemory.mergeNewPlan(plan, query: m.text);
+        _conversationMemory.mergeNewPlan(plan, query: text);
       }
     } catch (e) {
       AppLogger.w('A saved chat could not be opened: ${e.runtimeType}', tag: 'ChatbotPage');
@@ -674,6 +737,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       if (_sessionId case final session?) _writing[session] = saved.future;
       if (!mounted) return;
 
+      text = _plain(text); // shown and saved as typed, and answered without the call
       final bare = _bareRecord(text);
       final parsedPlan = await _understand(text, bare);
       if (parsedPlan == null || !mounted) return;
@@ -820,6 +884,11 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   Future<ExecutionPlan?> _understand(String text, bool? bare) async {
     _aiReadRecordInQuestion = false;
     _planMerged = false;
+    if (AssistantAddress.onlyCalls(text, _name)) {
+      await _addBotText('${AssistantAddress.intro(_name)}. Ask me anything about your spending, accounts, budgets and '
+          'savings. To ${_name == null ? 'give me a name, tap the title' : 'change my name, tap it'} at the top.');
+      return null;
+    }
     // Records are added in Quick add; checked here before any AI call.
     if (bare == true) {
       await _sendToQuickAdd(text);
@@ -921,8 +990,10 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
         final recent = await FinanceFactsLoader.withoutPrivate(db, _recentExchanges());
         // Every question before this one, also those the phone answered, so a follow-up keeps its topic. They
         // are only searched with, on this phone.
-        final asked = [for (final m in _messages) if (m.isMe) m.text];
-        facts = await chatFacts(db, plan, question: text, earlier: asked.sublist(0, asked.length - 1));
+        final asked = [for (final m in _messages) if (m.isMe) _plain(m.text)];
+        facts = await chatFacts(db, plan, question: text, earlier: [
+          for (final q in asked.take(asked.length - 1)) if (!AssistantAddress.onlyCalls(q, _name)) q,
+        ]);
         factsTook = DateTime.now().difference(started);
         // Stopped while the figures were read: they are never sent.
         if (stopped()) throw const ChatStopped();
@@ -989,7 +1060,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       final q = _messages[i - 1];
       if (a.isMe || !q.isMe || a.uiComponents != null || a.text.trim().isEmpty) continue;
       if (_messages[i + 1].uiComponents != null) continue; // a note before the phone's own answer
-      out.insert(0, (question: q.text, answer: splitAnswer(a.text).body));
+      out.insert(0, (question: _plain(q.text), answer: splitAnswer(a.text).body));
       i--;
     }
     return out;
@@ -1004,9 +1075,9 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     ).line;
   }
 
-  static const _ownDataOnly = "I'm your finance advisor for your own money, so I can only speak from your records: your "
-      'spending, income, budgets, bills, goals and savings. General tax, investment or legal questions are outside '
-      'what I can advise on.';
+  String get _ownDataOnly => '${AssistantAddress.intro(_name)} for your own money, so I can only speak from your '
+      'records: your spending, income, budgets, bills, goals and savings. General tax, investment or legal questions '
+      'are outside what I can advise on.';
 
   static const _failed = "Sorry, I couldn't answer that just now. Please try asking me again.";
   static const _openFailed = "Sorry, I couldn't open this chat just now. Please try again from Chat history.";
@@ -1062,6 +1133,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
     final colors = Theme.of(context).colorScheme;
     final ai = ref.watch(aiConnectionProvider);
     final waiting = _isTyping && _streaming == null;
+    final name = ref.watch(assistantNameProvider);
 
     return Scaffold(
       // Opened only from its button: a swipe from the edge is the phone's own way back.
@@ -1070,11 +1142,12 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
       appBar: AppBar(
         leading: const BackButton(), // the drawer would put its own button here
         titleSpacing: 0,
-        title: Column(
+        title: _nameButton(Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Finance Advisor',
+              name ?? 'Finance Advisor',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: colors.onSurface),
@@ -1099,7 +1172,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
               ],
             ),
           ],
-        ),
+        )),
         actions: [
           Builder(
             builder: (context) => IconButton(
@@ -1126,7 +1199,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
             Expanded(
               child: _messages.isEmpty
                   ? (_greetingReady
-                      ? ChatGreeting(figures: _figures, questions: _starters, onAsk: _handleSubmitted)
+                      ? ChatGreeting(name: name, figures: _figures, questions: _starters, onAsk: _handleSubmitted)
                       : const SizedBox.expand())
                   : Stack(
                       children: [

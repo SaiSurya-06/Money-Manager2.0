@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../categories/categories_page.dart';
 import '../savings/savings_goals_page.dart';
 import '../debts/debts_page.dart';
+import '../../core/ai/assistant_name.dart';
 import '../../core/utils/motion.dart';
 import '../../theme/app_theme.dart';
 
@@ -79,6 +80,7 @@ class _MorePageState extends ConsumerState<MorePage> {
     final textColor = isDark ? Colors.white : const Color(0xFF1A1A2E);
 
     // List of all features available
+    final assistantName = ref.watch(assistantNameProvider);
     final List<FeatureItem> allFeatures = [
       FeatureItem(
         label: 'Monthly Financial Reports',
@@ -200,8 +202,9 @@ class _MorePageState extends ConsumerState<MorePage> {
         },
       ),
       FeatureItem(
-        label: 'AI Financial Assistant',
-        subtitle: 'Ask AI doubts about your finances',
+        label: assistantName ?? 'AI Financial Assistant',
+        // With a name of its own, the search still finds it by what it is.
+        subtitle: assistantName == null ? 'Ask AI doubts about your finances' : 'Your AI financial assistant',
         icon: Icons.chat_bubble_outline,
         gradientColors: [const Color(0xFF6C63FF), const Color(0xFF00BCD4)],
         routeName: '/chatbot',

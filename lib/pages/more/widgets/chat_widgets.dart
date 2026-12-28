@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/ai/assistant_address.dart';
 import '../../../theme/app_theme.dart';
 import 'chat_text.dart';
 
@@ -97,7 +98,8 @@ class AdvisorMark extends StatelessWidget {
 
 /// An empty chat: a greeting, this month's figures when they could be read, and questions to start with.
 class ChatGreeting extends StatelessWidget {
-  const ChatGreeting({super.key, required this.figures, required this.questions, required this.onAsk});
+  const ChatGreeting({super.key, this.name, required this.figures, required this.questions, required this.onAsk});
+  final String? name;
   final ({String period, List<({String label, String value})> lines})? figures;
   final List<String> questions;
   final void Function(String question) onAsk;
@@ -119,7 +121,7 @@ class ChatGreeting extends StatelessWidget {
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: colors.onSurface)),
           ),
           const SizedBox(height: 6),
-          Text("I'm your finance advisor. Ask me anything about your spending, accounts, budgets and savings.",
+          Text('${AssistantAddress.intro(name)}. Ask me anything about your spending, accounts, budgets and savings.',
               style: TextStyle(fontSize: 15, height: 1.5, color: chatMuted(context))),
           if (figures != null) ...[
             const SizedBox(height: 20),
