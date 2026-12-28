@@ -563,6 +563,20 @@ void main() {
     expect(find.text('What would you like to call me?'), findsNothing, reason: 'asked only once');
   });
 
+  testWidgets('the name question closed with Back is not asked again', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final question = find.text('What would you like to call me?');
+    await open(tester, question);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(question, findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, welcome);
+    await tester.pumpAndSettle();
+    expect(question, findsNothing);
+  });
+
   testWidgets('a chat closed while the AI answers waits for that answer when it is opened again', (tester) async {
     final asked = <String>[];
     final reply = StreamController<List<int>>();

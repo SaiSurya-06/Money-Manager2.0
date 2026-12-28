@@ -523,7 +523,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
   /// [text] without the assistant's name where it only calls it, as the name would be read as a shop or a month.
   String _plain(String text) => AssistantAddress.withoutName(text, _name);
 
-  /// Asks what the assistant is to be called, once: also "Not now" is an answer.
+  /// Asks what the assistant is to be called, once: "Not now" and closing the question are answers too.
   Future<void> _askName() async {
     if (!await _nameNeverAsked) return;
     // Not over a question already sent, or a page opened meanwhile: then the next visit asks.
@@ -533,7 +533,7 @@ class _ChatbotPageState extends ConsumerState<ChatbotPage> {
 
   Future<void> _changeName({bool first = false}) async {
     final names = ref.read(assistantNameProvider.notifier);
-    final name = await askAssistantName(context, current: _name, first: first);
+    final name = await askAssistantName(context, current: _name, first: first) ?? (first && mounted ? '' : null);
     if (name == null) return;
     try {
       await names.save(name);
